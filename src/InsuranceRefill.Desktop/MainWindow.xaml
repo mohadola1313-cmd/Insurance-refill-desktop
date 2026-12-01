@@ -65,6 +65,16 @@
         <TextBlock Name="Q2PathText" Margin="0,3,0,0" Text="Q2: not selected"/>
        </StackPanel>
       </Border>
+      <Border x:Name="DatabaseSafetyPanel" Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
+       <StackPanel>
+        <TextBlock Text="Database Backup &amp; Restore" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock Text="Create a consistent SQLite backup before moving the database to another PC or before major changes. Restore creates a safety backup first and then restarts the application." Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,8"/>
+        <WrapPanel>
+         <Button Content="Back Up Database" Padding="14,7" Margin="0,0,8,0" Click="BackupDatabase_Click"/>
+         <Button Content="Restore Database Backup" Padding="14,7" Click="RestoreDatabase_Click"/>
+        </WrapPanel>
+       </StackPanel>
+      </Border>
       <TextBlock Text="Import preview / validation results" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <DataGrid Name="PreviewGrid" Height="300" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False"/>
      </StackPanel>

@@ -94,6 +94,7 @@ public partial class MainWindow : Window
     MasterManagerPanel.Visibility=Visibility.Collapsed;
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
+    DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
    }
    await LoadCalendarAsync();
    StatusText.Text="Database ready. Data access is restricted to the signed-in account's authorized scope.";
@@ -386,6 +387,33 @@ public partial class MainWindow : Window
   if(phone.Length<6){StatusText.Text="A valid customer phone number is not available.";return;}
   try{Process.Start(new ProcessStartInfo("https://wa.me/"+phone){UseShellExecute=true});}
   catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+ }
+
+ private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
+ {
+  if(_database is null||_session?.Role!="admin")return;
+  var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save database backup"};
+  if(dialog.ShowDialog()!=true)return;
+  try{await _database.BackupToAsync(dialog.FileName);StatusText.Text=$"Database backup created: {dialog.FileName}";}
+  catch(Exception ex){StatusText.Text=$"Backup failed: {ex.Message}";}
+ }
+ private async void RestoreDatabase_Click(object sender,RoutedEventArgs e)
+ {
+  if(_database is null||_session?.Role!="admin")return;
+  var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select database backup"};
+  if(dialog.ShowDialog()!=true)return;
+  if(MessageBox.Show("Restore this backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  try
+  {
+   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
+   Directory.CreateDirectory(folder);
+   var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+   await _database.BackupToAsync(safety);
+   await _database.RestoreFromAsync(dialog.FileName);
+   MessageBox.Show($"Database restored. A safety copy of the previous database is saved at:\n{safety}\n\nThe application will now close. Reopen it to sign in with the restored database accounts.","Restore complete",MessageBoxButton.OK,MessageBoxImage.Information);
+   Application.Current.Shutdown();
+  }
+  catch(Exception ex){StatusText.Text=$"Restore failed. The current database was not intentionally deleted: {ex.Message}";}
  }
 
  private static decimal? ParseOptionalDecimal(string value)

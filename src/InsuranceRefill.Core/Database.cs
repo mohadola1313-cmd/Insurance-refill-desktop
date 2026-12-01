@@ -3,7 +3,8 @@ namespace InsuranceRefill.Core;
 public sealed class Database
 {
  private readonly string _connectionString;
- public Database(string databasePath){Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);_connectionString=new SqliteConnectionStringBuilder{DataSource=databasePath,ForeignKeys=true}.ToString();}
+ private readonly string _databasePath;
+ public Database(string databasePath){_databasePath=Path.GetFullPath(databasePath);Directory.CreateDirectory(Path.GetDirectoryName(_databasePath)!);_connectionString=new SqliteConnectionStringBuilder{DataSource=_databasePath,ForeignKeys=true}.ToString();}
  public async Task InitializeAsync(CancellationToken ct=default)
  {
   await using var c=new SqliteConnection(_connectionString);await c.OpenAsync(ct);var cmd=c.CreateCommand();
@@ -71,6 +72,26 @@ public sealed class Database
   var check=c.CreateCommand();check.CommandText=$"PRAGMA table_info({table});";await using var reader=await check.ExecuteReaderAsync(ct);
   while(await reader.ReadAsync(ct))if(string.Equals(reader.GetString(1),column,StringComparison.OrdinalIgnoreCase))return;
   await reader.DisposeAsync();var alter=c.CreateCommand();alter.CommandText=$"ALTER TABLE {table} ADD COLUMN {column} {definition};";await alter.ExecuteNonQueryAsync(ct);
+ }
+ public async Task BackupToAsync(string destinationPath,CancellationToken ct=default)
+ {
+  var path=Path.GetFullPath(destinationPath);
+  if(string.Equals(path,_databasePath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Backup destination must be different from the live database.");
+  Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+  await using var source=await OpenAsync(ct);
+  await using var target=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,ForeignKeys=true}.ToString());
+  await target.OpenAsync(ct);
+  source.BackupDatabase(target);
+ }
+ public async Task RestoreFromAsync(string backupPath,CancellationToken ct=default)
+ {
+  var path=Path.GetFullPath(backupPath);
+  if(!File.Exists(path))throw new FileNotFoundException("Database backup file not found.",path);
+  if(string.Equals(path,_databasePath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("The selected backup is already the live database.");
+  await using var source=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly}.ToString());
+  await source.OpenAsync(ct);
+  await using var target=await OpenAsync(ct);
+  source.BackupDatabase(target);
  }
  public async Task<SqliteConnection> OpenAsync(CancellationToken ct=default){var c=new SqliteConnection(_connectionString);await c.OpenAsync(ct);return c;}
 }

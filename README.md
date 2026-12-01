@@ -25,6 +25,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Legacy Follow Up Excel migration imports Action, Notes, old Status as Modified Status, Modified Due Date and audit fields. Unmatched rows are archived and can be reconciled after sales history is imported. Re-import will not overwrite newer local follow-up edits with older timestamps.
 - Master/Milk refreshes do not delete historical sales or follow-up data.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
+- Admin-only database backup and restore use SQLite's online backup API. Restore automatically creates a safety backup of the current database before replacing it.
 
 ## Run and publish
 
@@ -42,7 +43,7 @@ GitHub Actions builds the Windows solution and publishes a self-contained Window
 - Verify authentication, branch isolation and user approval with multiple Windows accounts and real branch data. Local SQLite is not encrypted; protect the Windows account and database file.
 - Import historical sales from original branch sheets or re-import the authoritative raw Q1/Q2 workbooks, then import the original customer Follow Up export. The Follow Up migration is separate from sales migration.
 - Test with real Master, Milk, Q1, Q2 and customer Follow Up exports, including leading-zero item codes, mixed milk/non-milk invoices, overlapping uploads and old-date rejection.
-- Add encrypted backup/restore, safe upgrade handling, password recovery and a signed installer.
+- Add database encryption, safe upgrade handling, password recovery and a signed installer.
 - Complete end-to-end regression tests for all original business rules and edge cases.
 
 Do not use this build with production data until security, migration, backup and real-workbook tests pass. The legacy Apps Script production platform has not been modified.

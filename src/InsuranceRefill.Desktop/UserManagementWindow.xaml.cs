@@ -5,7 +5,7 @@ public partial class UserManagementWindow:Window
 {
  private readonly AuthService _auth;
  public UserManagementWindow(AuthService auth){InitializeComponent();_auth=auth;Loaded+=async(_,_)=>await ReloadAsync();}
- private async Task ReloadAsync()=>UsersGrid.ItemsSource=await _auth.GetUsersAsync();
+ private async Task ReloadAsync(){UsersGrid.ItemsSource=await _auth.GetUsersAsync();}
  private async void Refresh_Click(object sender,RoutedEventArgs e){try{await ReloadAsync();}catch(Exception ex){MessageBox.Show(ex.Message);}}
  private async Task SetSelectedAsync(bool approved)
  {
