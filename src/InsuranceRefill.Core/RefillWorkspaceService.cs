@@ -47,7 +47,7 @@ public sealed class RefillWorkspaceService(Database database)
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
     COUNT(DISTINCT COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey)) AS CustomerCount,
-    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
+    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
@@ -228,7 +228,7 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT COALESCE(NULLIF(TRIM(p.MembershipId),''),p.InvoiceKey) AS CustomerKey,
     COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
     SUM(p.PreNetValue) AS PreNetValue,
-    MAX(CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)='Complete' THEN 0 ELSE 1 END) AS IsIncomplete,
+    MAX(CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)='Complete' THEN 0 ELSE 1 END) AS IsIncomplete,
     MAX(CASE f.Action
       WHEN 'Customer ineligible for refill' THEN 1
       WHEN 'Not contacted' THEN 2
@@ -314,7 +314,7 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
-    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
+    NULLIF(o.ModifiedStatus,''),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
     SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
