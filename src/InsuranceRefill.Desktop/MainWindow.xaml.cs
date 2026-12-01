@@ -11,6 +11,7 @@ public partial class MainWindow : Window
 {
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
+ private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
  private readonly List<IncomingSaleRow> _selectedRows=new();
  private Database? _database;
  private MasterManagerService? _masterManager;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
  private ImportValidator? _validator;
  private ImportEngineService? _importEngine;
  private RefillWorkspaceService? _workspace;
+ private LegacyFollowUpMigrationService? _legacyMigration;
  private IReadOnlyList<MasterCode>? _pendingMaster;
  private string? _pendingMasterPath;
  private string? _activeInvoiceKey;
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
    _validator=new ImportValidator(new ReferenceCodeRepository(_database));
    _importEngine=new ImportEngineService(_database);
    _workspace=new RefillWorkspaceService(_database);
+   _legacyMigration=new LegacyFollowUpMigrationService(_database);
    var master=await _masterManager.GetCurrentAsync();
    _milkCount=await _milkManager.GetCountAsync();
    MasterSummaryText.Text=master.Count==0?"No Master stored. Initial setup required.":$"Stored Master: {master.Count:N0} codes.";
@@ -112,6 +115,32 @@ public partial class MainWindow : Window
    StatusText.Text="Milk classification list updated.";
   }
   catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
+ }
+
+ private async void ImportLegacyFollowUp_Click(object sender,RoutedEventArgs e)
+ {
+  if(_legacyMigration is null)return;
+  var dialog=ExcelDialog("Select legacy customer follow up export");if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   var rows=_legacyFollowUpReader.Read(dialog.FileName);
+   if(MessageBox.Show($"Import {rows.Count:N0} legacy Follow Up rows?\n\nExisting Notes and Actions will be preserved unless a non-empty legacy value is supplied. Legacy Status becomes Modified Status, never Auto Status. Unmatched rows are archived, not discarded.","Confirm legacy migration",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+   var result=await _legacyMigration.ImportAsync(rows,dialog.FileName);
+   StatusText.Text=$"Legacy Follow Up migration: {result.MatchedRows:N0} matched / {result.UnmatchedRows:N0} unmatched | Status overrides: {result.AppliedStatusOverrides:N0} | Due date overrides: {result.AppliedDueDateOverrides:N0}.";
+   if(result.UnmatchedRows>0)MessageBox.Show(string.Join("\n",result.UnmatchedReasons.Take(15)),"Rows requiring reconciliation",MessageBoxButton.OK,MessageBoxImage.Information);
+  }
+  catch(Exception ex){StatusText.Text=$"Legacy Follow Up migration failed and was rolled back: {ex.Message}";}
+ }
+ private async void ReconcileLegacyFollowUp_Click(object sender,RoutedEventArgs e)
+ {
+  if(_legacyMigration is null)return;
+  try
+  {
+   var result=await _legacyMigration.ReconcileUnmatchedAsync();
+   StatusText.Text=$"Reconciliation checked {result.TotalRows:N0} archived rows: {result.MatchedRows:N0} now matched, {result.UnmatchedRows:N0} still unmatched.";
+   if(result.UnmatchedRows>0)MessageBox.Show(string.Join("\n",result.UnmatchedReasons.Take(15)),"Unmatched legacy rows",MessageBoxButton.OK,MessageBoxImage.Information);
+  }
+  catch(Exception ex){StatusText.Text=$"Reconciliation failed: {ex.Message}";}
  }
 
  private void SelectQ1_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(true);

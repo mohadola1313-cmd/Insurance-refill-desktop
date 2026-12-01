@@ -35,6 +35,16 @@
       </Border>
       <Border Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
        <StackPanel>
+        <TextBlock Text="Legacy Follow Up Migration" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock Text="Import an Excel export of the original customer follow up sheet. Old Status values are migrated as manual Modified Status overrides; unmatched rows remain archived for later reconciliation." Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,8"/>
+        <WrapPanel>
+         <Button Content="Import Legacy Follow Up Excel" Padding="14,7" Margin="0,0,8,0" Click="ImportLegacyFollowUp_Click"/>
+         <Button Content="Reconcile Unmatched Rows" Padding="14,7" Click="ReconcileLegacyFollowUp_Click"/>
+        </WrapPanel>
+       </StackPanel>
+      </Border>
+      <Border Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
+       <StackPanel>
         <TextBlock Text="Q1 / Q2 Sales Import" FontSize="17" FontWeight="SemiBold"/>
         <WrapPanel Margin="0,8,0,0">
          <Button Content="Select Q1" Padding="14,7" Margin="0,0,8,0" Click="SelectQ1_Click"/>
