@@ -135,6 +135,47 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
+ private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
+  try
+  {
+   var options=FirebaseDesktopOptions.Load();
+   var firebase=new FirebaseRestClient(options);
+   var signIn=new CloudSignInWindow(firebase,_session.Role,_session.Branch){Owner=this};
+   if(signIn.ShowDialog()!=true||signIn.Identity is null)return;
+   var sync=new CentralReferenceSyncService(firebase);
+
+   if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+   {
+    var master=await _masterManager.GetCurrentAsync();
+    var milk=await _milkManager.GetCurrentAsync();
+    if(master.Count==0)throw new InvalidOperationException("Load a valid Master workbook locally before publishing the central reference.");
+    if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    StatusText.Text="Publishing versioned Master and Milk reference data...";
+    var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
+    StatusText.Text=$"Central reference published successfully. Version: {version}.";
+    MessageBox.Show($"Published central reference version:\n{version}","Central publish complete",MessageBoxButton.OK,MessageBoxImage.Information);
+   }
+   else
+   {
+    StatusText.Text="Checking for the latest central reference release...";
+    var snapshot=await sync.DownloadCurrentAsync(signIn.Identity.IdToken);
+    if(snapshot is null)throw new InvalidOperationException("No central reference has been published yet. Ask the Admin to publish Master and Milk.");
+    if(string.Equals(snapshot.Version,CentralReferenceVersionText.Text,StringComparison.Ordinal))return;
+    if(MessageBox.Show($"Apply central reference version {snapshot.Version}?\nMaster: {snapshot.Master.Count:N0} codes\nMilk: {snapshot.Milk.Count:N0} codes\n\nBoth local reference tables will be replaced together. Sales history and Follow Up will remain untouched.","Download central reference",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    await sync.ApplyToLocalAsync(_database,snapshot);
+    _milkCount=snapshot.Milk.Count;
+    MasterSummaryText.Text=$"Central Master: {snapshot.Master.Count:N0} codes.";
+    MilkSummaryText.Text=$"Central Milk: {_milkCount:N0} codes.";
+    CentralReferenceVersionText.Text=snapshot.Version;
+    StatusText.Text=$"Central reference {snapshot.Version} applied. Sales and Follow Up were preserved.";
+    await LoadCalendarAsync();
+   }
+  }
+  catch(Exception ex){StatusText.Text=$"Central reference sync failed: {ex.Message}";}
+ }
+
  private void SignOut_Click(object sender,RoutedEventArgs e)=>Close();
 
  private async void LoadDashboard_Click(object sender,RoutedEventArgs e)
