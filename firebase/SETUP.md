@@ -26,6 +26,8 @@ This Firebase project is intentionally separate from the legacy Apps Script port
 
 The first Admin profile is provisioned in the Firebase Console because no client can safely grant itself Admin rights. Additional account administration can later be moved to a trusted server/Cloud Function.
 
+On each Windows installation, complete the app's existing first-run local Admin setup using credentials controlled by the central Admin. The local Admin must also pass Firebase Admin sign-in before the Master, Milk and refill-rule editing panels unlock. Branch staff should use their local branch account and their matching Firebase branch account. The Firebase profile is the authority for central reference permissions.
+
 ## 3. Configure each Windows device
 
 Create this file on each device:
