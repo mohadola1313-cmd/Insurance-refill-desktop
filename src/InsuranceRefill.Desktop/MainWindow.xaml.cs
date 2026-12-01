@@ -696,10 +696,20 @@ public partial class MainWindow : Window
   }
   return null;
  }
+ private static T? FindVisualAncestor<T>(DependencyObject child) where T:DependencyObject
+ {
+  var parent=System.Windows.Media.VisualTreeHelper.GetParent(child);
+  while(parent is not null)
+  {
+   if(parent is T match)return match;
+   parent=System.Windows.Media.VisualTreeHelper.GetParent(parent);
+  }
+  return null;
+ }
  private async void SaveCardFollowUp_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
-  var card=button.Parent is DependencyObject parent?FindVisualChild<System.Windows.Controls.Border>(parent):null;
+  var card=FindVisualAncestor<System.Windows.Controls.Border>(button);
   if(card is null){StatusText.Text="Could not locate the customer card controls.";return;}
   var action=FindVisualChild<System.Windows.Controls.ComboBox>(card)?.SelectedItem as string??"";
   var notes=FindVisualChild<System.Windows.Controls.TextBox>(card)?.Text??"";
