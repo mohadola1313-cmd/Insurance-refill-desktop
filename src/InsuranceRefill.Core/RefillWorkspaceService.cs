@@ -15,6 +15,7 @@ public sealed record PurchaseLineView(
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
 }
 public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
+public sealed record MonthlyAnalyticsSummary(string Month,int Total,int Complete,int Incomplete,int Approved,decimal TotalValue,decimal ApprovedValue,IReadOnlyDictionary<int,int> Actions);
 public sealed record FollowUpView(string InvoiceKey,string Branch,string LoyaltyPhone,string MembershipId,string TrxDate,
  string TrxTime,string LoyaltyName,string? Action,string? Notes,string? Updated,string? UpdatedBy,
  string? ModifiedStatus,string? ModifiedDueDate);
@@ -183,6 +184,44 @@ public sealed class RefillWorkspaceService(Database database)
   Add(cmd,"$key",lineKey);Add(cmd,"$at",now);Add(cmd,"$by",updatedBy);
   if(dueField&&!reset)Add(cmd,"$due",due??"");if(!dueField&&!reset)Add(cmd,"$status",status??"");
   await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+ }
+
+ public async Task<MonthlyAnalyticsSummary> GetMonthlyAnalyticsAsync(string month,string? branch=null,CancellationToken ct=default)
+ {
+  if(month.Length!=7||!DateOnly.TryParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+   throw new ArgumentException("Month must use yyyy-MM format.",nameof(month));
+  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="""
+   SELECT COALESCE(NULLIF(TRIM(p.MembershipId),''),p.InvoiceKey) AS CustomerKey,
+    COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
+    SUM(p.PreNetValue) AS PreNetValue,
+    MAX(CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)='Complete' THEN 0 ELSE 1 END) AS IsIncomplete,
+    MAX(CASE f.Action
+      WHEN 'Customer ineligible for refill' THEN 1
+      WHEN 'Not contacted' THEN 2
+      WHEN 'Contacted with no answer' THEN 3
+      WHEN 'Contacted – customer approved refill' THEN 4
+      WHEN 'Contacted – customer rejected refill' THEN 5
+      ELSE 0 END) AS ActionCode
+   FROM PurchaseLines p
+   LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+   LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
+   WHERE substr(COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate),1,7)=$month
+    AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE)
+   GROUP BY CustomerKey,DueDate;
+   """;
+  cmd.Parameters.AddWithValue("$month",month);Add(cmd,"$branch",branch);
+  var total=0;var complete=0;var approved=0;decimal totalValue=0,approvedValue=0;
+  var actions=new Dictionary<int,int>();
+  await using var rd=await cmd.ExecuteReaderAsync(ct);
+  while(await rd.ReadAsync(ct))
+  {
+   total++;var value=Convert.ToDecimal(rd.GetDouble(2));var incomplete=rd.GetInt64(3)!=0;var action=rd.GetInt32(4);
+   if(!incomplete)complete++;if(action==4){approved++;approvedValue+=value;}
+   totalValue+=value;actions[action]=actions.GetValueOrDefault(action)+1;
+  }
+  return new MonthlyAnalyticsSummary(month,total,complete,total-complete,approved,
+   Math.Round(totalValue,2),Math.Round(approvedValue,2),actions);
  }
 
  private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct)

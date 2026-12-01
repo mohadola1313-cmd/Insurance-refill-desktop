@@ -163,6 +163,26 @@
      <TextBlock Grid.Row="4" Text="Modified Status overrides Auto Status. Reset removes the manual override and restores the calculated state." Foreground="Gray" TextWrapping="Wrap"/>
     </Grid>
    </TabItem>
+   <TabItem Header="▥  Analysis Dashboard">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+     <DockPanel Margin="0,0,0,16"><StackPanel><TextBlock Text="Monthly analytical board" FontSize="23" FontWeight="Bold" Foreground="#14243A"/><TextBlock Text="Completion, approved refills, and approved Pre-Net Value" Foreground="#64748B" Margin="0,4,0,0"/></StackPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"><TextBox Name="DashboardMonthTextBox" Width="110" Text="2026-12"/><Button Content="Load dashboard" Click="LoadDashboard_Click"/></StackPanel></DockPanel>
+     <UniformGrid Columns="4" Margin="0,0,0,14">
+      <Border Background="White" CornerRadius="12" Padding="16" Margin="5"><StackPanel><TextBlock Text="Original customers" Foreground="#64748B"/><TextBlock Name="DashTotalText" Text="—" FontSize="27" FontWeight="Bold" Margin="0,6,0,0"/></StackPanel></Border>
+      <Border Background="#DCF7E7" CornerRadius="12" Padding="16" Margin="5"><StackPanel><TextBlock Text="Complete now" Foreground="#35634B"/><TextBlock Name="DashCompleteText" Text="—" FontSize="27" FontWeight="Bold" Margin="0,6,0,0"/></StackPanel></Border>
+      <Border Background="#FFF4CC" CornerRadius="12" Padding="16" Margin="5"><StackPanel><TextBlock Text="Incomplete now" Foreground="#8A6412"/><TextBlock Name="DashIncompleteText" Text="—" FontSize="27" FontWeight="Bold" Margin="0,6,0,0"/></StackPanel></Border>
+      <Border Background="White" CornerRadius="12" Padding="16" Margin="5"><StackPanel><TextBlock Text="Completion rate" Foreground="#64748B"/><TextBlock Name="DashRateText" Text="—" FontSize="27" FontWeight="Bold" Margin="0,6,0,0"/></StackPanel></Border>
+     </UniformGrid>
+     <Border Background="White" CornerRadius="12" Padding="18" Margin="5,0,5,14"><StackPanel>
+      <TextBlock Text="Monthly performance gauges" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
+      <TextBlock Text="Complete vs Total"/><ProgressBar Name="DashCompleteProgress" Height="14" Maximum="100" Margin="0,5,0,12"/>
+      <TextBlock Text="Approved vs Total"/><ProgressBar Name="DashApprovedProgress" Height="14" Maximum="100" Margin="0,5,0,12"/>
+      <TextBlock Text="Approved Pre-Net Value vs Total Pre-Net Value"/><ProgressBar Name="DashValueProgress" Height="14" Maximum="100" Margin="0,5,0,12"/>
+      <UniformGrid Columns="3"><StackPanel><TextBlock Text="Approved refills" Foreground="#64748B"/><TextBlock Name="DashApprovedText" Text="—" FontSize="20" FontWeight="Bold"/></StackPanel><StackPanel><TextBlock Text="Total Pre-Net Value" Foreground="#64748B"/><TextBlock Name="DashTotalValueText" Text="—" FontSize="20" FontWeight="Bold"/></StackPanel><StackPanel><TextBlock Text="Approved Pre-Net Value" Foreground="#64748B"/><TextBlock Name="DashApprovedValueText" Text="—" FontSize="20" FontWeight="Bold"/></StackPanel></UniformGrid>
+     </StackPanel></Border>
+     <Border Background="White" CornerRadius="12" Padding="18" Margin="5,0,5,14"><StackPanel><TextBlock Text="Month-over-month progress" FontSize="17" FontWeight="SemiBold"/><TextBlock Name="DashCompareText" Text="Load a month to compare it with the previous month." TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel></Border>
+     <Border Background="White" CornerRadius="12" Padding="18" Margin="5,0,5,14"><StackPanel><TextBlock Text="Customer follow-up actions" FontSize="17" FontWeight="SemiBold"/><TextBlock Name="DashActionsText" Text="No data loaded." TextWrapping="Wrap" Margin="0,8,0,0"/></StackPanel></Border>
+    </StackPanel></ScrollViewer>
+   </TabItem>
   </TabControl>
   <Border Grid.Row="3" Background="#F3F5F8" CornerRadius="6" Padding="8" Margin="0,10,0,0">
    <TextBlock Name="StatusText" Text="Ready. Load Master and Milk reference files before importing sales." TextWrapping="Wrap"/>

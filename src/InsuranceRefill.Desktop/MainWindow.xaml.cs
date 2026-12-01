@@ -52,6 +52,7 @@ public partial class MainWindow : Window
   try
   {
    MonthTextBox.Text=DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture);
+   DashboardMonthTextBox.Text=MonthTextBox.Text;
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
@@ -121,6 +122,39 @@ public partial class MainWindow : Window
   await LoadCalendarAsync();
  }
  private void SignOut_Click(object sender,RoutedEventArgs e)=>Close();
+
+ private async void LoadDashboard_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   var month=DashboardMonthTextBox.Text.Trim();
+   var current=await _workspace.GetMonthlyAnalyticsAsync(month,CurrentBranchScope);
+   var date=DateOnly.ParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture);
+   var previous=await _workspace.GetMonthlyAnalyticsAsync(date.AddMonths(-1).ToString("yyyy-MM",CultureInfo.InvariantCulture),CurrentBranchScope);
+   decimal Rate(int value,int total)=>total==0?0:Math.Round((decimal)value*100/total,1);
+   decimal ValueRate(decimal value,decimal total)=>total==0?0:Math.Round(value*100/total,1);
+   var completeRate=Rate(current.Complete,current.Total);
+   var approvedRate=Rate(current.Approved,current.Total);
+   var valueRate=ValueRate(current.ApprovedValue,current.TotalValue);
+   DashTotalText.Text=current.Total.ToString("N0",CultureInfo.CurrentCulture);
+   DashCompleteText.Text=current.Complete.ToString("N0",CultureInfo.CurrentCulture);
+   DashIncompleteText.Text=current.Incomplete.ToString("N0",CultureInfo.CurrentCulture);
+   DashRateText.Text=completeRate.ToString("N1",CultureInfo.CurrentCulture)+"%";
+   DashApprovedText.Text=current.Approved.ToString("N0",CultureInfo.CurrentCulture);
+   DashTotalValueText.Text=current.TotalValue.ToString("N2",CultureInfo.CurrentCulture);
+   DashApprovedValueText.Text=current.ApprovedValue.ToString("N2",CultureInfo.CurrentCulture);
+   DashCompleteProgress.Value=(double)completeRate;
+   DashApprovedProgress.Value=(double)approvedRate;
+   DashValueProgress.Value=(double)valueRate;
+   var prevRate=Rate(previous.Complete,previous.Total);
+   DashCompareText.Text=$"{current.Month} vs {previous.Month}: Customers {current.Total-previous.Total:+#;-#;0} ({previous.Total:N0} → {current.Total:N0}); Completion rate {(completeRate-prevRate):+#0.0;-#0.0;0.0} percentage points ({prevRate:N1}% → {completeRate:N1}%); Approved refills {current.Approved-previous.Approved:+#;-#;0}; Approved Pre-Net Value {(current.ApprovedValue-previous.ApprovedValue):+#,##0.00;-#,##0.00;0.00}.";
+   var a=current.Actions;
+   DashActionsText.Text=$"Ineligible: {a.GetValueOrDefault(1)}  •  Not contacted: {a.GetValueOrDefault(2)}  •  No answer: {a.GetValueOrDefault(3)}  •  Approved: {a.GetValueOrDefault(4)}  •  Rejected: {a.GetValueOrDefault(5)}";
+   StatusText.Text=$"Monthly dashboard loaded for {month}; comparison uses the previous calendar month.";
+  }
+  catch(Exception ex){StatusText.Text=$"Dashboard load failed: {ex.Message}";}
+ }
 
  private async Task LoadCalendarAsync()
  {
