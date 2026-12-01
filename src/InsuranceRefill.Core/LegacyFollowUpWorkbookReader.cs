@@ -39,11 +39,20 @@ public sealed class LegacyFollowUpWorkbookReader
     var raw=cell.GetFormattedString().Trim();
     return DateTime.TryParse(raw,CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed)?parsed.ToString("HH:mm:ss",CultureInfo.InvariantCulture):raw;
    }
+   string Timestamp(string name)
+   {
+    if(!map.TryGetValue(NormalizeHeader(name),out var col))return "";
+    var cell=row.Cell(col);
+    if(cell.TryGetValue<DateTime>(out var stamp))return stamp.ToString("yyyy-MM-dd'T'HH:mm:ss",CultureInfo.InvariantCulture);
+    var raw=cell.GetFormattedString().Trim();
+    return DateTime.TryParse(raw,CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out var parsed)
+     ?parsed.ToString("yyyy-MM-dd'T'HH:mm:ss",CultureInfo.InvariantCulture):raw;
+   }
    var branch=Get("Branch");var trxDate=Date("Trx Date");var trxTime=Time();
    if(string.IsNullOrWhiteSpace(branch)&&string.IsNullOrWhiteSpace(trxDate)&&string.IsNullOrWhiteSpace(trxTime))continue;
    result.Add(new LegacyFollowUpRow(source,n,branch,Get("Loyalty Phone"),Date("Due Date"),trxDate,trxTime,
-    Get("Loyalty Name"),Get("Membership ID"),Get("Action"),Get("Notes"),Get("Updated"),Get("Updated By"),
-    Get("Status"),Get("Status Updated"),Date("Modified Due Date"),Date("Modified Date"),Get("Item Code")));
+    Get("Loyalty Name"),Get("Membership ID"),Get("Action"),Get("Notes"),Timestamp("Updated"),Get("Updated By"),
+    Get("Status"),Timestamp("Status Updated"),Date("Modified Due Date"),Timestamp("Modified Date"),Get("Item Code")));
   }
   return result;
  }

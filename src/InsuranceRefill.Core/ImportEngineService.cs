@@ -138,7 +138,7 @@ public sealed class ImportEngineService(Database database)
   meta.CommandText="""
    INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,AutoStatus)
    SELECT $key,$key,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,'Incomplete'
-   FROM PurchaseLines WHERE InvoiceKey=$key LIMIT 1
+   FROM PurchaseLines WHERE InvoiceKey=$key ORDER BY CASE WHEN LoyaltyPhone<>'' THEN 0 ELSE 1 END LIMIT 1
    ON CONFLICT(FollowUpKey) DO UPDATE SET InvoiceKey=excluded.InvoiceKey,Branch=excluded.Branch,
     LoyaltyPhone=excluded.LoyaltyPhone,MembershipId=excluded.MembershipId,TrxDate=excluded.TrxDate,
     TrxTime=excluded.TrxTime,LoyaltyName=excluded.LoyaltyName;

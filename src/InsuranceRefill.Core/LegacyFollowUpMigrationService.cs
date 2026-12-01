@@ -55,9 +55,12 @@ public sealed class LegacyFollowUpMigrationService(Database database)
      INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy)
      VALUES($key,$status,$due,$at,$by)
      ON CONFLICT(PurchaseLineKey) DO UPDATE SET
-      ModifiedStatus=COALESCE(excluded.ModifiedStatus,PurchaseLineOverrides.ModifiedStatus),
-      ModifiedDueDate=COALESCE(excluded.ModifiedDueDate,PurchaseLineOverrides.ModifiedDueDate),
-      UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+      ModifiedStatus=CASE WHEN excluded.ModifiedStatus IS NOT NULL AND
+       (PurchaseLineOverrides.ModifiedStatus IS NULL OR excluded.UpdatedAt>=COALESCE(PurchaseLineOverrides.UpdatedAt,'')) THEN excluded.ModifiedStatus ELSE PurchaseLineOverrides.ModifiedStatus END,
+      ModifiedDueDate=CASE WHEN excluded.ModifiedDueDate IS NOT NULL AND
+       (PurchaseLineOverrides.ModifiedDueDate IS NULL OR excluded.UpdatedAt>=COALESCE(PurchaseLineOverrides.UpdatedAt,'')) THEN excluded.ModifiedDueDate ELSE PurchaseLineOverrides.ModifiedDueDate END,
+      UpdatedAt=CASE WHEN excluded.UpdatedAt>=COALESCE(PurchaseLineOverrides.UpdatedAt,'') THEN excluded.UpdatedAt ELSE PurchaseLineOverrides.UpdatedAt END,
+      UpdatedBy=CASE WHEN excluded.UpdatedAt>=COALESCE(PurchaseLineOverrides.UpdatedAt,'') THEN excluded.UpdatedBy ELSE PurchaseLineOverrides.UpdatedBy END;
      """;
     Add(ov,"$key",lineKey);Add(ov,"$status",status);Add(ov,"$due",due);
     Add(ov,"$at",First(r.StatusUpdated,r.ModifiedDate,r.Updated,DateTimeOffset.UtcNow.ToString("O")));
@@ -75,12 +78,14 @@ public sealed class LegacyFollowUpMigrationService(Database database)
    SELECT InvoiceKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,$action,$notes,$status,$due,$updated,$by
    FROM PurchaseLines WHERE InvoiceKey=$key LIMIT 1
    ON CONFLICT(FollowUpKey) DO UPDATE SET
-    Action=CASE WHEN excluded.Action<>'' THEN excluded.Action ELSE FollowUp.Action END,
-    Notes=CASE WHEN excluded.Notes<>'' THEN excluded.Notes ELSE FollowUp.Notes END,
-    ModifiedStatus=COALESCE(excluded.ModifiedStatus,FollowUp.ModifiedStatus),
-    ModifiedDueDate=COALESCE(excluded.ModifiedDueDate,FollowUp.ModifiedDueDate),
-    Updated=CASE WHEN excluded.Updated<>'' THEN excluded.Updated ELSE FollowUp.Updated END,
-    UpdatedBy=CASE WHEN excluded.UpdatedBy<>'' THEN excluded.UpdatedBy ELSE FollowUp.UpdatedBy END;
+    Action=CASE WHEN excluded.Action<>'' AND (FollowUp.Action IS NULL OR FollowUp.Action='' OR excluded.Updated>=COALESCE(FollowUp.Updated,'')) THEN excluded.Action ELSE FollowUp.Action END,
+    Notes=CASE WHEN excluded.Notes<>'' AND (FollowUp.Notes IS NULL OR FollowUp.Notes='' OR excluded.Updated>=COALESCE(FollowUp.Updated,'')) THEN excluded.Notes ELSE FollowUp.Notes END,
+    ModifiedStatus=CASE WHEN excluded.ModifiedStatus IS NOT NULL AND
+     (FollowUp.ModifiedStatus IS NULL OR excluded.Updated>=COALESCE(FollowUp.Updated,'')) THEN excluded.ModifiedStatus ELSE FollowUp.ModifiedStatus END,
+    ModifiedDueDate=CASE WHEN excluded.ModifiedDueDate IS NOT NULL AND
+     (FollowUp.ModifiedDueDate IS NULL OR excluded.Updated>=COALESCE(FollowUp.Updated,'')) THEN excluded.ModifiedDueDate ELSE FollowUp.ModifiedDueDate END,
+    Updated=CASE WHEN excluded.Updated>=COALESCE(FollowUp.Updated,'') THEN excluded.Updated ELSE FollowUp.Updated END,
+    UpdatedBy=CASE WHEN excluded.Updated>=COALESCE(FollowUp.Updated,'') THEN excluded.UpdatedBy ELSE FollowUp.UpdatedBy END;
    """;
   Add(q,"$key",key);Add(q,"$action",r.Action);Add(q,"$notes",r.Notes);
   Add(q,"$status",invoiceLevel?status:null);Add(q,"$due",invoiceLevel?due:null);

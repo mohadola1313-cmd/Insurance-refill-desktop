@@ -50,7 +50,7 @@ public sealed class RefillWorkspaceService(Database database)
  {
   if(!DateOnly.TryParseExact(dueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
    throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(dueDate));
-  return (await ReadLinesAsync(null,ct)).Where(x=>x.EffectiveDueDate==dueDate)
+  return (await ReadLinesAsync(null,dueDate,ct))
    .Where(x=>(!minInvoiceNet.HasValue||x.NetValueSum>=minInvoiceNet.Value)&&(!maxInvoiceNet.HasValue||x.NetValueSum<=maxInvoiceNet.Value))
    .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.LoyaltyPhone)
    .ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
@@ -59,13 +59,13 @@ public sealed class RefillWorkspaceService(Database database)
  public async Task<IReadOnlyList<PurchaseLineView>> GetInvoiceLinesAsync(string invoiceKey,CancellationToken ct=default)
  {
   if(string.IsNullOrWhiteSpace(invoiceKey))throw new ArgumentException("Invoice key is required.",nameof(invoiceKey));
-  return (await ReadLinesAsync(invoiceKey,ct)).OrderBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
+  return (await ReadLinesAsync(invoiceKey,null,ct)).OrderBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
  }
 
  public async Task<IReadOnlyList<PurchaseLineView>> SearchMemberAsync(string query,CancellationToken ct=default)
  {
   query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID or mobile number.");
-  var all=await ReadLinesAsync(null,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
+  var all=await ReadLinesAsync(null,null,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
   var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
   if(found.Select(x=>x.LoyaltyPhone).Distinct(StringComparer.Ordinal).Count()>50)
@@ -178,7 +178,7 @@ public sealed class RefillWorkspaceService(Database database)
   await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }
 
- private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,CancellationToken ct)
+ private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,CancellationToken ct)
  {
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
@@ -189,9 +189,10 @@ public sealed class RefillWorkspaceService(Database database)
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
-   WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice);
+   WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice)
+    AND ($dueDate IS NULL OR COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate);
    """;
-  Add(cmd,"$invoice",invoiceKey);var list=new List<PurchaseLineView>();
+  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);var list=new List<PurchaseLineView>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))
   {
