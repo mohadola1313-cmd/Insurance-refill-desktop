@@ -347,7 +347,7 @@ public partial class MainWindow : Window
 
  private async void CommitMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null||_session?.Role!="admin"||_pendingMaster is null||_pendingMasterPath is null)return;
+  if(_masterManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated||_pendingMaster is null||_pendingMasterPath is null)return;
   if(MessageBox.Show("Replace stored Master codes? Historical sales, Follow Up and manual overrides will NOT be deleted.","Confirm Master update",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
   try
   {
