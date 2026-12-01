@@ -40,6 +40,7 @@ public partial class MainWindow : Window
  private string? _activeInvoiceKey;
  private int _milkCount;
  private bool _settingBranchScope;
+ private bool _cloudAdminAuthenticated;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
  private string? CurrentBranchScope
  {
@@ -95,13 +96,15 @@ public partial class MainWindow : Window
    SignedInText.Text=$"Signed in: {_session.UserId} ({_session.Role})";
    if(_session.Role=="admin")
    {
+    MasterManagerPanel.Visibility=Visibility.Collapsed;
+    MilkManagerPanel.Visibility=Visibility.Collapsed;
+    ManageRulesButton.Visibility=Visibility.Collapsed;
     var branches=await _workspace.GetBranchesAsync();
     _settingBranchScope=true;
     BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
     _settingBranchScope=false;
     ManageUsersButton.Visibility=Visibility.Visible;
-    ManageRulesButton.Visibility=Visibility.Visible;
    }
    else
    {
@@ -140,7 +143,7 @@ public partial class MainWindow : Window
  }
  private void ManageRefillRules_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_database is null)return;
+  if(_session?.Role!="admin"||!_cloudAdminAuthenticated||_database is null)return;
   var window=new RefillRulesWindow(new RefillRuleSettingsService(_database),_session.UserId){Owner=this};
   window.ShowDialog();
  }
@@ -158,10 +161,18 @@ public partial class MainWindow : Window
 
    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
    {
+    _cloudAdminAuthenticated=true;
+    MasterManagerPanel.Visibility=Visibility.Visible;
+    MilkManagerPanel.Visibility=Visibility.Visible;
+    ManageRulesButton.Visibility=Visibility.Visible;
     var master=await _masterManager.GetCurrentAsync();
     var milk=await _milkManager.GetCurrentAsync();
     var rules=await new RefillRuleSettingsService(_database).GetCurrentAsync();
-    if(master.Count==0)throw new InvalidOperationException("Load a valid Master workbook locally before publishing the central reference.");
+    if(master.Count==0)
+    {
+     StatusText.Text="Central Admin verified. Load the Master and Milk files, then use Central Reference Sync again to publish them.";
+     return;
+    }
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
     var version=await sync.PublishAsync(master,milk,rules,signIn.Identity.IdToken,_session.UserId);
@@ -319,7 +330,7 @@ public partial class MainWindow : Window
 
  private async void SelectMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null||_session?.Role!="admin")return;
+  if(_masterManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated)return;
   var dialog=ExcelDialog("Select Master workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -350,7 +361,7 @@ public partial class MainWindow : Window
 
  private async void SelectMilk_Click(object sender,RoutedEventArgs e)
  {
-  if(_milkManager is null||_session?.Role!="admin")return;
+  if(_milkManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated)return;
   var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
