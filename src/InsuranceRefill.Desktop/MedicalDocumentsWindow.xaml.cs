@@ -25,7 +25,8 @@ public partial class MedicalDocumentsWindow : Window
  }
  private async void Upload_Click(object sender,RoutedEventArgs e)
  {
-  if(string.IsNullOrWhiteSpace(MembershipIdBox.Text)){StatusText.Text="Enter the customer's Membership ID.";return;}
+  if(string.IsNullOrWhiteSpace(MembershipIdBox.Text)){StatusText.Text="Enter Membership ID.";return;}
+  if(string.IsNullOrWhiteSpace(BranchBox.Text)){StatusText.Text="Enter branch code.";return;}
   var dialog=new OpenFileDialog{Filter="Medical documents|*.jpg;*.jpeg;*.png;*.pdf",Multiselect=false,Title="Select prescription or medical report"};
   if(dialog.ShowDialog()!=true)return;
   try
