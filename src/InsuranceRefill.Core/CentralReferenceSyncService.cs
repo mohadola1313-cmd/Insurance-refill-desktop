@@ -65,6 +65,52 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk);
     }
 
+    public async Task ApplyToLocalAsync(Database database,CentralReferenceSnapshot snapshot,CancellationToken ct=default)
+    {
+        var master=Normalize(snapshot.Master);var milk=Normalize(snapshot.Milk);
+        if(master.Count==0)throw new InvalidOperationException("The downloaded Master reference is empty.");
+        var now=DateTimeOffset.UtcNow.ToString("O");
+        await using var connection=await database.OpenAsync(ct);
+        await using var transaction=await connection.BeginTransactionAsync(ct);
+        try
+        {
+            var clear=connection.CreateCommand();clear.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+            clear.CommandText="DELETE FROM MasterCodes; DELETE FROM MilkCodes;";
+            await clear.ExecuteNonQueryAsync(ct);
+
+            foreach(var item in master)
+            {
+                var cmd=connection.CreateCommand();cmd.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+                cmd.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES($code,$description,$at);";
+                cmd.Parameters.AddWithValue("$code",item.Code);cmd.Parameters.AddWithValue("$description",(object?)item.Description??DBNull.Value);
+                cmd.Parameters.AddWithValue("$at",now);await cmd.ExecuteNonQueryAsync(ct);
+            }
+            foreach(var item in milk)
+            {
+                var cmd=connection.CreateCommand();cmd.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+                cmd.CommandText="INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES($code,$description,$at);";
+                cmd.Parameters.AddWithValue("$code",item.Code);cmd.Parameters.AddWithValue("$description",(object?)item.Description??DBNull.Value);
+                cmd.Parameters.AddWithValue("$at",now);await cmd.ExecuteNonQueryAsync(ct);
+            }
+
+            var masterLog=connection.CreateCommand();masterLog.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+            masterLog.CommandText="INSERT INTO MasterRefreshRuns(RefreshedAt,SourceFile,AddedCount,RemovedCount,TotalCodes) VALUES($at,$source,0,0,$count);";
+            masterLog.Parameters.AddWithValue("$at",now);masterLog.Parameters.AddWithValue("$source","Central release "+snapshot.Version);
+            masterLog.Parameters.AddWithValue("$count",master.Count);await masterLog.ExecuteNonQueryAsync(ct);
+
+            var milkLog=connection.CreateCommand();milkLog.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+            milkLog.CommandText="INSERT INTO MilkRefreshRuns(RefreshedAt,SourceFile,TotalCodes) VALUES($at,$source,$count);";
+            milkLog.Parameters.AddWithValue("$at",now);milkLog.Parameters.AddWithValue("$source","Central release "+snapshot.Version);
+            milkLog.Parameters.AddWithValue("$count",milk.Count);await milkLog.ExecuteNonQueryAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
     private async Task WriteChunksAsync(string releasePath,string collection,IReadOnlyList<MasterCode> rows,
         string idToken,CancellationToken ct)
     {
