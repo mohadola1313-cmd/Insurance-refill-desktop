@@ -1,0 +1,155 @@
+using System.Globalization;
+using InsuranceRefill.Core;
+using Microsoft.Data.Sqlite;
+using Xunit;
+
+namespace InsuranceRefill.Core.Tests;
+
+public sealed class RefillCoreTests
+{
+ [Fact]
+ public void DueDateThresholdsAndKeysMatchApprovedRules()
+ {
+  var date=new DateOnly(2026,10,1);
+  Assert.Equal(date.AddDays(25),RefillRules.CalculateDueDate(date,true,9m,99m).DueDate);
+  Assert.Equal(date.AddDays(28),RefillRules.CalculateDueDate(date,true,10m,99m).DueDate);
+  Assert.Equal(date.AddDays(28),RefillRules.CalculateDueDate(date,false,0m,1.5m).DueDate);
+  Assert.Equal(date.AddDays(56),RefillRules.CalculateDueDate(date,false,0m,1.6m).DueDate);
+  Assert.Equal(date.AddDays(56),RefillRules.CalculateDueDate(date,false,0m,2.5m).DueDate);
+  Assert.Equal(date.AddDays(84),RefillRules.CalculateDueDate(date,false,0m,2.6m).DueDate);
+  Assert.Equal("M1|2026-10-01 10:00:00|B1|002",RefillRules.BuildPurchaseLineKey(" M1 ","2026-10-01 10:00:00"," B1 ","002"));
+  Assert.Equal("M1|2026-10-01 10:00:00|B1",RefillRules.BuildInvoiceKey("M1","2026-10-01 10:00:00","B1"));
+ }
+
+ [Fact]
+ public async Task ImportMergesLinesCalculatesDueDatesAndPreservesManualOverrides()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var rows=new[]{
+    Sale("2026-10-01","001",9m,90m,"milk invoice"),
+    Sale("2026-10-02","002",1.5m,15m,"first nonmilk"),
+    Sale("2026-10-03","002",1.6m,16m,"second nonmilk"),
+    Sale("2026-10-04","002",1m,10m,"duplicate one"),
+    Sale("2026-10-04","002",2m,20m,"duplicate two"),
+    Sale("2026-10-05","999",1m,10m,"milk-only not in master")
+   };
+   var importer=new ImportEngineService(db);
+   var result=await importer.ImportAsync(rows,true);
+   Assert.Equal(5,result.AcceptedRows);
+   Assert.Equal(4,result.InsertedRows);
+   Assert.Equal(1,result.DuplicateRowsMerged);
+   Assert.Equal(1,result.RejectedRows);
+
+   var workspace=new RefillWorkspaceService(db);
+   var milk=await workspace.GetInvoiceLinesAsync(Key("2026-10-01"));
+   Assert.Single(milk);Assert.Equal("2026-10-26",milk[0].CalculatedDueDate);
+   var first=await workspace.GetInvoiceLinesAsync(Key("2026-10-02"));
+   Assert.Equal("2026-10-30",Assert.Single(first).CalculatedDueDate);
+   Assert.Equal("Complete",first[0].AutoStatus);
+   var second=await workspace.GetInvoiceLinesAsync(Key("2026-10-03"));
+   Assert.Equal("2026-11-28",Assert.Single(second).CalculatedDueDate);
+   var merged=await workspace.GetInvoiceLinesAsync(Key("2026-10-04"));
+   Assert.Single(merged);Assert.Equal(3m,merged[0].Quantity);Assert.Equal(30m,merged[0].PreNetValue);
+   Assert.Equal("2026-12-27",merged[0].CalculatedDueDate);Assert.Equal("Incomplete",merged[0].AutoStatus);
+
+   await workspace.SetInvoiceStatusAsync(Key("2026-10-02"),"Incomplete","admin");
+   await workspace.SetInvoiceDueDateAsync(Key("2026-10-02"),"2027-01-01","admin");
+   first=await workspace.GetInvoiceLinesAsync(Key("2026-10-02"));
+   Assert.Equal("Complete",first[0].AutoStatus);
+   Assert.Equal("Incomplete",first[0].EffectiveStatus);
+   Assert.Equal("2027-01-01",first[0].EffectiveDueDate);
+   await workspace.ResetInvoiceOverridesAsync(Key("2026-10-02"));
+   first=await workspace.GetInvoiceLinesAsync(Key("2026-10-02"));
+   Assert.Equal("Complete",first[0].EffectiveStatus);
+   Assert.Equal("2026-10-30",first[0].EffectiveDueDate);
+
+   await workspace.SaveFollowUpAsync(Key("2026-10-02"),"Not contacted","Call again","admin");
+   var follow=await workspace.GetFollowUpAsync(Key("2026-10-02"));
+   Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Call again",follow?.Notes);
+
+   var calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.DueDate=="2026-10-26");
+   Assert.Contains(calendar,x=>x.DueDate=="2026-10-30");
+   Assert.Empty(await workspace.GetCalendarAsync("2026-10","B2"));
+   Assert.Equal(4,(await workspace.SearchMemberAsync("M1","B1")).Count);
+
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>importer.ImportAsync(new[]{Sale("2026-10-01","002",1m,1m,"old")},true));
+   var branchReject=await importer.ImportAsync(new[]{Sale("2026-10-06","002",1m,1m,"wrong branch")},true,"B2");Assert.Equal(1,branchReject.RejectedRows);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task LegacyFollowUpStatusIsImportedAsManualOverride()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]{Sale("2026-10-04","002",2m,20m,"sales")},true);
+   var row=new LegacyFollowUpRow("followup.xlsx",2,"B1","0500000001","2026-12-27","2026-10-04","10:00:00",
+    "Test Member","M1","Not contacted","Legacy note","2026-10-05T10:00:00","old-user","Complete",
+    "2026-10-05T10:00:00","2027-01-05","2026-10-05T10:00:00","002");
+   var migration=new LegacyFollowUpMigrationService(db);
+   var result=await migration.ImportAsync(new[]{row},"followup.xlsx");
+   Assert.Equal(1,result.MatchedRows);Assert.Equal(1,result.AppliedStatusOverrides);Assert.Equal(1,result.AppliedDueDateOverrides);
+   var workspace=new RefillWorkspaceService(db);var line=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
+   Assert.Equal("Incomplete",line.AutoStatus);Assert.Equal("Complete",line.EffectiveStatus);Assert.Equal("2027-01-05",line.EffectiveDueDate);
+   var follow=await workspace.GetFollowUpAsync(Key("2026-10-04"));
+   Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task AuthApprovalAndDatabaseBackupRestoreWork()
+ {
+  var path=TempDb();var backup=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();var auth=new AuthService(db);
+   await auth.CreateInitialAdminAsync("admin","SafePass123","SafePass123","");
+   await auth.RegisterBranchAsync("B1","BranchPass123","BranchPass123","contact");
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>auth.LoginAsync("B1","BranchPass123"));
+   var admin=await auth.LoginAsync("admin","SafePass123");Assert.Equal("admin",admin.Role);
+   await auth.SetApprovalAsync("B1",true);
+   var branch=await auth.LoginAsync("B1","BranchPass123");Assert.Equal("B1",branch.Branch);
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>auth.LoginAsync("B1","wrong"));
+
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();q.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('001','test',$at);";
+    q.Parameters.AddWithValue("$at",DateTimeOffset.UtcNow.ToString("O"));await q.ExecuteNonQueryAsync();
+   }
+   await db.BackupToAsync(backup);
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();q.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('002','extra',$at);";
+    q.Parameters.AddWithValue("$at",DateTimeOffset.UtcNow.ToString("O"));await q.ExecuteNonQueryAsync();
+   }
+   await db.RestoreFromAsync(backup);
+   await using(var c=await db.OpenAsync())
+   {var q=c.CreateCommand();q.CommandText="SELECT COUNT(*) FROM MasterCodes;";Assert.Equal(1L,Convert.ToInt64(await q.ExecuteScalarAsync()));}
+  }
+  finally{DeleteDb(path);DeleteDb(backup);}
+ }
+
+ private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
+  new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"M1","Q1.xlsx");
+ private static string Key(string date)=>RefillRules.BuildInvoiceKey("M1",$"{date} 10:00:00","B1");
+ private static async Task SeedReferencesAsync(Database db)
+ {
+  await using var c=await db.OpenAsync();var q=c.CreateCommand();
+  q.CommandText="""
+   INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('001','milk','now'),('002','product','now');
+   INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('001','milk','now'),('999','unauthorized milk','now');
+   """;
+  await q.ExecuteNonQueryAsync();
+ }
+ private static string TempDb()=>Path.Combine(Path.GetTempPath(),$"InsuranceRefill-{Guid.NewGuid():N}.db");
+ private static void DeleteDb(string path){foreach(var suffix in new[]{"","-wal","-shm"})try{File.Delete(path+suffix);}catch{}}
+}

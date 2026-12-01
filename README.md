@@ -32,11 +32,12 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 ```powershell
 dotnet restore InsuranceRefill.Desktop.sln
 dotnet build InsuranceRefill.Desktop.sln --configuration Release
+dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build
 dotnet run --project src/InsuranceRefill.Desktop
 dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 ```
 
-GitHub Actions builds the Windows solution and publishes a self-contained Windows x64 artifact. CI artifacts are temporary downloads, not a signed installer.
+GitHub Actions restores and builds the Windows solution, runs automated core tests, and publishes a self-contained Windows x64 artifact. CI artifacts are temporary downloads, not a signed installer.
 
 ## Still required before production
 
