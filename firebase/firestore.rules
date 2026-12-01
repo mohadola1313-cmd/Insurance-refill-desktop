@@ -21,8 +21,13 @@ service cloud.firestore {
 
     match /desktopPortalUsers/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      // Profiles must be provisioned by the project owner/admin. Clients cannot self-promote.
-      allow create, update, delete: if isAdmin();
+      // The single Admin profile is bootstrapped in Firebase Console and cannot be created,
+      // promoted, demoted or deleted by the desktop client. Admin may manage branch profiles only.
+      allow create: if isAdmin() && request.resource.data.role == 'branch';
+      allow update: if isAdmin()
+        && resource.data.role == 'branch'
+        && request.resource.data.role == 'branch';
+      allow delete: if isAdmin() && resource.data.role == 'branch';
     }
 
     match /desktopPortalReference/{documentId} {
