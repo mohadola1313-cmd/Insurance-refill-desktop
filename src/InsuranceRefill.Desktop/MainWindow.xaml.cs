@@ -223,6 +223,7 @@ public partial class MainWindow : Window
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture)+(isToday?"  TODAY":""),FontSize=13,FontWeight=FontWeights.Bold});
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=item is null?"0 due":$"{item.CustomerCount} customers",FontSize=10,FontWeight=FontWeights.SemiBold});
    if(item is not null)content.Children.Add(new System.Windows.Controls.TextBlock{Text=$"{item.IncompleteCustomers} incomplete • {item.InvoiceCount} invoices",FontSize=9,TextWrapping=TextWrapping.Wrap});
+   if(isToday)SelectedDueDateText.Text=date;
    button.Content=content;
    button.Click+=(sender,args)=>
    {
@@ -680,6 +681,17 @@ public partial class MainWindow : Window
   if(line is null){StatusText.Text="Load an invoice before opening WhatsApp.";return;}
   LaunchWhatsApp(line.LoyaltyPhone,line.LoyaltyName,line.EffectiveDueDate);
  }
+ private async void SetCardInvoiceComplete_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is System.Windows.Controls.Button button&&button.Tag is string invoiceKey)
+  { _activeInvoiceKey=invoiceKey;await SetInvoiceStatusAsync("Complete"); }
+ }
+ private async void SetCardInvoiceIncomplete_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is System.Windows.Controls.Button button&&button.Tag is string invoiceKey)
+  { _activeInvoiceKey=invoiceKey;await SetInvoiceStatusAsync("Incomplete"); }
+ }
+
  private void OpenWhatsAppForCustomer_Click(object sender,RoutedEventArgs e)
  {
   if(sender is System.Windows.Controls.Button button&&button.Tag is InvoiceCardSummary customer)
