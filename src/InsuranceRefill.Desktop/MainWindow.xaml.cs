@@ -289,8 +289,8 @@ public partial class MainWindow : Window
    var button=new System.Windows.Controls.Button{Tag=date,Height=48,Margin=new Thickness(2),Padding=new Thickness(3),
     Background=new System.Windows.Media.SolidColorBrush(fill),Foreground=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(20,36,58)),
     BorderBrush=new System.Windows.Media.SolidColorBrush(isToday?System.Windows.Media.Color.FromRgb(29,78,216):System.Windows.Media.Color.FromRgb(203,213,225)),BorderThickness=new Thickness(isToday?3:1),
-    HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
-   var content=new System.Windows.Controls.StackPanel{VerticalAlignment=VerticalAlignment.Center};
+    HorizontalContentAlignment=System.Windows.HorizontalAlignment.Stretch,VerticalContentAlignment=System.Windows.VerticalAlignment.Stretch};
+   var content=new System.Windows.Controls.StackPanel{VerticalAlignment=System.Windows.VerticalAlignment.Center};
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture)+(isToday?"  TODAY":""),FontSize=13,FontWeight=FontWeights.Bold});
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=item is null?"0 due":$"{item.CustomerCount} customers",FontSize=10,FontWeight=FontWeights.SemiBold});
    if(item is not null)content.Children.Add(new System.Windows.Controls.TextBlock{Text=$"{item.IncompleteCustomers} incomplete • {item.InvoiceCount} invoices",FontSize=9,TextWrapping=TextWrapping.Wrap});
@@ -893,9 +893,9 @@ public partial class MainWindow : Window
   AddField("Period from (due date)",from);AddField("Period to (due date)",to);
   AddField("Status",status);AddField("Follow-up action",action);
   AddField("Minimum invoice net value",min);AddField("Maximum invoice net value",max);
-  var buttons=new System.Windows.Controls.StackPanel{Orientation=System.Windows.Controls.Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,18,0,0)};
-  var cancel=new System.Windows.Controls.Button{Content="Cancel",Padding=new Thickness(14,7),Margin=new Thickness(0,0,8,0),IsCancel=true};
-  var go=new System.Windows.Controls.Button{Content="Continue",Padding=new Thickness(14,7),IsDefault=true};
+  var buttons=new System.Windows.Controls.StackPanel{Orientation=System.Windows.Controls.Orientation.Horizontal,HorizontalAlignment=System.Windows.HorizontalAlignment.Right,Margin=new Thickness(0,18,0,0)};
+  var cancel=new System.Windows.Controls.Button{Content="Cancel",Padding=new Thickness(14,7,14,7),Margin=new Thickness(0,0,8,0),IsCancel=true};
+  var go=new System.Windows.Controls.Button{Content="Continue",Padding=new Thickness(14,7,14,7),IsDefault=true};
   ExportFilter? result=null;
   cancel.Click+=(_,__)=>window.DialogResult=false;
   go.Click+=(_,__)=>
