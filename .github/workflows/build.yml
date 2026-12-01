@@ -1,0 +1,22 @@
+name: Build Windows Desktop
+
+on:
+  push:
+    branches: [ main, feature/master-manager ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore InsuranceRefill.Desktop.sln
+      - name: Build
+        run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
