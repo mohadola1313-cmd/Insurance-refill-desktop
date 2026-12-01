@@ -46,6 +46,8 @@ public partial class MainWindow : Window
   Loaded+=MainWindow_Loaded;
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
+  WhatsAppLanguageComboBox.ItemsSource=new[]{"العربية","English"};WhatsAppLanguageComboBox.SelectedIndex=0;
+  WhatsAppMessageComboBox.ItemsSource=new[]{"Refill reminder","Due today","Follow-up"};WhatsAppMessageComboBox.SelectedIndex=0;
  }
 
  private async void MainWindow_Loaded(object sender,RoutedEventArgs e)
@@ -327,19 +329,25 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Reconciliation failed: {ex.Message}";}
  }
 
- private void SelectQ1_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(true);
- private void SelectQ2_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(false);
- private void SelectSalesWorkbook(bool isQ1)
+ private void SelectSalesFiles_Click(object sender,RoutedEventArgs e)
  {
-  var dialog=ExcelDialog(isQ1?"Select Q1 workbook":"Select Q2 workbook");if(dialog.ShowDialog()!=true)return;
+  var dialog=new OpenFileDialog{Filter="Excel Sales Files (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",Multiselect=true,Title="Select one or more sales workbooks"};
+  if(dialog.ShowDialog()!=true)return;
   try
   {
-   var result=_excel.ReadWorkbook(dialog.FileName);
-   _selectedRows.RemoveAll(x=>string.Equals(x.SourceFile,Path.GetFileName(dialog.FileName),StringComparison.OrdinalIgnoreCase));
-   _selectedRows.AddRange(result.Rows);
-   if(isQ1)Q1PathText.Text=$"Q1: {dialog.FileName}";else Q2PathText.Text=$"Q2: {dialog.FileName}";
+   var summaries=new List<string>();var warnings=new List<string>();
+   foreach(var file in dialog.FileNames)
+   {
+    var result=_excel.ReadWorkbook(file);
+    _selectedRows.RemoveAll(x=>string.Equals(Path.GetFileName(x.SourceFile),Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
+    _selectedRows.AddRange(result.Rows);
+    summaries.Add($"{Path.GetFileName(file)}: {result.Rows.Count:N0} rows");
+    if(result.Warnings.Count>0)warnings.Add($"{Path.GetFileName(file)}: {result.Warnings.Count} warnings");
+   }
+   Q1PathText.Text="Selected sales files: "+string.Join(" | ",summaries);
+   Q2PathText.Text="";
    PreviewGrid.ItemsSource=_selectedRows.Take(250).Select(row=>new{row.SourceFile,row.Branch,row.ReceiptNumber,row.TrxDate,row.TrxTime,row.MembershipId,row.ItemCode,row.Description,row.Quantity,row.PreNetValue}).ToList();
-   StatusText.Text=$"{Path.GetFileName(dialog.FileName)} | Sheet: {result.WorksheetName} | Data rows: {result.DataRowCount} | Parsed: {result.Rows.Count} | Warnings: {result.Warnings.Count}. Selected total: {_selectedRows.Count}.";
+   StatusText.Text=$"Parsed {dialog.FileNames.Length} file(s). Selected total: {_selectedRows.Count:N0} rows. "+string.Join("; ",warnings);
    ImportSelectedButton.IsEnabled=_selectedRows.Count>0;
   }
   catch(Exception ex){StatusText.Text=$"Sales workbook read failed: {ex.Message}";}
@@ -376,6 +384,17 @@ public partial class MainWindow : Window
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
+ private void BindExploreRows(IReadOnlyList<PurchaseLineView> rows)
+ {
+  DetailsGrid.ItemsSource=rows;
+  ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
+  CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
+  {
+   var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
+  }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
+ }
+
  private async void OpenDetails_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null)return;
@@ -386,13 +405,7 @@ public partial class MainWindow : Window
     throw new InvalidOperationException("Select a day in the calendar first.");
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
    var rows=await _workspace.GetDueLinesAsync(due,min,max,CurrentBranchScope);
-   DetailsGrid.ItemsSource=rows;
-   ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
-   CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
-   {
-    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-    return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
-   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
+   BindExploreRows(rows);
    MainTabs.SelectedIndex=3;
    StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
   }
@@ -405,7 +418,7 @@ public partial class MainWindow : Window
   try
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
-   DetailsGrid.ItemsSource=rows;ConclusionGrid.ItemsSource=BuildConclusionRows(rows);SelectedDueDateText.Text="Member search";
+   BindExploreRows(rows);SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
   catch(Exception ex){StatusText.Text=$"Search failed: {ex.Message}";}
@@ -540,7 +553,13 @@ public partial class MainWindow : Window
   {
    var action=FollowUpActionComboBox.SelectedItem as string??"";
    await _workspace.SaveFollowUpAsync(_activeInvoiceKey,action,FollowUpNotesTextBox.Text,CurrentUser);
-   StatusText.Text="Follow Up saved. Notes and Action are stored separately from sales lines.";
+   var visibleDate=SelectedDueDateText.Text;
+   if(string.Equals(visibleDate,"Member search",StringComparison.Ordinal))
+    BindExploreRows(await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope));
+   else if(DateOnly.TryParseExact(visibleDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+    BindExploreRows(await _workspace.GetDueLinesAsync(visibleDate,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope));
+   await LoadCardAsync(_activeInvoiceKey);
+   StatusText.Text="Follow Up saved. Notes are refreshed in Conclusion, Details and the customer card.";
   }
   catch(Exception ex){StatusText.Text=$"Follow Up save failed: {ex.Message}";}
  }
@@ -572,6 +591,25 @@ public partial class MainWindow : Window
    await RefreshCardAndCalendarAsync();StatusText.Text="Modified Due Date applied to every line in this invoice.";
   }
   catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
+ }
+
+ private async void DetailsLineStatus_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||sender is not System.Windows.Controls.CheckBox check||check.DataContext is not PurchaseLineView line)return;
+  try
+  {
+   await _workspace.SetLineStatusAsync(line.PurchaseLineKey,check.IsChecked==true?"Complete":"Incomplete",CurrentUser);
+   IReadOnlyList<PurchaseLineView> refreshed;
+   if(string.Equals(SelectedDueDateText.Text,"Member search",StringComparison.Ordinal))
+    refreshed=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
+   else if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+    refreshed=await _workspace.GetDueLinesAsync(SelectedDueDateText.Text,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope);
+   else refreshed=await _workspace.GetInvoiceLinesAsync(line.InvoiceKey,CurrentBranchScope);
+   BindExploreRows(refreshed);await LoadCalendarAsync();
+   var invoiceLines=refreshed.Where(x=>x.InvoiceKey==line.InvoiceKey).ToList();
+   StatusText.Text=$"Line status saved. Invoice is {(invoiceLines.Count>0&&invoiceLines.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete")} based on all its lines.";
+  }
+  catch(Exception ex){StatusText.Text=$"Could not update line status: {ex.Message}";}
  }
 
  private async void MarkLineComplete_Click(object sender,RoutedEventArgs e)=>await SetSelectedLineStatusAsync("Complete");
@@ -609,13 +647,42 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Line due date reset failed: {ex.Message}";}
  }
 
+ private string BuildWhatsAppMessage(string customerName,string dueDate)
+ {
+  var arabic=WhatsAppLanguageComboBox.SelectedItem as string=="العربية";
+  var kind=WhatsAppMessageComboBox.SelectedItem as string??"Refill reminder";
+  if(arabic)
+   return kind switch
+   {
+    "Due today"=>$"مرحباً {customerName}، نود تذكيرك بأن موعد إعادة صرف مستلزماتك هو اليوم ({dueDate}). يسعدنا خدمتك.",
+    "Follow-up"=>$"مرحباً {customerName}، نتابع معك بخصوص موعد إعادة الصرف ({dueDate}). يرجى إبلاغنا بالوقت المناسب للتواصل معك.",
+    _=>$"مرحباً {customerName}، نذكرك باقتراب موعد إعادة الصرف بتاريخ {dueDate}. يسعدنا استقبال طلبك ومساعدتك."
+   };
+  return kind switch
+  {
+   "Due today"=>$"Hello {customerName}, this is a reminder that your refill is due today ({dueDate}). We will be happy to assist you.",
+   "Follow-up"=>$"Hello {customerName}, we are following up regarding your refill due date ({dueDate}). Please let us know a convenient time to contact you.",
+   _=>$"Hello {customerName}, your refill is approaching its due date ({dueDate}). Please contact us if you would like assistance."
+  };
+ }
+ private void LaunchWhatsApp(string phone,string customerName,string dueDate)
+ {
+  var digits=new string((phone??"").Where(char.IsDigit).ToArray());
+  if(digits.Length<6){StatusText.Text="A valid customer phone number is not available.";return;}
+  var message=Uri.EscapeDataString(BuildWhatsAppMessage(customerName,dueDate));
+  try{Process.Start(new ProcessStartInfo($"https://wa.me/{digits}?text={message}"){UseShellExecute=true});}
+  catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+ }
  private void OpenWhatsApp_Click(object sender,RoutedEventArgs e)
  {
   var line=CardLinesGrid.SelectedItem as PurchaseLineView??(CardLinesGrid.Items.Count>0?CardLinesGrid.Items[0] as PurchaseLineView:null);
-  var phone=new string((line?.LoyaltyPhone??"").Where(char.IsDigit).ToArray());
-  if(phone.Length<6){StatusText.Text="A valid customer phone number is not available.";return;}
-  try{Process.Start(new ProcessStartInfo("https://wa.me/"+phone){UseShellExecute=true});}
-  catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+  if(line is null){StatusText.Text="Load an invoice before opening WhatsApp.";return;}
+  LaunchWhatsApp(line.LoyaltyPhone,line.LoyaltyName,line.EffectiveDueDate);
+ }
+ private void OpenWhatsAppForCustomer_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is System.Windows.Controls.Button button&&button.Tag is InvoiceCardSummary customer)
+   LaunchWhatsApp(customer.LoyaltyPhone,customer.LoyaltyName,customer.DueDate);
  }
 
  private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
