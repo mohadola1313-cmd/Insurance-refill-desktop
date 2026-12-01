@@ -10,6 +10,8 @@ public sealed record PurchaseLineView(
  string CalculatedDueDate,string? ModifiedDueDate,string? InvoiceModifiedDueDate,string AutoStatus,string? ModifiedStatus,
  string UpdatedAt,string? UpdatedBy)
 {
+ public decimal InvoicePreNetSum { get; init; }
+ public string? Notes { get; init; }
  public string EffectiveDueDate=>!string.IsNullOrWhiteSpace(ModifiedDueDate)?ModifiedDueDate!:
   !string.IsNullOrWhiteSpace(InvoiceModifiedDueDate)?InvoiceModifiedDueDate!:CalculatedDueDate;
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
@@ -284,7 +286,8 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
-    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy)
+    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
+    SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
@@ -300,7 +303,8 @@ public sealed class RefillWorkspaceService(Database database)
    list.Add(new PurchaseLineView(S(0)??"",S(1)??"",S(2)??"",S(3)??"",S(4)??"",S(5)??"",S(6)??"",
     S(7)??"",S(8)??"",S(9)??"",S(10)??"",Convert.ToDecimal(rd.GetDouble(11)),Convert.ToDecimal(rd.GetDouble(12)),
     Convert.ToDecimal(rd.GetDouble(13)),Convert.ToDecimal(rd.GetDouble(14)),rd.GetInt64(15)!=0,S(16)??"",S(17),S(18),
-    S(19)??"Incomplete",S(20),S(21)??"",S(22)));
+    S(19)??"Incomplete",S(20),S(21)??"",S(22))
+    {InvoicePreNetSum=Convert.ToDecimal(rd.GetDouble(23)),Notes=S(24)});
   }
   return list;
  }

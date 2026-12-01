@@ -114,7 +114,10 @@
       <Button Content="Open selected invoice card" Padding="12,6" Click="OpenCard_Click"/>
       <TextBlock Text="All due transactions are shown, including completed ones." Foreground="Gray" VerticalAlignment="Center" Margin="12,0,0,0"/>
      </WrapPanel>
-     <DataGrid Name="DetailsGrid" Grid.Row="2" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"/>
+     <DataGrid Name="DetailsGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single">
+      <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding EffectiveStatus}" Value="Complete"><Setter Property="Background" Value="#DCF7E7"/></DataTrigger><DataTrigger Binding="{Binding EffectiveStatus}" Value="Incomplete"><Setter Property="Background" Value="#FFF4CC"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
+      <DataGrid.Columns><DataGridTextColumn Header="Member ID" Binding="{Binding MembershipId}" Width="120"/><DataGridTextColumn Header="Loyalty Phone" Binding="{Binding LoyaltyPhone}" Width="125"/><DataGridTextColumn Header="Loyalty Name" Binding="{Binding LoyaltyName}" Width="170"/><DataGridTextColumn Header="Last Purchase Day" Binding="{Binding TrxDate}" Width="120"/><DataGridTextColumn Header="Due Date" Binding="{Binding EffectiveDueDate}" Width="105"/><DataGridTextColumn Header="Sum of Pre-Net Value" Binding="{Binding InvoicePreNetSum,StringFormat=N2}" Width="145"/><DataGridTextColumn Header="Status" Binding="{Binding EffectiveStatus}" Width="100"/><DataGridTextColumn Header="Notes" Binding="{Binding Notes}" Width="180"/><DataGridTextColumn Header="Item Code" Binding="{Binding ItemCode}" Width="110"/><DataGridTextColumn Header="Quantity" Binding="{Binding Quantity}" Width="85"/></DataGrid.Columns>
+     </DataGrid>
     </Grid>
    </TabItem>
    <TabItem Header="▣  Explore • Cards">
