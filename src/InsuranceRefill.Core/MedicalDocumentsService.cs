@@ -123,6 +123,11 @@ public sealed class MedicalDocumentsService(Database database)
  }
 
  private static MedicalDocument ReadDocument(SqliteDataReader r)=>new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.IsDBNull(6)?null:r.GetString(6),r.GetString(7),r.GetInt64(8),r.GetString(9),r.GetString(10),r.GetString(11),r.IsDBNull(12)?null:r.GetString(12),r.GetString(13));
- private static string SafeSegment(string value)=>string.Concat(value.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch)).Trim();
+ private static string SafeSegment(string value)
+ {
+  var cleaned=string.Concat(value.Select(ch=>char.IsLetterOrDigit(ch)||ch is '-' or '_'?ch:'_')).Trim('_','.');
+  if(cleaned.Length>80)cleaned=cleaned[..80];
+  return string.IsNullOrWhiteSpace(cleaned)?"Unknown":cleaned;
+ }
  private static string MimeFor(string ext)=>ext.ToLowerInvariant() switch{".pdf"=>"application/pdf",".png"=>"image/png",".jpg" or ".jpeg"=>"image/jpeg",_=>"application/octet-stream"};
 }
