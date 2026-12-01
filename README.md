@@ -25,7 +25,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Interactive monthly calendar with yellow incomplete days and green fully completed due days. Explore opens a customer Conclusion summary, detailed item rows and a 2-column customer card gallery.
 - Conclusion displays Member ID, Loyalty Phone, Loyalty Name, Last Purchase Day, Due Date, Sum of Pre-Net Value, Status and Notes. Details adds Item Code and Quantity.
 - Analysis Dashboard reuses the legacy portal's core monthly measures: total, complete, incomplete, completion rate, approved refills, total/approved Pre-Net Value and action distribution. Includes previous-month comparison.
-- History searches Membership ID, Loyalty Phone or Item Code. Users can save invoice-line snapshots as saved prescriptions and reopen those snapshots later.
+- History searches Membership ID, Loyalty Phone or Item Code. Invoice-line snapshots remain available as legacy sales history only. Medical prescriptions and reports are handled by the separate Medical Documents module.
 - Legacy Follow Up Excel migration imports Action, Notes, old Status as Modified Status, Modified Due Date and audit fields. Unmatched rows are archived and can be reconciled after sales history is imported. Re-import will not overwrite newer local follow-up edits with older timestamps.
 - Master/Milk refreshes do not delete historical sales or follow-up data.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
@@ -56,9 +56,18 @@ dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-containe
 
 GitHub Actions restores and builds the Windows solution, runs automated core tests, publishes a self-contained Windows x64 build, creates the installer and uploads both artifacts. The installer is currently **unsigned**; Windows SmartScreen may display a warning.
 
+## Medical Documents (new)
+
+- Upload JPG, JPEG, PNG and PDF medical prescriptions/reports (maximum 25 MB) against a Membership ID.
+- Files are copied to `%LOCALAPPDATA%\\InsuranceRefill\\MedicalDocuments\\<Branch>\\<MembershipID>` and indexed in SQLite; the sales period deletion workflow does not touch them.
+- Duplicate uploads for the same Membership ID, branch and SHA-256 are detected.
+- Google Drive synchronization uses the configured folder ID `1nQRyCCyC8IS7oUwiTv073dQFcIJZ4MhL`. To enable it, create a Google Cloud OAuth Client ID of type Desktop App, enable Google Drive API, download the OAuth client JSON and place it at `%LOCALAPPDATA%\\InsuranceRefill\\google-oauth-client.json`. On first sync, the app opens Google sign-in and stores the refresh token in the local app data token folder.
+- The current cloud sync is user-authorized direct Drive access; it does not implement branch isolation, server-side access control, file encryption, remote delete propagation or conflict resolution. Do not use real sensitive medical documents until these controls and retention requirements have been reviewed. Use test documents only during initial testing.
+- Each device keeps its own local cache. Use **Sync with Google Drive** to download remote files and upload pending local files.
+
 ## Not yet enabled / production cautions
 
-- Cloud database synchronization is **not enabled**. The Options page marks it as requiring a secure Firestore configuration and user authorization. The app currently works with local SQLite only; data is not automatically shared between PCs.
+- Firestore cloud database synchronization remains **not enabled**. Medical Documents has a separate Google Drive file-sync workflow.
 - Local SQLite is not encrypted. Protect the Windows account and database file.
 - Verify authentication, branch isolation and user approval with multiple Windows accounts and real branch data.
 - Import historical sales from original branch sheets or re-import authoritative raw Q1/Q2 workbooks, then import the original customer Follow Up export. Follow Up migration is separate from sales migration.
