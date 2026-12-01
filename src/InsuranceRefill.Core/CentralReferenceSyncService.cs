@@ -1,0 +1,103 @@
+using System.Text.Json.Nodes;
+
+namespace InsuranceRefill.Core;
+
+public sealed record CentralReferenceSnapshot(string Version,string PublishedAt,
+    IReadOnlyList<MasterCode> Master,IReadOnlyList<MasterCode> Milk);
+
+public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
+{
+    private const int ChunkSize=250;
+    private const string CurrentDocument="desktopPortalReference/current";
+    private static readonly string[] ReferenceKinds=["master","milk"];
+
+    public async Task<string> PublishAsync(IEnumerable<MasterCode> master,IEnumerable<MasterCode> milk,
+        string idToken,string publishedBy,CancellationToken ct=default)
+    {
+        var masterRows=Normalize(master);var milkRows=Normalize(milk);
+        if(masterRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Master reference.");
+        var version=DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N")[..8];
+        var publishedAt=DateTimeOffset.UtcNow.ToString("O");
+        var releasePath=$"desktopPortalReleases/{version}";
+
+        await firebase.PatchDocumentAsync(releasePath,FirebaseRestClient.EncodeFields(new Dictionary<string,object?>
+        {
+            ["version"]=version,["publishedAt"]=publishedAt,["publishedBy"]=publishedBy,
+            ["masterCount"]=masterRows.Count,["milkCount"]=milkRows.Count,["status"]="uploading"
+        }),idToken,ct);
+
+        await WriteChunksAsync(releasePath,"masterChunks",masterRows,idToken,ct);
+        await WriteChunksAsync(releasePath,"milkChunks",milkRows,idToken,ct);
+
+        await firebase.PatchDocumentAsync(releasePath,FirebaseRestClient.EncodeFields(new Dictionary<string,object?>
+        {
+            ["version"]=version,["publishedAt"]=publishedAt,["publishedBy"]=publishedBy,
+            ["masterCount"]=masterRows.Count,["milkCount"]=milkRows.Count,["status"]="published"
+        }),idToken,ct);
+
+        // The current pointer is updated last: branch devices never see a partially uploaded release.
+        await firebase.PatchDocumentAsync(CurrentDocument,FirebaseRestClient.EncodeFields(new Dictionary<string,object?>
+        {
+            ["version"]=version,["publishedAt"]=publishedAt,["releasePath"]=releasePath
+        }),idToken,ct);
+        return version;
+    }
+
+    public async Task<CentralReferenceSnapshot?> DownloadCurrentAsync(string idToken,CancellationToken ct=default)
+    {
+        var pointer=await firebase.GetDocumentAsync(CurrentDocument,idToken,ct);
+        if(pointer is null)return null;
+        var version=ReadString(pointer,"version");
+        var releasePath=ReadString(pointer,"releasePath");
+        if(string.IsNullOrWhiteSpace(version)||string.IsNullOrWhiteSpace(releasePath))
+            throw new InvalidOperationException("Central reference pointer is incomplete.");
+
+        var release=await firebase.GetDocumentAsync(releasePath,idToken,ct);
+        if(release is null||!string.Equals(ReadString(release,"status"),"published",StringComparison.Ordinal))
+            throw new InvalidOperationException("The current central reference release is not fully published.");
+
+        var master=await ReadKindAsync(releasePath,"masterChunks",idToken,ct);
+        var milk=await ReadKindAsync(releasePath,"milkChunks",idToken,ct);
+        var expectedMaster=ReadInt(release,"masterCount");var expectedMilk=ReadInt(release,"milkCount");
+        if(master.Count!=expectedMaster||milk.Count!=expectedMilk||master.Count==0)
+            throw new InvalidOperationException("Central reference validation failed. The existing local references were not changed.");
+
+        return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk);
+    }
+
+    private async Task WriteChunksAsync(string releasePath,string collection,IReadOnlyList<MasterCode> rows,
+        string idToken,CancellationToken ct)
+    {
+        for(var offset=0;offset<rows.Count;offset+=ChunkSize)
+        {
+            var chunk=rows.Skip(offset).Take(ChunkSize)
+                .Select(x=>new JsonObject{["code"]=x.Code,["description"]=x.Description??""}).ToList();
+            var fields=new JsonObject
+            {
+                ["chunkIndex"]=JsonValue.Create(offset/ChunkSize),
+                ["items"]=FirebaseRestClient.EncodeArray(chunk)
+            };
+            await firebase.PatchDocumentAsync($"{releasePath}/{collection}/{offset/ChunkSize:D5}",fields,idToken,ct);
+        }
+    }
+
+    private async Task<IReadOnlyList<MasterCode>> ReadKindAsync(string releasePath,string collection,
+        string idToken,CancellationToken ct)
+    {
+        var docs=await firebase.ReadChunkItemsAsync($"{releasePath}/{collection}",idToken,ct);
+        return docs.Select(x=>new MasterCode(
+                CodeNormalizer.Normalize(x["code"]?.GetValue<string>()??""),
+                x["description"]?.GetValue<string>()))
+            .Where(x=>x.Code.Length>0)
+            .OrderBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<MasterCode> Normalize(IEnumerable<MasterCode> rows)=>rows
+        .Select(x=>x with{Code=CodeNormalizer.Normalize(x.Code)})
+        .Where(x=>x.Code.Length>0)
+        .GroupBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).Select(g=>g.First())
+        .OrderBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static string ReadString(JsonObject fields,string name)=>fields[name]?.GetValue<string>()??"";
+    private static int ReadInt(JsonObject fields,string name)=>int.TryParse(fields[name]?.ToString(),out var value)?value:0;
+}
