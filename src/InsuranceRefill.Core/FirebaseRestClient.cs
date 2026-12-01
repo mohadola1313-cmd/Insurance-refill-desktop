@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 namespace InsuranceRefill.Core;
 
 public sealed record FirebaseIdentity(string UserId,string Email,string IdToken,string RefreshToken,int ExpiresIn);
+public sealed record FirebaseCloudUserProfile(string Role,string Branch,bool Enabled);
 public sealed record FirestoreDocument(string Name,JsonObject Fields);
 
 public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient? httpClient=null)
@@ -29,6 +30,16 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             root.GetProperty("idToken").GetString()??"",
             root.GetProperty("refreshToken").GetString()??"",
             int.TryParse(root.GetProperty("expiresIn").GetString(),out var seconds)?seconds:3600);
+    }
+
+    public async Task<FirebaseCloudUserProfile?> GetUserProfileAsync(string userId,string idToken,CancellationToken ct=default)
+    {
+        var fields=await GetDocumentAsync($"desktopPortalUsers/{Uri.EscapeDataString(userId)}",idToken,ct);
+        if(fields is null)return null;
+        return new FirebaseCloudUserProfile(
+            fields["role"]?.GetValue<string>()??"",
+            fields["branch"]?.GetValue<string>()??"",
+            fields["enabled"]?.GetValue<bool>()??false);
     }
 
     public async Task<JsonObject?> GetDocumentAsync(string documentPath,string idToken,CancellationToken ct=default)
