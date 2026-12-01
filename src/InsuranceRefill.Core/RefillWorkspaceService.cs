@@ -3,18 +3,21 @@ using Microsoft.Data.Sqlite;
 
 namespace InsuranceRefill.Core;
 
-public sealed record PurchaseLineView(string PurchaseLineKey,string InvoiceKey,string MembershipId,string Branch,
- string FullTrxTime,string TrxDate,string TrxTime,string LoyaltyName,string LoyaltyPhone,string ItemCode,
- string Description,decimal Quantity,decimal PreNetValue,decimal AverageQuantity,decimal NetValueSum,
- bool IsMilk,string CalculatedDueDate,string? ModifiedDueDate,string AutoStatus,string? ModifiedStatus,
+public sealed record PurchaseLineView(
+ string PurchaseLineKey,string InvoiceKey,string MembershipId,string Branch,string FullTrxTime,
+ string TrxDate,string TrxTime,string LoyaltyName,string LoyaltyPhone,string ItemCode,string Description,
+ decimal Quantity,decimal PreNetValue,decimal AverageQuantity,decimal NetValueSum,bool IsMilk,
+ string CalculatedDueDate,string? ModifiedDueDate,string? InvoiceModifiedDueDate,string AutoStatus,string? ModifiedStatus,
  string UpdatedAt,string? UpdatedBy)
 {
- public string EffectiveDueDate=>string.IsNullOrWhiteSpace(ModifiedDueDate)?CalculatedDueDate:ModifiedDueDate!;
+ public string EffectiveDueDate=>!string.IsNullOrWhiteSpace(ModifiedDueDate)?ModifiedDueDate!:
+  !string.IsNullOrWhiteSpace(InvoiceModifiedDueDate)?InvoiceModifiedDueDate!:CalculatedDueDate;
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
 }
 public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
 public sealed record FollowUpView(string InvoiceKey,string Branch,string LoyaltyPhone,string MembershipId,string TrxDate,
- string TrxTime,string LoyaltyName,string? Action,string? Notes,string? Updated,string? UpdatedBy);
+ string TrxTime,string LoyaltyName,string? Action,string? Notes,string? Updated,string? UpdatedBy,
+ string? ModifiedStatus,string? ModifiedDueDate);
 
 public sealed class RefillWorkspaceService(Database database)
 {
@@ -28,27 +31,27 @@ public sealed class RefillWorkspaceService(Database database)
    throw new ArgumentException("Month must use yyyy-MM format.",nameof(month));
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
-   SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
-    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN p.LoyaltyPhone END) AS IncompleteCustomers,
+   SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
+    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN p.LoyaltyPhone END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
-   FROM PurchaseLines p LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
-   WHERE substr(COALESCE(NULLIF(o.ModifiedDueDate,''),p.CalculatedDueDate),1,7)=$month
+   FROM PurchaseLines p
+   LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+   LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
+   WHERE substr(COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate),1,7)=$month
    GROUP BY DueDate ORDER BY DueDate;
    """;
-  cmd.Parameters.AddWithValue("$month",month);var list=new List<DueCalendarItem>();
+  cmd.Parameters.AddWithValue("$month",month);var result=new List<DueCalendarItem>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
-  while(await rd.ReadAsync(ct))list.Add(new DueCalendarItem(rd.GetString(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3)));
-  return list;
+  while(await rd.ReadAsync(ct))result.Add(new DueCalendarItem(rd.GetString(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3)));
+  return result;
  }
 
  public async Task<IReadOnlyList<PurchaseLineView>> GetDueLinesAsync(string dueDate,decimal? minInvoiceNet=null,decimal? maxInvoiceNet=null,CancellationToken ct=default)
  {
   if(!DateOnly.TryParseExact(dueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
    throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(dueDate));
-  var all=await ReadLinesAsync(null,ct);
-  var due=all.Where(x=>x.EffectiveDueDate==dueDate);
-  return due.Where(x=>(!minInvoiceNet.HasValue||x.NetValueSum>=minInvoiceNet.Value)&&
-   (!maxInvoiceNet.HasValue||x.NetValueSum<=maxInvoiceNet.Value))
+  return (await ReadLinesAsync(null,ct)).Where(x=>x.EffectiveDueDate==dueDate)
+   .Where(x=>(!minInvoiceNet.HasValue||x.NetValueSum>=minInvoiceNet.Value)&&(!maxInvoiceNet.HasValue||x.NetValueSum<=maxInvoiceNet.Value))
    .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.LoyaltyPhone)
    .ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
@@ -64,7 +67,7 @@ public sealed class RefillWorkspaceService(Database database)
   query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID or mobile number.");
   var all=await ReadLinesAsync(null,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
   var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
-    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
+   (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
   if(found.Select(x=>x.LoyaltyPhone).Distinct(StringComparer.Ordinal).Count()>50)
    throw new InvalidOperationException("More than 50 customers match. Enter more of the Membership ID or mobile number.");
   return found.OrderByDescending(x=>x.FullTrxTime).ThenBy(x=>x.ItemCode).ToList();
@@ -73,11 +76,11 @@ public sealed class RefillWorkspaceService(Database database)
  public async Task<FollowUpView?> GetFollowUpAsync(string invoiceKey,CancellationToken ct=default)
  {
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
-  cmd.CommandText="SELECT InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,Action,Notes,Updated,UpdatedBy FROM FollowUp WHERE FollowUpKey=$key OR InvoiceKey=$key LIMIT 1;";
+  cmd.CommandText="SELECT InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,Action,Notes,Updated,UpdatedBy,ModifiedStatus,ModifiedDueDate FROM FollowUp WHERE FollowUpKey=$key OR InvoiceKey=$key LIMIT 1;";
   cmd.Parameters.AddWithValue("$key",invoiceKey);await using var rd=await cmd.ExecuteReaderAsync(ct);
-  if(!await rd.ReadAsync(ct))return null;
-  string? S(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
-  return new FollowUpView(S(0)??invoiceKey,S(1)??"",S(2)??"",S(3)??"",S(4)??"",S(5)??"",S(6)??"",S(7),S(8),S(9),S(10));
+  if(!await rd.ReadAsync(ct))return null;string? S(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
+  return new FollowUpView(S(0)??invoiceKey,S(1)??"",S(2)??"",S(3)??"",S(4)??"",S(5)??"",S(6)??"",
+   S(7),S(8),S(9),S(10),S(11),S(12));
  }
 
  public async Task SaveFollowUpAsync(string invoiceKey,string action,string notes,string updatedBy,CancellationToken ct=default)
@@ -86,115 +89,124 @@ public sealed class RefillWorkspaceService(Database database)
    throw new ArgumentException("Select one of the five original follow-up actions.",nameof(action));
   notes=(notes??"").Replace("\r","").Trim();if(notes.Length>1000)notes=notes[..1000];
   if(string.IsNullOrWhiteSpace(action)&&notes.Length==0)throw new InvalidOperationException("Choose an action or enter a note.");
-  await using var c=await database.OpenAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);
-  var meta=c.CreateCommand();meta.Transaction=(SqliteTransaction)tx;
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var meta=c.CreateCommand();meta.Transaction=tx;
   meta.CommandText="SELECT Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName FROM PurchaseLines WHERE InvoiceKey=$key LIMIT 1;";
-  meta.Parameters.AddWithValue("$key",invoiceKey);
-  string[] values;
+  Add(meta,"$key",invoiceKey);var values=new string[6];
   await using(var rd=await meta.ExecuteReaderAsync(ct))
-  {if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Invoice not found. Refresh the workspace.");values=Enumerable.Range(0,6).Select(i=>rd.IsDBNull(i)?"":rd.GetString(i)).ToArray();}
-  var now=DateTimeOffset.UtcNow.ToString("O");var up=c.CreateCommand();up.Transaction=(SqliteTransaction)tx;
+  {if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Invoice not found. Refresh the workspace.");for(var i=0;i<6;i++)values[i]=rd.IsDBNull(i)?"":rd.GetString(i);}
+  var now=DateTimeOffset.UtcNow.ToString("O");var up=c.CreateCommand();up.Transaction=tx;
   up.CommandText="""
    INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,Action,Notes,Updated,UpdatedBy)
    VALUES($key,$key,$branch,$phone,$member,$date,$time,$name,$action,$notes,$updated,$by)
-   ON CONFLICT(FollowUpKey) DO UPDATE SET Action=excluded.Action,Notes=excluded.Notes,
-    Updated=excluded.Updated,UpdatedBy=excluded.UpdatedBy,Branch=excluded.Branch,LoyaltyPhone=excluded.LoyaltyPhone,
+   ON CONFLICT(FollowUpKey) DO UPDATE SET Action=excluded.Action,Notes=excluded.Notes,Updated=excluded.Updated,
+    UpdatedBy=excluded.UpdatedBy,Branch=excluded.Branch,LoyaltyPhone=excluded.LoyaltyPhone,
     MembershipId=excluded.MembershipId,TrxDate=excluded.TrxDate,TrxTime=excluded.TrxTime,LoyaltyName=excluded.LoyaltyName;
    """;
   Add(up,"$key",invoiceKey);Add(up,"$branch",values[0]);Add(up,"$phone",values[1]);Add(up,"$member",values[2]);
   Add(up,"$date",values[3]);Add(up,"$time",values[4]);Add(up,"$name",values[5]);Add(up,"$action",action);
-  Add(up,"$notes",notes);Add(up,"$updated",now);Add(up,"$by",updatedBy);await up.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+  Add(up,"$notes",notes);Add(up,"$updated",now);Add(up,"$by",updatedBy);
+  await up.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }
 
  public Task SetLineStatusAsync(string lineKey,string status,string updatedBy,CancellationToken ct=default)
  {
   if(status is not ("Complete" or "Incomplete"))throw new ArgumentException("Status must be Complete or Incomplete.");
-  return UpdateOverrideAsync(lineKey,status,null,false,updatedBy,ct);
+  return UpdateLineOverrideAsync(lineKey,status,null,false,updatedBy,ct);
  }
  public async Task SetInvoiceStatusAsync(string invoiceKey,string status,string updatedBy,CancellationToken ct=default)
  {
   if(status is not ("Complete" or "Incomplete"))throw new ArgumentException("Status must be Complete or Incomplete.");
   await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
   var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
-   INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
-   SELECT PurchaseLineKey,$status,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
-   ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+   INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,ModifiedStatus,Updated,UpdatedBy)
+   SELECT InvoiceKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,$status,$at,$by
+   FROM PurchaseLines WHERE InvoiceKey=$invoice LIMIT 1
+   ON CONFLICT(FollowUpKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,Updated=excluded.Updated,UpdatedBy=excluded.UpdatedBy;
    """;
   Add(cmd,"$status",status);Add(cmd,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(cmd,"$by",updatedBy);Add(cmd,"$invoice",invoiceKey);
-  var count=await cmd.ExecuteNonQueryAsync(ct);if(count==0)throw new InvalidOperationException("Invoice not found.");
+  if(await cmd.ExecuteNonQueryAsync(ct)==0)throw new InvalidOperationException("Invoice not found.");
   await tx.CommitAsync(ct);
  }
+
  public Task SetLineDueDateAsync(string lineKey,string? newDueDate,string updatedBy,CancellationToken ct=default)
  {
-  if(!string.IsNullOrWhiteSpace(newDueDate)&&!DateOnly.TryParseExact(newDueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-   throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(newDueDate));
-  return UpdateOverrideAsync(lineKey,null,newDueDate,true,updatedBy,ct);
+  ValidateDueDate(newDueDate);return UpdateLineOverrideAsync(lineKey,null,newDueDate,true,updatedBy,ct);
  }
  public async Task SetInvoiceDueDateAsync(string invoiceKey,string? newDueDate,string updatedBy,CancellationToken ct=default)
  {
-  if(!string.IsNullOrWhiteSpace(newDueDate)&&!DateOnly.TryParseExact(newDueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-   throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(newDueDate));
+  ValidateDueDate(newDueDate);
   await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
   var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
-   INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedDueDate,UpdatedAt,UpdatedBy)
-   SELECT PurchaseLineKey,$due,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
-   ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedDueDate=excluded.ModifiedDueDate,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+   INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,ModifiedDueDate,Updated,UpdatedBy)
+   SELECT InvoiceKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,$due,$at,$by
+   FROM PurchaseLines WHERE InvoiceKey=$invoice LIMIT 1
+   ON CONFLICT(FollowUpKey) DO UPDATE SET ModifiedDueDate=excluded.ModifiedDueDate,Updated=excluded.Updated,UpdatedBy=excluded.UpdatedBy;
    """;
   Add(cmd,"$due",newDueDate??"");Add(cmd,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(cmd,"$by",updatedBy);Add(cmd,"$invoice",invoiceKey);
-  var count=await cmd.ExecuteNonQueryAsync(ct);if(count==0)throw new InvalidOperationException("Invoice not found.");
+  if(await cmd.ExecuteNonQueryAsync(ct)==0)throw new InvalidOperationException("Invoice not found.");
   await tx.CommitAsync(ct);
  }
- public Task ResetLineStatusAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateOverrideAsync(lineKey,null,null,false,updatedBy,ct,true);
- public Task ResetLineDueDateAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateOverrideAsync(lineKey,null,null,true,updatedBy,ct,true);
+ public Task ResetLineStatusAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateLineOverrideAsync(lineKey,null,null,false,updatedBy,ct,true);
+ public Task ResetLineDueDateAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateLineOverrideAsync(lineKey,null,null,true,updatedBy,ct,true);
+
  public async Task ResetInvoiceOverridesAsync(string invoiceKey,CancellationToken ct=default)
  {
-  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
-  cmd.CommandText="DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE InvoiceKey=$key);";
-  cmd.Parameters.AddWithValue("$key",invoiceKey);await cmd.ExecuteNonQueryAsync(ct);
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var del=c.CreateCommand();del.Transaction=tx;
+  del.CommandText="DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE InvoiceKey=$key);";
+  Add(del,"$key",invoiceKey);await del.ExecuteNonQueryAsync(ct);
+  var follow=c.CreateCommand();follow.Transaction=tx;
+  follow.CommandText="UPDATE FollowUp SET ModifiedStatus=NULL,ModifiedDueDate=NULL,Updated=$at,UpdatedBy=$by WHERE InvoiceKey=$key OR FollowUpKey=$key;";
+  Add(follow,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(follow,"$by",Environment.UserName);Add(follow,"$key",invoiceKey);
+  await follow.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }
 
- private async Task UpdateOverrideAsync(string lineKey,string? status,string? due,bool dueField,string updatedBy,CancellationToken ct,bool reset=false)
+ private async Task UpdateLineOverrideAsync(string lineKey,string? status,string? due,bool dueField,string updatedBy,CancellationToken ct,bool reset=false)
  {
-  await using var c=await database.OpenAsync(ct);
-  var exists=c.CreateCommand();exists.CommandText="SELECT 1 FROM PurchaseLines WHERE PurchaseLineKey=$key;";
-  exists.Parameters.AddWithValue("$key",lineKey);if(await exists.ExecuteScalarAsync(ct)is null)throw new InvalidOperationException("Purchase line not found. Refresh the workspace.");
-  var now=DateTimeOffset.UtcNow.ToString("O");
-  var cmd=c.CreateCommand();
-  if(reset)
-  {
-   cmd.CommandText=dueField?"UPDATE PurchaseLineOverrides SET ModifiedDueDate=NULL,UpdatedAt=$at,UpdatedBy=$by WHERE PurchaseLineKey=$key;":
-    "UPDATE PurchaseLineOverrides SET ModifiedStatus=NULL,UpdatedAt=$at,UpdatedBy=$by WHERE PurchaseLineKey=$key;";
-  }
-  else if(dueField)
-   cmd.CommandText="INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES($key,$due,$at,$by) ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedDueDate=excluded.ModifiedDueDate,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;";
-  else
-   cmd.CommandText="INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy) VALUES($key,$status,$at,$by) ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;";
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var exists=c.CreateCommand();exists.Transaction=tx;exists.CommandText="SELECT 1 FROM PurchaseLines WHERE PurchaseLineKey=$key;";
+  Add(exists,"$key",lineKey);if(await exists.ExecuteScalarAsync(ct)is null)throw new InvalidOperationException("Purchase line not found. Refresh the workspace.");
+  var cmd=c.CreateCommand();cmd.Transaction=tx;var now=DateTimeOffset.UtcNow.ToString("O");
+  if(reset)cmd.CommandText=dueField?
+   "UPDATE PurchaseLineOverrides SET ModifiedDueDate=NULL,UpdatedAt=$at,UpdatedBy=$by WHERE PurchaseLineKey=$key;":
+   "UPDATE PurchaseLineOverrides SET ModifiedStatus=NULL,UpdatedAt=$at,UpdatedBy=$by WHERE PurchaseLineKey=$key;";
+  else if(dueField)cmd.CommandText="INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES($key,$due,$at,$by) ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedDueDate=excluded.ModifiedDueDate,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;";
+  else cmd.CommandText="INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy) VALUES($key,$status,$at,$by) ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;";
   Add(cmd,"$key",lineKey);Add(cmd,"$at",now);Add(cmd,"$by",updatedBy);
   if(dueField&&!reset)Add(cmd,"$due",due??"");if(!dueField&&!reset)Add(cmd,"$status",status??"");
-  await cmd.ExecuteNonQueryAsync(ct);
+  await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }
 
  private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,CancellationToken ct)
  {
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
-   SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,p.LoyaltyName,p.LoyaltyPhone,
-    p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,p.NetValueSum,p.IsMilk,p.CalculatedDueDate,
-    o.ModifiedDueDate,p.AutoStatus,o.ModifiedStatus,p.UpdatedAt,o.UpdatedBy
-   FROM PurchaseLines p LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+   SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
+    p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
+    p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
+    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy)
+   FROM PurchaseLines p
+   LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+   LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
    WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice);
    """;
-  cmd.Parameters.AddWithValue("$invoice",(object?)invoiceKey??DBNull.Value);var list=new List<PurchaseLineView>();
+  Add(cmd,"$invoice",invoiceKey);var list=new List<PurchaseLineView>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))
   {
    string? S(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
-   list.Add(new PurchaseLineView(S(0)??"",S(1)??"",S(2)??"",S(3)??"",S(4)??"",S(5)??"",S(6)??"",S(7)??"",S(8)??"",
-    S(9)??"",S(10)??"",Convert.ToDecimal(rd.GetDouble(11)),Convert.ToDecimal(rd.GetDouble(12)),
-    Convert.ToDecimal(rd.GetDouble(13)),Convert.ToDecimal(rd.GetDouble(14)),rd.GetInt64(15)!=0,S(16)??"",S(17),
-    S(18)??"Incomplete",S(19),S(20)??"",S(21)));
+   list.Add(new PurchaseLineView(S(0)??"",S(1)??"",S(2)??"",S(3)??"",S(4)??"",S(5)??"",S(6)??"",
+    S(7)??"",S(8)??"",S(9)??"",S(10)??"",Convert.ToDecimal(rd.GetDouble(11)),Convert.ToDecimal(rd.GetDouble(12)),
+    Convert.ToDecimal(rd.GetDouble(13)),Convert.ToDecimal(rd.GetDouble(14)),rd.GetInt64(15)!=0,S(16)??"",S(17),S(18),
+    S(19)??"Incomplete",S(20),S(21)??"",S(22)));
   }
   return list;
+ }
+ private static void ValidateDueDate(string? value)
+ {
+  if(!string.IsNullOrWhiteSpace(value)&&!DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+   throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(value));
  }
  private static void Add(SqliteCommand c,string name,object? value)=>c.Parameters.AddWithValue(name,value??DBNull.Value);
 }

@@ -90,6 +90,14 @@ public sealed class ImportEngineService(Database database)
       AND newer.FullTrxTime>old.FullTrxTime);
    """;
   await completion.ExecuteNonQueryAsync(ct);
+  var invoiceStatuses=c.CreateCommand();invoiceStatuses.Transaction=tx;
+  invoiceStatuses.CommandText="""
+   UPDATE FollowUp SET AutoStatus=CASE WHEN NOT EXISTS(
+    SELECT 1 FROM PurchaseLines p WHERE p.InvoiceKey=FollowUp.InvoiceKey AND p.AutoStatus!='Complete'
+   ) THEN 'Complete' ELSE 'Incomplete' END
+   WHERE EXISTS(SELECT 1 FROM PurchaseLines p WHERE p.InvoiceKey=FollowUp.InvoiceKey);
+   """;
+  await invoiceStatuses.ExecuteNonQueryAsync(ct);
 
   var rejectedList=rejected.Select(x=>new RejectedCode(x.Key,x.Value.Description,x.Value.Count,
    x.Key=="[EMPTY CODE]"?"Missing item code":x.Key=="[INVALID IDENTITY]"?"Required transaction identity fields are missing or invalid":"Code not found in Master File")).ToList();
