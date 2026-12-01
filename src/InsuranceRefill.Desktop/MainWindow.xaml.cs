@@ -459,6 +459,14 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Could not open saved prescription: {ex.Message}";}
  }
 
+ private void OpenMedicalDocuments_Click(object sender,RoutedEventArgs e)
+ {
+  if(_database is null||_session is null)return;
+  var branch=CurrentBranchScope??(_session.Role=="admin"?"":_session.Branch);
+  var window=new MedicalDocumentsWindow(_database,CurrentUser,branch){Owner=this};
+  window.ShowDialog();
+ }
+
  private async void InitializeLocalDatabase_Click(object sender,RoutedEventArgs e)
  {
   if(_database is null)return;
