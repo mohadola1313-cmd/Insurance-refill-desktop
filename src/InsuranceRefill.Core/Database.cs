@@ -60,6 +60,9 @@ public sealed class Database
   INSERT OR IGNORE INTO RefillRuleSettings(Id,MilkQuantityThreshold,MilkThresholdDays,MilkMultiplier,
    NonMilkLowMaximum,NonMilkMidMaximum,NonMilkLowDays,NonMilkMidDays,NonMilkHighDays)
    VALUES(1,10,28,2.8,1.5,2.5,28,56,84);
+  CREATE TABLE IF NOT EXISTS CentralReferenceState(
+   Id INTEGER PRIMARY KEY CHECK(Id=1),Version TEXT NOT NULL DEFAULT '',PublishedAt TEXT NOT NULL DEFAULT '');
+  INSERT OR IGNORE INTO CentralReferenceState(Id,Version,PublishedAt) VALUES(1,'','');
   """;
   await cmd.ExecuteNonQueryAsync(ct);
   string[][] columns=[
