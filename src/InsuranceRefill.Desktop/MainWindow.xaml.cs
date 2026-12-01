@@ -20,11 +20,23 @@ public partial class MainWindow : Window
  private ImportEngineService? _importEngine;
  private RefillWorkspaceService? _workspace;
  private LegacyFollowUpMigrationService? _legacyMigration;
+ private AuthService? _authService;
+ private UserSession? _session;
  private IReadOnlyList<MasterCode>? _pendingMaster;
  private string? _pendingMasterPath;
  private string? _activeInvoiceKey;
  private int _milkCount;
- private string CurrentUser=>Environment.UserName;
+ private bool _settingBranchScope;
+ private string CurrentUser=>_session?.UserId??Environment.UserName;
+ private string? CurrentBranchScope
+ {
+  get
+  {
+   var selected=BranchScopeComboBox.SelectedItem as string;
+   if(_session?.Role=="admin"&&string.Equals(selected,"All Branches",StringComparison.Ordinal))return null;
+   return selected??_session?.Branch;
+  }
+ }
 
  public MainWindow()
  {
@@ -42,6 +54,16 @@ public partial class MainWindow : Window
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
+   _authService=new AuthService(_database);
+   if(!await _authService.HasAdminAsync())
+   {
+    var setup=new AdminSetupWindow(_authService){Owner=this};
+    if(setup.ShowDialog()!=true||!setup.Completed){Close();return;}
+   }
+   var login=new LoginWindow(_authService){Owner=this};
+   if(login.ShowDialog()!=true||login.Session is null){Close();return;}
+   _session=login.Session;
+
    _masterManager=new MasterManagerService(_database);
    _milkManager=new MilkManagerService(_database);
    _validator=new ImportValidator(new ReferenceCodeRepository(_database));
@@ -52,17 +74,57 @@ public partial class MainWindow : Window
    _milkCount=await _milkManager.GetCountAsync();
    MasterSummaryText.Text=master.Count==0?"No Master stored. Initial setup required.":$"Stored Master: {master.Count:N0} codes.";
    MilkSummaryText.Text=_milkCount==0?"Milk list not loaded.":$"Stored Milk codes: {_milkCount:N0}.";
+
+   SignedInText.Text=$"Signed in: {_session.UserId} ({_session.Role})";
+   if(_session.Role=="admin")
+   {
+    var branches=await _workspace.GetBranchesAsync();
+    _settingBranchScope=true;
+    BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
+    _settingBranchScope=false;
+    ManageUsersButton.Visibility=Visibility.Visible;
+   }
+   else
+   {
+    _settingBranchScope=true;
+    BranchScopeComboBox.ItemsSource=new[]{_session.Branch};
+    BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=false;
+    _settingBranchScope=false;
+    MasterManagerPanel.Visibility=Visibility.Collapsed;
+    MilkManagerPanel.Visibility=Visibility.Collapsed;
+    LegacyMigrationPanel.Visibility=Visibility.Collapsed;
+   }
    await LoadCalendarAsync();
-   StatusText.Text="Database ready. Load or refresh Master and Milk files, then import sales.";
+   StatusText.Text="Database ready. Data access is restricted to the signed-in account's authorized scope.";
   }
   catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}
  }
+
+ private async void BranchScope_SelectionChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
+ {
+  if(_settingBranchScope||_workspace is null||string.IsNullOrWhiteSpace(MonthTextBox.Text))return;
+  try{await LoadCalendarAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
+ }
+ private async void ManageUsers_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
+  var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
+  var window=new UserManagementWindow(_authService){Owner=this};window.ShowDialog();
+  var branches=await _workspace.GetBranchesAsync();
+  _settingBranchScope=true;
+  BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+  BranchScopeComboBox.SelectedItem=BranchScopeComboBox.Items.Contains(previous)?previous:"All Branches";
+  _settingBranchScope=false;
+  await LoadCalendarAsync();
+ }
+ private void SignOut_Click(object sender,RoutedEventArgs e)=>Close();
 
  private async Task LoadCalendarAsync()
  {
   if(_workspace is null)return;
   var month=MonthTextBox.Text.Trim();
-  CalendarGrid.ItemsSource=await _workspace.GetCalendarAsync(month);
+  CalendarGrid.ItemsSource=await _workspace.GetCalendarAsync(month,CurrentBranchScope);
   StatusText.Text=$"Calendar loaded for {month}. Incomplete customer counts are shown by due date.";
  }
 
@@ -73,7 +135,7 @@ public partial class MainWindow : Window
 
  private async void SelectMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null)return;
+  if(_masterManager is null||_session?.Role!="admin")return;
   var dialog=ExcelDialog("Select Master workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -90,7 +152,7 @@ public partial class MainWindow : Window
 
  private async void CommitMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null||_pendingMaster is null||_pendingMasterPath is null)return;
+  if(_masterManager is null||_session?.Role!="admin"||_pendingMaster is null||_pendingMasterPath is null)return;
   if(MessageBox.Show("Replace stored Master codes? Historical sales, Follow Up and manual overrides will NOT be deleted.","Confirm Master update",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
   try
   {
@@ -104,7 +166,7 @@ public partial class MainWindow : Window
 
  private async void SelectMilk_Click(object sender,RoutedEventArgs e)
  {
-  if(_milkManager is null)return;
+  if(_milkManager is null||_session?.Role!="admin")return;
   var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -119,7 +181,7 @@ public partial class MainWindow : Window
 
  private async void ImportLegacyFollowUp_Click(object sender,RoutedEventArgs e)
  {
-  if(_legacyMigration is null)return;
+  if(_legacyMigration is null||_session?.Role!="admin")return;
   var dialog=ExcelDialog("Select legacy customer follow up export");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -133,7 +195,7 @@ public partial class MainWindow : Window
  }
  private async void ReconcileLegacyFollowUp_Click(object sender,RoutedEventArgs e)
  {
-  if(_legacyMigration is null)return;
+  if(_legacyMigration is null||_session?.Role!="admin")return;
   try
   {
    var result=await _legacyMigration.ReconcileUnmatchedAsync();
@@ -168,12 +230,12 @@ public partial class MainWindow : Window
   {
    if(_milkCount==0)throw new InvalidOperationException("Load the Milk codes workbook before importing. Accurate milk classification is required for refill rules.");
    ImportSelectedButton.IsEnabled=false;
-   var validation=await _validator.ValidateAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);
+   var validation=await _validator.ValidateAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
    var rejected=validation.RejectedCodes.Sum(x=>x.RowCount);
    var omitted=_selectedRows.Count-validation.AcceptedRows.Count-rejected;
    var message=$"Source rows: {_selectedRows.Count:N0}\nMaster-authorized rows to import: {validation.AcceptedRows.Count:N0}\nRejected (not in Master / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nProceed with transactional import?";
    if(MessageBox.Show(message,"Review Q1/Q2 import",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-   var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);
+   var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
    StatusText.Text=$"Import completed. Accepted lines: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicate rows merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}.";
    PreviewGrid.ItemsSource=result.RejectedCodes.Select(item=>new{Change="REJECTED",item.Code,item.Description,item.RowCount,item.Reason}).ToList();
    await LoadCalendarAsync();
@@ -190,7 +252,7 @@ public partial class MainWindow : Window
    if(CalendarGrid.SelectedItem is not DueCalendarItem selected)throw new InvalidOperationException("Select a due date in Conclusion first.");
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
    SelectedDueDateText.Text=selected.DueDate;
-   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(selected.DueDate,min,max);
+   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(selected.DueDate,min,max,CurrentBranchScope);
    MainTabs.SelectedIndex=2;
    StatusText.Text=$"Loaded all transactions due {selected.DueDate}, including completed lines.";
   }
@@ -202,7 +264,7 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text);
+   var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
    DetailsGrid.ItemsSource=rows;SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=2;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
@@ -220,7 +282,7 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   _activeInvoiceKey=invoiceKey;var lines=await _workspace.GetInvoiceLinesAsync(invoiceKey);
+   _activeInvoiceKey=invoiceKey;var lines=await _workspace.GetInvoiceLinesAsync(invoiceKey,CurrentBranchScope);
    if(lines.Count==0)throw new InvalidOperationException("Invoice not found.");
    CardLinesGrid.ItemsSource=lines;CardLinesGrid.SelectedIndex=0;
    var first=lines[0];CardTitleText.Text=$"{first.LoyaltyName} • Membership {first.MembershipId} • {first.TrxDate} {first.TrxTime}";

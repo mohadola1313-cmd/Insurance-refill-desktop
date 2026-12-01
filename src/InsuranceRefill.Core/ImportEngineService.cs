@@ -15,7 +15,7 @@ public sealed record StoredPurchaseLine(string PurchaseLineKey,string InvoiceKey
 
 public sealed class ImportEngineService(Database database)
 {
- public async Task<ImportEngineResult> ImportAsync(IEnumerable<IncomingSaleRow> input,bool keepMilk,CancellationToken ct=default)
+ public async Task<ImportEngineResult> ImportAsync(IEnumerable<IncomingSaleRow> input,bool keepMilk,string? allowedBranch=null,CancellationToken ct=default)
  {
   var rows=input.ToList();
   if(rows.Count==0)throw new InvalidOperationException("There are no parsed sales rows to import.");
@@ -31,6 +31,8 @@ public sealed class ImportEngineService(Database database)
   foreach(var row in rows)
   {
    var code=CodeNormalizer.Normalize(row.ItemCode);
+   if(!string.IsNullOrWhiteSpace(allowedBranch)&&!string.Equals(row.Branch.Trim(),allowedBranch,StringComparison.OrdinalIgnoreCase))
+   {const string key="[BRANCH MISMATCH]";var old=rejected.GetValueOrDefault(key,($"Rows outside assigned branch {allowedBranch}",0));rejected[key]=(old.Item1,old.Item2+1);continue;}
    if(code.Length==0||!master.Contains(code))
    {var key=code.Length==0?"[EMPTY CODE]":code;var old=rejected.GetValueOrDefault(key,(row.Description,0));rejected[key]=(old.Item1,old.Item2+1);continue;}
    if(milk.Contains(code)&&!keepMilk){omittedMilk++;continue;}
@@ -100,7 +102,7 @@ public sealed class ImportEngineService(Database database)
   await invoiceStatuses.ExecuteNonQueryAsync(ct);
 
   var rejectedList=rejected.Select(x=>new RejectedCode(x.Key,x.Value.Description,x.Value.Count,
-   x.Key=="[EMPTY CODE]"?"Missing item code":x.Key=="[INVALID IDENTITY]"?"Required transaction identity fields are missing or invalid":"Code not found in Master File")).ToList();
+   x.Key=="[BRANCH MISMATCH]"?"The transaction belongs to a different branch":x.Key=="[EMPTY CODE]"?"Missing item code":x.Key=="[INVALID IDENTITY]"?"Required transaction identity fields are missing or invalid":"Code not found in Master File")).ToList();
   var log=c.CreateCommand();log.Transaction=tx;
   log.CommandText="INSERT INTO ImportRuns(StartedAt,SourceFiles,AcceptedRows,RejectedRows,InsertedRows,UpdatedRows,DuplicateRowsMerged,MilkRowsOmitted) VALUES($at,$files,$accepted,$rejected,$inserted,$updated,$duplicates,$milk);";
   Add(log,"$at",now);Add(log,"$files",string.Join(" | ",rows.Select(x=>x.SourceFile).Distinct()));
@@ -114,18 +116,18 @@ public sealed class ImportEngineService(Database database)
  private static async Task RecalculateInvoiceAsync(SqliteConnection c,SqliteTransaction tx,string invoiceKey,string now,CancellationToken ct)
  {
   var q=c.CreateCommand();q.Transaction=tx;
-  q.CommandText="SELECT PurchaseLineKey,MembershipId,Branch,TrxDate,Quantity,PreNetValue,IsMilk FROM PurchaseLines WHERE InvoiceKey=$invoice;";
+  q.CommandText="SELECT PurchaseLineKey,MembershipId,Branch,TrxDate,Quantity,PreNetValue,IsMilk,LoyaltyPhone FROM PurchaseLines WHERE InvoiceKey=$invoice;";
   Add(q,"$invoice",invoiceKey);
-  var lines=new List<(string Key,string Member,string Branch,string Date,decimal Qty,decimal Net,bool Milk)>();
+  var lines=new List<(string Key,string Member,string Branch,string Date,decimal Qty,decimal Net,bool Milk,string Phone)>();
   await using(var rd=await q.ExecuteReaderAsync(ct))
    while(await rd.ReadAsync(ct))lines.Add((rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),
-    Convert.ToDecimal(rd.GetDouble(4)),Convert.ToDecimal(rd.GetDouble(5)),rd.GetInt64(6)!=0));
+    Convert.ToDecimal(rd.GetDouble(4)),Convert.ToDecimal(rd.GetDouble(5)),rd.GetInt64(6)!=0,rd.IsDBNull(7)?"":rd.GetString(7)));
   if(lines.Count==0)return;
   var totalQty=lines.Sum(x=>x.Qty);var average=totalQty/lines.Count;var totalNet=lines.Sum(x=>x.Net);
   var hasMilk=lines.Any(x=>x.Milk);var milkQty=lines.Where(x=>x.Milk).Sum(x=>x.Qty);
   if(!DateOnly.TryParse(lines[0].Date,CultureInfo.InvariantCulture,DateTimeStyles.None,out var trxDate))
    throw new InvalidOperationException($"Invalid transaction date for invoice {invoiceKey}.");
-  var due=RefillRules.CalculateDueDate(trxDate,hasMilk,milkQty,average).DueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var due=lines.All(x=>string.IsNullOrWhiteSpace(x.Phone))?"":RefillRules.CalculateDueDate(trxDate,hasMilk,milkQty,average).DueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
   foreach(var line in lines)
   {
    var update=c.CreateCommand();update.Transaction=tx;

@@ -25,7 +25,13 @@ public sealed class RefillWorkspaceService(Database database)
   "Customer ineligible for refill","Not contacted","Contacted with no answer",
   "Contacted – customer approved refill","Contacted – customer rejected refill"];
 
- public async Task<IReadOnlyList<DueCalendarItem>> GetCalendarAsync(string month,CancellationToken ct=default)
+ public async Task<IReadOnlyList<string>> GetBranchesAsync(CancellationToken ct=default)
+ {
+  await using var c=await database.OpenAsync(ct);var q=c.CreateCommand();q.CommandText="SELECT Branch FROM (SELECT Branch FROM PurchaseLines UNION SELECT Branch FROM Users WHERE Role='user' AND Approval='approved' AND Branch<>'') WHERE Branch<>'' ORDER BY Branch;";
+  var list=new List<string>();await using var rd=await q.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(rd.GetString(0));return list;
+ }
+
+ public async Task<IReadOnlyList<DueCalendarItem>> GetCalendarAsync(string month,string? branch=null,CancellationToken ct=default)
  {
   if(month.Length!=7||!DateOnly.TryParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
    throw new ArgumentException("Month must use yyyy-MM format.",nameof(month));
@@ -38,34 +44,35 @@ public sealed class RefillWorkspaceService(Database database)
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
    WHERE substr(COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate),1,7)=$month
+    AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE)
    GROUP BY DueDate ORDER BY DueDate;
    """;
-  cmd.Parameters.AddWithValue("$month",month);var result=new List<DueCalendarItem>();
+  cmd.Parameters.AddWithValue("$month",month);Add(cmd,"$branch",branch);var result=new List<DueCalendarItem>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))result.Add(new DueCalendarItem(rd.GetString(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3)));
   return result;
  }
 
- public async Task<IReadOnlyList<PurchaseLineView>> GetDueLinesAsync(string dueDate,decimal? minInvoiceNet=null,decimal? maxInvoiceNet=null,CancellationToken ct=default)
+ public async Task<IReadOnlyList<PurchaseLineView>> GetDueLinesAsync(string dueDate,decimal? minInvoiceNet=null,decimal? maxInvoiceNet=null,string? branch=null,CancellationToken ct=default)
  {
   if(!DateOnly.TryParseExact(dueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
    throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(dueDate));
-  return (await ReadLinesAsync(null,dueDate,ct))
+  return (await ReadLinesAsync(null,dueDate,branch,ct))
    .Where(x=>(!minInvoiceNet.HasValue||x.NetValueSum>=minInvoiceNet.Value)&&(!maxInvoiceNet.HasValue||x.NetValueSum<=maxInvoiceNet.Value))
    .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.LoyaltyPhone)
    .ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
- public async Task<IReadOnlyList<PurchaseLineView>> GetInvoiceLinesAsync(string invoiceKey,CancellationToken ct=default)
+ public async Task<IReadOnlyList<PurchaseLineView>> GetInvoiceLinesAsync(string invoiceKey,string? branch=null,CancellationToken ct=default)
  {
   if(string.IsNullOrWhiteSpace(invoiceKey))throw new ArgumentException("Invoice key is required.",nameof(invoiceKey));
-  return (await ReadLinesAsync(invoiceKey,null,ct)).OrderBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
+  return (await ReadLinesAsync(invoiceKey,null,branch,ct)).OrderBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
  }
 
- public async Task<IReadOnlyList<PurchaseLineView>> SearchMemberAsync(string query,CancellationToken ct=default)
+ public async Task<IReadOnlyList<PurchaseLineView>> SearchMemberAsync(string query,string? branch=null,CancellationToken ct=default)
  {
   query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID or mobile number.");
-  var all=await ReadLinesAsync(null,null,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
+  var all=await ReadLinesAsync(null,null,branch,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
   var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
   if(found.Select(x=>x.LoyaltyPhone).Distinct(StringComparer.Ordinal).Count()>50)
@@ -178,7 +185,7 @@ public sealed class RefillWorkspaceService(Database database)
   await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }
 
- private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,CancellationToken ct)
+ private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct)
  {
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
@@ -190,9 +197,10 @@ public sealed class RefillWorkspaceService(Database database)
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
    WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice)
-    AND ($dueDate IS NULL OR COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate);
+    AND ($dueDate IS NULL OR COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate)
+    AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE);
    """;
-  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);var list=new List<PurchaseLineView>();
+  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$branch",branch);var list=new List<PurchaseLineView>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))
   {

@@ -9,6 +9,10 @@ public sealed class Database
   await using var c=new SqliteConnection(_connectionString);await c.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
   PRAGMA journal_mode=WAL;
+  CREATE TABLE IF NOT EXISTS Users(
+   UserId TEXT PRIMARY KEY,PasswordHash TEXT NOT NULL,PasswordSalt TEXT NOT NULL,Role TEXT NOT NULL,
+   Approval TEXT NOT NULL,Branch TEXT NOT NULL DEFAULT '',Contact TEXT NOT NULL DEFAULT '',
+   CreatedAt TEXT NOT NULL,UpdatedAt TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS MasterCodes(Code TEXT PRIMARY KEY,Description TEXT NULL,UpdatedAt TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS MilkCodes(Code TEXT PRIMARY KEY,Description TEXT NULL,UpdatedAt TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS PurchaseLines(
