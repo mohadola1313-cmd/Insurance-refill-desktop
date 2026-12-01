@@ -45,7 +45,8 @@ public sealed class MedicalDocumentsService(Database database)
   var info=new FileInfo(sourcePath);
   if(!info.Exists)throw new FileNotFoundException("Selected medical document was not found.",sourcePath);
   if(info.Length==0||info.Length>MaxFileBytes)throw new InvalidOperationException("File must be between 1 byte and 25 MB.");
-  await using var hashStream=new FileStream(sourcePath,FileMode.Open,FileAccess.Read,FileShare.Read);\n  var hash=Convert.ToHexString(await SHA256.HashDataAsync(hashStream,ct));
+  await using var hashStream=new FileStream(sourcePath,FileMode.Open,FileAccess.Read,FileShare.Read);
+  var hash=Convert.ToHexString(await SHA256.HashDataAsync(hashStream,ct));
   await InitializeAsync(ct);
   await using var c=await database.OpenAsync(ct);
   var duplicate=c.CreateCommand();
