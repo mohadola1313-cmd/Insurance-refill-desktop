@@ -1,3 +1,4 @@
+using System.IO;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Drive.v3;
 using Google.Apis.Services;
@@ -18,7 +19,7 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   if(!File.Exists(CredentialsPath))throw new FileNotFoundException("Google Drive is not connected yet. Place your Google OAuth Desktop client JSON at: "+CredentialsPath);
   await using var stream=new FileStream(CredentialsPath,FileMode.Open,FileAccess.Read,FileShare.Read);
   var secrets=GoogleClientSecrets.FromStream(stream);
-  var credential=await GoogleWebAuthorizationBroker.AuthorizeAsync(secrets,Scopes,"insurance-refill-desktop",ct,new FileDataStore(TokenPath,true));
+  var credential=await GoogleWebAuthorizationBroker.AuthorizeAsync(secrets.Secrets,Scopes,"insurance-refill-desktop",ct,new FileDataStore(TokenPath,true));
   return new DriveService(new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Insurance Refill Desktop Medical Documents"});
  }
 
@@ -57,8 +58,8 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
    ct.ThrowIfCancellationRequested();
    var props=file.AppProperties;
    if(props is null||!props.TryGetValue("documentId",out var id)||!props.TryGetValue("membershipId",out var member))continue;
-   var branch=props.GetValueOrDefault("branch","");var type=props.GetValueOrDefault("documentType","Other");
-   var name=props.GetValueOrDefault("originalName",file.Name);var ext=Path.GetExtension(name);
+   var branch=GetProp(props,"branch","");var type=GetProp(props,"documentType","Other");
+   var name=GetProp(props,"originalName",file.Name);var ext=Path.GetExtension(name);
    if(!new[]{".pdf",".jpg",".jpeg",".png"}.Contains(ext,StringComparer.OrdinalIgnoreCase))continue;
    var folder=Path.Combine(documents.StorageRoot,Safe(branch),Safe(member));Directory.CreateDirectory(folder);
    var local=Path.Combine(folder,id+ext.ToLowerInvariant());
@@ -67,7 +68,7 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
     await using var output=new FileStream(local,FileMode.Create,FileAccess.Write,FileShare.None);
     await drive.Files.Get(file.Id).DownloadAsync(output,ct);
    }
-   await documents.ImportDownloadedAsync(id,branch,member,type,name,file.MimeType??"application/octet-stream",file.Size??new FileInfo(local).Length,props.GetValueOrDefault("sha256",""),file.Id,local,ct);count++;
+   await documents.ImportDownloadedAsync(id,branch,member,type,name,file.MimeType??"application/octet-stream",file.Size??new FileInfo(local).Length,GetProp(props,"sha256",""),file.Id,local,ct);count++;
   }
   return count;
  }
@@ -78,6 +79,7 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   var uploaded=await UploadPendingAsync(ct);
   return downloaded+uploaded;
  }
+ private static string GetProp(IDictionary<string,string> values,string key,string fallback)=>values.TryGetValue(key,out var value)?value:fallback;
  private static string Safe(string value)
  {
   var cleaned=string.Concat(value.Select(ch=>char.IsLetterOrDigit(ch)||ch is '-' or '_'?ch:'_')).Trim('_','.');
