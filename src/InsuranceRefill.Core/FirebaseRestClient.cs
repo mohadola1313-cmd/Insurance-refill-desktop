@@ -34,7 +34,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
 
     public async Task<FirebaseCloudUserProfile?> GetUserProfileAsync(string userId,string idToken,CancellationToken ct=default)
     {
-        var fields=await GetDocumentAsync($"desktopPortalUsers/{Uri.EscapeDataString(userId)}",idToken,ct);
+        var fields=await GetDocumentAsync($"desktopPortalUsers/{userId}",idToken,ct);
         if(fields is null)return null;
         return new FirebaseCloudUserProfile(
             fields["role"]?.GetValue<string>()??"",
@@ -150,7 +150,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
     }
 
     private static StringContent Json(object payload)=>new(JsonSerializer.Serialize(payload),Encoding.UTF8,"application/json");
-    private static string CleanPath(string path)=>string.Join('/',path.Split('/',StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
+    private static string CleanPath(string path)=>string.Join("/",path.Split('/',StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
     private static string FriendlyError(string body)
     {
         try
