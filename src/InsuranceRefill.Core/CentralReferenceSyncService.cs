@@ -74,7 +74,7 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
                 .Select(x=>new JsonObject{["code"]=x.Code,["description"]=x.Description??""}).ToList();
             var fields=new JsonObject
             {
-                ["chunkIndex"]=JsonValue.Create(offset/ChunkSize),
+                ["chunkIndex"]=new JsonObject{["integerValue"]=(offset/ChunkSize).ToString()},
                 ["items"]=FirebaseRestClient.EncodeArray(chunk)
             };
             await firebase.PatchDocumentAsync($"{releasePath}/{collection}/{offset/ChunkSize:D5}",fields,idToken,ct);
