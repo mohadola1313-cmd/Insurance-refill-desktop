@@ -159,8 +159,6 @@
        <StackPanel Grid.Column="1">
         <TextBlock Text="Invoice Status &amp; Due Date" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8"/>
         <WrapPanel>
-         <Button Content="Complete invoice" Padding="10,6" Margin="0,0,6,6" Click="MarkInvoiceComplete_Click"/>
-         <Button Content="Incomplete invoice" Padding="10,6" Margin="0,0,6,6" Click="MarkInvoiceIncomplete_Click"/>
          <Button Content="Reset all modifications" Padding="10,6" Margin="0,0,6,6" Click="ResetInvoice_Click"/>
         </WrapPanel>
         <TextBlock Text="Set due date for all lines in this invoice"/>
@@ -168,10 +166,6 @@
          <DatePicker Name="InvoiceDueDatePicker" Width="145"/>
          <Button Content="Apply invoice due date" Padding="10,5" Margin="8,0,0,0" Click="ApplyInvoiceDue_Click"/>
         </WrapPanel>
-        <TextBlock Text="WhatsApp message language"/>
-        <ComboBox Name="WhatsAppLanguageComboBox" Margin="0,3,0,8" Padding="5"/>
-        <TextBlock Text="Choose WhatsApp message"/>
-        <ComboBox Name="WhatsAppMessageComboBox" Margin="0,3,0,8" Padding="5"/>
         <Button Content="Reset selected line status" Padding="9,5" Margin="0,0,5,5" Click="ResetLineStatus_Click"/>
         <WrapPanel>
          <DatePicker Name="LineDueDatePicker" Width="145"/>
