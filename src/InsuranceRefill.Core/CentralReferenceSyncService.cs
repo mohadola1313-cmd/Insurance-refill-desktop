@@ -16,6 +16,7 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         RefillRuleSettingsService.Validate(rules);
         var masterRows=Normalize(master);var milkRows=Normalize(milk);
         if(masterRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Master reference.");
+        if(milkRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Milk reference. Load the Milk list before publishing.");
         var version=DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N")[..8];
         var publishedAt=DateTimeOffset.UtcNow.ToString("O");
         var releasePath=$"desktopPortalReleases/{version}";
@@ -63,7 +64,7 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         var master=await ReadKindAsync(releasePath,"masterChunks",idToken,ct);
         var milk=await ReadKindAsync(releasePath,"milkChunks",idToken,ct);
         var expectedMaster=ReadInt(release,"masterCount");var expectedMilk=ReadInt(release,"milkCount");
-        if(master.Count!=expectedMaster||milk.Count!=expectedMilk||master.Count==0)
+        if(master.Count!=expectedMaster||milk.Count!=expectedMilk||master.Count==0||milk.Count==0)
             throw new InvalidOperationException("Central reference validation failed. The existing local references were not changed.");
 
         return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk,ReadRules(release));
@@ -86,8 +87,10 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
 
     public async Task ApplyToLocalAsync(Database database,CentralReferenceSnapshot snapshot,CancellationToken ct=default)
     {
+        RefillRuleSettingsService.Validate(snapshot.Rules);
         var master=Normalize(snapshot.Master);var milk=Normalize(snapshot.Milk);
         if(master.Count==0)throw new InvalidOperationException("The downloaded Master reference is empty.");
+        if(milk.Count==0)throw new InvalidOperationException("The downloaded Milk reference is empty.");
         var now=DateTimeOffset.UtcNow.ToString("O");
         await using var connection=await database.OpenAsync(ct);
         await using var transaction=await connection.BeginTransactionAsync(ct);
