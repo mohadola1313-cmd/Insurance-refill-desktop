@@ -141,7 +141,7 @@ public sealed class RefillCoreTests
    await importer.ImportAsync(new[]{Sale("2026-10-04","002",2m,20m,"sales")},true);
    var row=new LegacyFollowUpRow("followup.xlsx",2,"B1","0500000001","2026-12-27","2026-10-04","10:00:00",
     "Test Member","MEM001","Not contacted","Legacy note","2026-10-05T10:00:00","old-user","Complete",
-    "2026-10-05T10:00:00","2027-01-05","2026-10-05T10:00:00","002");
+    "2026-10-05T10:00:00","2027-01-05","2026-10-05T10:00:00","");
    var migration=new LegacyFollowUpMigrationService(db);
    var result=await migration.ImportAsync(new[]{row},"followup.xlsx");
    Assert.Equal(1,result.MatchedRows);Assert.Equal(1,result.AppliedStatusOverrides);Assert.Equal(1,result.AppliedDueDateOverrides);
