@@ -51,7 +51,12 @@ The API key is a project identifier, not an admin credential. Never put a servic
 - `desktopPortalReleases/{version}/masterChunks/{chunkId}`: Master chunks.
 - `desktopPortalReleases/{version}/milkChunks/{chunkId}`: Milk chunks.
 
-The publishing service writes all chunks first, marks the release as `published`, then updates the current pointer last. Branch clients therefore cannot discover an incomplete upload. A download validates both row counts before any local replacement is attempted.
+Each published release also stores the Admin-controlled refill rules:
+- `milkQuantityThreshold`, `milkThresholdDays`, `milkMultiplier`
+- `nonMilkLowMaximum`, `nonMilkMidMaximum`
+- `nonMilkLowDays`, `nonMilkMidDays`, `nonMilkHighDays`
+
+The publishing service writes all chunks first, marks the release as `published`, then updates the current pointer last. Branch clients therefore cannot discover an incomplete upload. A download validates Master and Milk row counts and validates the rule ranges before any local replacement is attempted. The local SQLite update of Master, Milk and rules is one transaction. Rule changes apply to future sales imports; existing due dates are intentionally not recalculated automatically.
 
 ## 5. Legacy-system isolation
 
