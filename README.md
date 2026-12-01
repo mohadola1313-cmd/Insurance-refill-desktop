@@ -18,8 +18,8 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Duplicate item rows within one invoice are merged before invoice calculations.
 - Older-only uploads are refused; overlapping rows can be upserted when the upload also contains a newer transaction date.
 - Invoice average quantity, net-value sum, milk quantity and calculated Due Date are calculated and persisted at import time.
-- Milk due rule: if an invoice contains any milk item, total milk quantity >= 10 gives 28 days; otherwise quantity × 2.8 rounded to the nearest day. All lines in that invoice receive the same calculated due date. Transactions without a customer phone do not enter the due calendar.
-- Non-milk due rule: average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days.
+- Default refill due-date rules are Admin-configurable: milk quantity threshold / interval / multiplier and non-milk average-quantity thresholds / intervals. Changes are distributed with the next central reference release and affect future imports; existing due dates are not recalculated automatically.
+- Default non-milk rule: average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days.
 - A newer transaction for the same Membership ID + Branch + Item Code automatically completes the older purchase line, regardless of quantity.
 - Line-level Modified Status takes precedence over Auto Status. Invoice completion is derived from all purchase lines: every line must be Complete for the invoice to be Complete; any Incomplete line keeps the invoice Incomplete and its calendar badge visible. Legacy invoice-level Status is retained in Follow Up for history but does not override line-derived completion.
 - Interactive monthly calendar with yellow incomplete days and green fully completed due days. Explore opens a customer Conclusion summary, detailed item rows and a 2-column customer card gallery.
@@ -62,7 +62,7 @@ GitHub Actions restores and builds the Windows solution, runs automated core tes
 
 ## Central reference distribution (separate Firebase project)
 
-See [firebase/SETUP.md](firebase/SETUP.md) before enabling this feature. Create a brand-new Firebase project; never reuse the legacy `insurance-refill-portal` project. The Admin publishes Master, Milk and due-date rule settings as immutable releases. Branch devices authenticate using their centrally provisioned Firebase accounts and apply a validated release to local SQLite atomically. Branches cannot write central references under the supplied Firestore security rules.
+See [firebase/SETUP.md](firebase/SETUP.md) before enabling this feature. Create a brand-new Firebase project; never reuse the legacy `insurance-refill-portal` project. The Admin must first authenticate with the central Firebase Admin account to unlock Master, Milk and rule editing. The Admin then publishes all three as immutable releases. Branch devices authenticate using their centrally provisioned Firebase accounts and apply a validated release to local SQLite atomically. Branches cannot write central references under the supplied Firestore security rules. Use the **Central Reference Sync** button on the Admin device to publish and on each branch device to download the latest release.
 
 Each device needs `%LOCALAPPDATA%\\InsuranceRefill\\firebase-desktop.json` containing the new project's `projectId` and public Web API `apiKey`. A Firebase account must match the local app role and, for branch users, the assigned branch. The initial Admin and branch accounts/profiles are provisioned manually in Firebase Console. Rule changes affect future sales imports; existing due dates are not recalculated automatically.
 
