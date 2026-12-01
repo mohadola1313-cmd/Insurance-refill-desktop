@@ -15,7 +15,7 @@ public partial class MedicalDocumentsWindow : Window
  public MedicalDocumentsWindow(Database database,string user,string branch)
  {
   InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;
-  BranchBox.Text=branch;DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
+  BranchBox.Text=branch;BranchBox.IsReadOnly=!string.IsNullOrWhiteSpace(branch);DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
   Loaded+=async(_,_)=>await RefreshAsync();
  }
  private async Task RefreshAsync(string? query=null)
@@ -30,9 +30,19 @@ public partial class MedicalDocumentsWindow : Window
   if(dialog.ShowDialog()!=true)return;
   try
   {
-   var doc=await _documents.UploadLocalAsync(dialog.FileName,MembershipIdBox.Text.Trim(),_branch,DocumentTypeBox.SelectedItem as string??"Other",_user,NotesBox.Text);
-   await RefreshAsync(MembershipIdBox.Text.Trim());DocumentsGrid.SelectedItem=_items.FirstOrDefault(x=>x.DocumentId==doc.DocumentId);
-   StatusText.Text="Saved locally. Cloud status: Pending Sync. Use Sync with Google Drive when connected.";
+   var doc=await _documents.UploadLocalAsync(dialog.FileName,MembershipIdBox.Text.Trim(),BranchBox.Text.Trim(),DocumentTypeBox.SelectedItem as string??"Other",_user,NotesBox.Text);
+   StatusText.Text="Saved locally. Starting Google Drive upload...";
+   try
+   {
+    var uploaded=await _drive.UploadPendingAsync();
+    await RefreshAsync(MembershipIdBox.Text.Trim());DocumentsGrid.SelectedItem=_items.FirstOrDefault(x=>x.DocumentId==doc.DocumentId);
+    StatusText.Text=uploaded>0?"Saved locally and uploaded to Google Drive.":"Saved locally. Cloud upload is pending.";
+   }
+   catch(Exception cloudError)
+   {
+    await RefreshAsync(MembershipIdBox.Text.Trim());DocumentsGrid.SelectedItem=_items.FirstOrDefault(x=>x.DocumentId==doc.DocumentId);
+    StatusText.Text="Saved locally; Google Drive upload is pending. "+cloudError.Message;
+   }
   }
   catch(Exception ex){StatusText.Text="Upload failed: "+ex.Message;}
  }
