@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid)).data;
+    }
+
+    function enabledUser() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid))
+        && userProfile().enabled == true;
+    }
+
+    function isAdmin() {
+      return enabledUser() && userProfile().role == 'admin';
+    }
+
+    match /desktopPortalUsers/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Profiles must be provisioned by the project owner/admin. Clients cannot self-promote.
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /desktopPortalReference/{documentId} {
+      allow read: if enabledUser();
+      allow write: if isAdmin();
+    }
+
+    match /desktopPortalReleases/{releaseId} {
+      allow read: if enabledUser();
+      allow write: if isAdmin();
+
+      match /{nestedCollection}/{documentId} {
+        allow read: if enabledUser();
+        allow write: if isAdmin();
+      }
+    }
+
+    // No other collection is accessible through the desktop client.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
