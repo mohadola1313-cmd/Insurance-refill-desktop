@@ -28,6 +28,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - History searches Membership ID, Loyalty Phone or Item Code. Invoice-line snapshots remain available as legacy sales history only. Medical prescriptions and reports are handled by the separate Medical Documents module.
 - Legacy Follow Up Excel migration imports Action, Notes, old Status as Modified Status, Modified Due Date and audit fields. Unmatched rows are archived and can be reconciled after sales history is imported. Re-import will not overwrite newer local follow-up edits with older timestamps.
 - Master/Milk refreshes do not delete historical sales or follow-up data.
+- Central reference synchronization (separate Firebase project): Admin publishes versioned Master, Milk and refill-rule settings; branch devices authenticate against a centrally provisioned Firebase account and download read-only releases into local SQLite. The local Master, Milk and rules are applied in one SQLite transaction; sales history and Follow Up are not included in this sync.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
 - Local database initialization, password change, backup and restore options. Restore automatically creates a safety backup of the current database before replacing it.
 - Windows x64 self-contained publish and Inno Setup installer. The installer creates a Start Menu shortcut and a Desktop shortcut.
@@ -57,7 +58,13 @@ dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-containe
 GitHub Actions restores and builds the Windows solution, runs automated core tests, publishes a self-contained Windows x64 build, creates the installer and uploads both artifacts. The installer is currently **unsigned**; Windows SmartScreen may display a warning.
 
 
-- Master and Milk reference tables are global within the same local SQLite database and are editable only by Admin. Separate Windows installations still have separate SQLite databases; cross-PC Master/Milk distribution is not yet implemented because cloud database synchronization is not enabled.
+- Master and Milk reference tables are global within one local SQLite database and are editable only by Admin. Cross-device distribution is implemented on the `feature/central-reference-sync` branch but requires a newly created Firebase project and per-device configuration before it can be used.
+
+## Central reference distribution (separate Firebase project)
+
+See [firebase/SETUP.md](firebase/SETUP.md) before enabling this feature. Create a brand-new Firebase project; never reuse the legacy `insurance-refill-portal` project. The Admin publishes Master, Milk and due-date rule settings as immutable releases. Branch devices authenticate using their centrally provisioned Firebase accounts and apply a validated release to local SQLite atomically. Branches cannot write central references under the supplied Firestore security rules.
+
+Each device needs `%LOCALAPPDATA%\\InsuranceRefill\\firebase-desktop.json` containing the new project's `projectId` and public Web API `apiKey`. A Firebase account must match the local app role and, for branch users, the assigned branch. The initial Admin and branch accounts/profiles are provisioned manually in Firebase Console. Rule changes affect future sales imports; existing due dates are not recalculated automatically.
 
 ## Medical Documents (new)
 
@@ -70,7 +77,8 @@ GitHub Actions restores and builds the Windows solution, runs automated core tes
 
 ## Not yet enabled / production cautions
 
-- Firestore cloud database synchronization remains **not enabled**. Medical Documents has a separate Google Drive file-sync workflow.
+- Central Master/Milk/refill-rule synchronization requires setup from `firebase/SETUP.md`; it is not connected to the legacy Firebase project. Medical Documents has a separate Google Drive file-sync workflow.
+- Cloud accounts are provisioned in Firebase Authentication and their role/branch profiles in `desktopPortalUsers`. The desktop client does not contain a service-account private key.
 - Local SQLite is not encrypted. Protect the Windows account and database file.
 - Verify authentication, branch isolation and user approval with multiple Windows accounts and real branch data.
 - Import historical sales from original branch sheets or re-import authoritative raw Q1/Q2 workbooks, then import the original customer Follow Up export. Follow Up migration is separate from sales migration.
