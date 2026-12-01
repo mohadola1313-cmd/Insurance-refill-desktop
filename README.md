@@ -7,8 +7,8 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - First-run Admin setup, password-hashed local accounts, sign-in, branch self-registration, Admin approval/rejection, Admin-created branch accounts and password change.
 - Branch-scoped data access: Branch users can only explore and import their assigned branch; Admin can select one branch or All Branches.
 - Modern Home / welcome screen with **Developed by Mohamed Adel**, styled login, consistent WPF visual theme and status colors.
-- Data Panel with Master comparison/refresh, Milk classification, Q1/Q2 upload, Keep Milk, stored sales date range, and scoped date-range deletion. Deleting sales lines preserves Follow Up and saved prescription snapshots.
-- Q1/Q2 Excel parser maps required columns by header names.
+- Data Panel with Admin-only Master comparison/refresh and Milk classification, multi-file Sales upload, Keep Milk, stored sales date range, and scoped date-range deletion. Deleting sales lines preserves Follow Up and saved prescription snapshots.
+- Sales Excel parser maps required columns by header names and accepts multiple workbooks in one selection. Imported source workbooks are archived locally under `%LOCALAPPDATA%\\InsuranceRefill\\SalesImports`; previous archived files are not removed by later imports.
 - Master workbook comparison and transactional replacement.
 - Milk workbook refresh and classification.
 - Master-only import authorization: Milk never authorizes a code absent from Master.
@@ -38,7 +38,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 2. Select the latest successful run for branch `feature/master-manager`.
 3. Download `InsuranceRefill-Desktop-Installer-win-x64` and extract the artifact ZIP.
 4. Run `InsuranceRefill-Setup-win-x64.exe`. The installer creates a Desktop shortcut. You can also download `InsuranceRefill-Desktop-win-x64` for the portable published files.
-5. On first launch, create the local Admin account, sign in, then load Master and Milk workbooks before importing Q1/Q2.
+5. On first launch, create the local Admin account, sign in, then have the Admin load the shared local Master and Milk reference workbooks before branch users import Sales files.
 
 The local database is stored at:
 
@@ -55,6 +55,9 @@ dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-containe
 ```
 
 GitHub Actions restores and builds the Windows solution, runs automated core tests, publishes a self-contained Windows x64 build, creates the installer and uploads both artifacts. The installer is currently **unsigned**; Windows SmartScreen may display a warning.
+
+
+- Master and Milk reference tables are global within the same local SQLite database and are editable only by Admin. Separate Windows installations still have separate SQLite databases; cross-PC Master/Milk distribution is not yet implemented because cloud database synchronization is not enabled.
 
 ## Medical Documents (new)
 
