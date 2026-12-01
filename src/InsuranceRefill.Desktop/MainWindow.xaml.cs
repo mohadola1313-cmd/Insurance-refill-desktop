@@ -1,8 +1,14 @@
+using System.Collections;
 using System.Diagnostics;
+using System.Reflection;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using InsuranceRefill.Core;
+using ClosedXML.Excel;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
 using Microsoft.Win32;
 
 namespace InsuranceRefill.Desktop;
@@ -705,6 +711,64 @@ public partial class MainWindow : Window
    Application.Current.Shutdown();
   }
   catch(Exception ex){StatusText.Text=$"Restore failed. The current database was not intentionally deleted: {ex.Message}";}
+ }
+
+ private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
+ private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
+ private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
+ private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
+ private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
+ private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
+
+ private void ExportRowsToExcel(IEnumerable? source,string title)
+ {
+  var rows=source?.Cast<object>().ToList()??new List<object>();
+  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
+  if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
+  var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
+  if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   using var workbook=new XLWorkbook();var sheet=workbook.Worksheets.Add("Export");
+   for(var c=0;c<properties.Length;c++){sheet.Cell(1,c+1).Value=properties[c].Name;sheet.Cell(1,c+1).Style.Font.Bold=true;sheet.Cell(1,c+1).Style.Fill.BackgroundColor=XLColor.LightBlue;}
+   for(var r=0;r<rows.Count;r++)
+    for(var c=0;c<properties.Length;c++)
+     sheet.Cell(r+2,c+1).Value=Convert.ToString(properties[c].GetValue(rows[r]),CultureInfo.InvariantCulture)??"";
+   sheet.SheetView.FreezeRows(1);sheet.Columns().AdjustToContents();workbook.SaveAs(dialog.FileName);
+   StatusText.Text=$"Excel export created: {dialog.FileName}";
+  }
+  catch(Exception ex){StatusText.Text=$"Excel export failed: {ex.Message}";}
+ }
+
+ private void ExportRowsToPdf(IEnumerable? source,string title)
+ {
+  var rows=source?.Cast<object>().ToList()??new List<object>();
+  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
+  if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
+  var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
+  if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   QuestPDF.Settings.License=LicenseType.Community;
+   Document.Create(document=>document.Page(page=>
+   {
+    page.Size(PageSizes.A4.Landscape());page.Margin(18);
+    page.Header().Text(title).FontSize(16).SemiBold();
+    page.Content().Table(table=>
+    {
+     table.ColumnsDefinition(columns=>{foreach(var property in properties)columns.RelativeColumn();});
+     table.Header(header=>{foreach(var property in properties)header.Cell().Background(Colors.Grey.Lighten2).Padding(4).Text(property.Name).FontSize(8).SemiBold();});
+     foreach(var row in rows)
+      foreach(var property in properties)
+       table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(Convert.ToString(property.GetValue(row),CultureInfo.InvariantCulture)??"").FontSize(7);
+    });
+    page.Footer().AlignCenter().Text(text=>{text.Span("Page ");text.CurrentPageNumber();text.Span(" / ");text.TotalPages();});
+   })).GeneratePdf(dialog.FileName);
+   StatusText.Text=$"PDF export created: {dialog.FileName}";
+  }
+  catch(Exception ex){StatusText.Text=$"PDF export failed: {ex.Message}";}
  }
 
  private static decimal? ParseOptionalDecimal(string value)
