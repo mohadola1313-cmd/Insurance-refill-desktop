@@ -39,7 +39,6 @@ public partial class CloudSignInWindow : Window
 
             Identity=identity;
             DialogResult=true;
-            Close();
         }
         catch(Exception ex)
         {
@@ -51,6 +50,5 @@ public partial class CloudSignInWindow : Window
     private void Cancel_Click(object sender,RoutedEventArgs e)
     {
         DialogResult=false;
-        Close();
     }
 }
