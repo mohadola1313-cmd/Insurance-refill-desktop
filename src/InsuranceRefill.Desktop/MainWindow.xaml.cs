@@ -25,6 +25,7 @@ public partial class MainWindow : Window
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
  private readonly List<IncomingSaleRow> _selectedRows=new();
+ private readonly List<string> _pendingSalesFiles=new();
  private Database? _database;
  private MasterManagerService? _masterManager;
  private MilkManagerService? _milkManager;
@@ -344,6 +345,7 @@ public partial class MainWindow : Window
    foreach(var file in dialog.FileNames)
    {
     var result=_excel.ReadWorkbook(file);
+    if(!_pendingSalesFiles.Contains(file,StringComparer.OrdinalIgnoreCase))_pendingSalesFiles.Add(file);
     _selectedRows.RemoveAll(x=>string.Equals(Path.GetFileName(x.SourceFile),Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
     _selectedRows.AddRange(result.Rows);
     summaries.Add($"{Path.GetFileName(file)}: {result.Rows.Count:N0} rows");
@@ -371,7 +373,21 @@ public partial class MainWindow : Window
    var message=$"Source rows: {_selectedRows.Count:N0}\nMaster-authorized rows to import: {validation.AcceptedRows.Count:N0}\nRejected (not in Master / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nProceed with transactional import?";
    if(MessageBox.Show(message,"Review Q1/Q2 import",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
    var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
-   StatusText.Text=$"Import completed. Accepted lines: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicate rows merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}.";
+   var archiveMessage="";
+   try
+   {
+    var archiveFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","SalesImports");
+    Directory.CreateDirectory(archiveFolder);
+    foreach(var source in _pendingSalesFiles.Where(File.Exists))
+    {
+     var archivedName=$"{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}_{Path.GetFileName(source)}";
+     File.Copy(source,Path.Combine(archiveFolder,archivedName),false);
+    }
+    archiveMessage=$" Original workbooks archived locally in {archiveFolder}.";
+    _pendingSalesFiles.Clear();
+   }
+   catch(Exception archiveError){archiveMessage=$" Warning: import succeeded, but source-file archiving failed: {archiveError.Message}";}
+   StatusText.Text=$"Import completed. Accepted lines: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicate rows merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}."+archiveMessage;
    PreviewGrid.ItemsSource=result.RejectedCodes.Select(item=>new{Change="REJECTED",item.Code,item.Description,item.RowCount,item.Reason}).ToList();
    _selectedRows.Clear();Q1PathText.Text="No sales files selected.";Q2PathText.Text="";
    await LoadCalendarAsync();await RefreshSalesRangeAsync();
