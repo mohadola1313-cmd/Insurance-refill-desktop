@@ -1,0 +1,43 @@
+<Window x:Class="InsuranceRefill.Desktop.RefillRulesWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Refill Rules" Height="650" Width="650" ResizeMode="NoResize"
+ WindowStartupLocation="CenterOwner" Background="#F4F7FB">
+ <Grid Margin="24">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel>
+   <TextBlock Text="CENTRAL REFILL CONDITIONS" FontSize="21" FontWeight="Bold" Foreground="#14243A"/>
+   <TextBlock Text="Admin controls these rules. Branch devices receive them with the next central reference sync. Changes affect future imports; existing due dates are not recalculated automatically." Foreground="#64748B" TextWrapping="Wrap" Margin="0,7,0,16"/>
+  </StackPanel>
+  <Border Grid.Row="1" Background="White" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8" Padding="14">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="Milk quantity threshold (invoice total)" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="MilkThresholdBox" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="1" Text="Milk due days at / above threshold" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="MilkDaysBox" Grid.Row="1" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="2" Text="Milk multiplier below threshold (days per unit)" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="MilkMultiplierBox" Grid.Row="2" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="3" Text="Non-milk low average quantity maximum" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="LowMaximumBox" Grid.Row="3" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="4" Text="Non-milk medium average quantity maximum" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="MidMaximumBox" Grid.Row="4" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="5" Text="Non-milk low interval (days)" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="LowDaysBox" Grid.Row="5" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="6" Text="Non-milk medium interval (days)" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="MidDaysBox" Grid.Row="6" Grid.Column="1" Margin="4"/>
+    <TextBlock Grid.Row="7" Text="Non-milk high interval (days)" VerticalAlignment="Center" Margin="0,5"/>
+    <TextBox x:Name="HighDaysBox" Grid.Row="7" Grid.Column="1" Margin="4"/>
+   </Grid>
+  </Border>
+  <TextBlock x:Name="StatusText" Grid.Row="2" Foreground="#B45309" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="0,10,0,0"/>
+  <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+   <Button Content="Close" Background="#64748B" Width="90" Click="Close_Click"/>
+   <Button Content="Save Rules" Width="120" Click="Save_Click"/>
+  </StackPanel>
+ </Grid>
+</Window>
