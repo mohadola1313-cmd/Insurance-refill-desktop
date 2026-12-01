@@ -20,7 +20,7 @@ public sealed class ImportEngineService(Database database)
   var rows=input.ToList();
   if(rows.Count==0)throw new InvalidOperationException("There are no parsed sales rows to import.");
   await using var c=await database.OpenAsync(ct);
-  await using var tx=await c.BeginTransactionAsync(ct);
+  await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
   var master=await ReadCodesAsync(c,tx,"MasterCodes",ct);
   if(master.Count==0)throw new InvalidOperationException("Master File is empty. Load Master before importing sales.");
   var milk=await ReadCodesAsync(c,tx,"MilkCodes",ct);
