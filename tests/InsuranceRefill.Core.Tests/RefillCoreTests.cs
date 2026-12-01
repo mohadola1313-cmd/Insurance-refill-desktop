@@ -55,7 +55,7 @@ public sealed class RefillCoreTests
    Assert.Single(merged);Assert.Equal(3m,merged[0].Quantity);Assert.Equal(30m,merged[0].PreNetValue);
    Assert.Equal("2026-12-27",merged[0].CalculatedDueDate);Assert.Equal("Incomplete",merged[0].AutoStatus);
 
-   await workspace.SetInvoiceStatusAsync(Key("2026-10-02"),"Incomplete","admin");
+   await workspace.SetLineStatusAsync(first[0].PurchaseLineKey,"Incomplete","admin");
    await workspace.SetInvoiceDueDateAsync(Key("2026-10-02"),"2027-01-01","admin");
    first=await workspace.GetInvoiceLinesAsync(Key("2026-10-02"));
    Assert.Equal("Complete",first[0].AutoStatus);
@@ -104,7 +104,7 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
- public async Task LegacyFollowUpStatusIsImportedAsManualOverride()
+ public async Task LegacyInvoiceStatusDoesNotOverrideLineDerivedCompletion()
  {
   var path=TempDb();var db=new Database(path);
   try
@@ -119,7 +119,7 @@ public sealed class RefillCoreTests
    var result=await migration.ImportAsync(new[]{row},"followup.xlsx");
    Assert.Equal(1,result.MatchedRows);Assert.Equal(1,result.AppliedStatusOverrides);Assert.Equal(1,result.AppliedDueDateOverrides);
    var workspace=new RefillWorkspaceService(db);var line=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
-   Assert.Equal("Incomplete",line.AutoStatus);Assert.Equal("Complete",line.EffectiveStatus);Assert.Equal("2027-01-05",line.EffectiveDueDate);
+   Assert.Equal("Incomplete",line.AutoStatus);Assert.Equal("Incomplete",line.EffectiveStatus);Assert.Equal("2027-01-05",line.EffectiveDueDate);
    var follow=await workspace.GetFollowUpAsync(Key("2026-10-04"));
    Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
   }
