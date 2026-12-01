@@ -97,8 +97,35 @@ public sealed class RefillCoreTests
    await new ImportEngineService(db).ImportAsync(rows,true);
    var calendar=await new RefillWorkspaceService(db).GetCalendarAsync("2026-10","B1");
    var due=Assert.Single(calendar.Where(x=>x.DueDate=="2026-10-30"));
+   Assert.Equal(2,due.CustomerCount);
    Assert.Equal(2,due.IncompleteCustomers);
    Assert.Equal(2,due.InvoiceCount);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task InvoiceCompletesOnlyWhenEveryPurchaseLineIsComplete()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]{Sale("2026-10-04","001",1m,10m,"mixed invoice"),Sale("2026-10-04","002",1m,20m,"mixed invoice")},true);
+   var workspace=new RefillWorkspaceService(db);var invoice=Key("2026-10-04");
+   var lines=await workspace.GetInvoiceLinesAsync(invoice);
+   Assert.Equal(2,lines.Count);
+   await workspace.SetLineStatusAsync(lines[0].PurchaseLineKey,"Complete","admin");
+   lines=await workspace.GetInvoiceLinesAsync(invoice);
+   Assert.Contains(lines,x=>x.EffectiveStatus=="Incomplete");
+   var calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==1);
+   await workspace.SetLineStatusAsync(lines[1].PurchaseLineKey,"Complete","admin");
+   lines=await workspace.GetInvoiceLinesAsync(invoice);
+   Assert.All(lines,x=>Assert.Equal("Complete",x.EffectiveStatus));
+   calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
   }
   finally{DeleteDb(path);}
  }
