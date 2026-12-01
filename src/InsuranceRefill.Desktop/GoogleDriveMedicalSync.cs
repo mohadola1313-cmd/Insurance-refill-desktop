@@ -78,5 +78,10 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   var uploaded=await UploadPendingAsync(ct);
   return downloaded+uploaded;
  }
- private static string Safe(string value)=>string.Concat(value.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch)).Trim();
+ private static string Safe(string value)
+ {
+  var cleaned=string.Concat(value.Select(ch=>char.IsLetterOrDigit(ch)||ch is '-' or '_'?ch:'_')).Trim('_','.');
+  if(cleaned.Length>80)cleaned=cleaned[..80];
+  return string.IsNullOrWhiteSpace(cleaned)?"Unknown":cleaned;
+ }
 }
