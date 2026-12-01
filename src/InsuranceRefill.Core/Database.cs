@@ -4,6 +4,7 @@ public sealed class Database
 {
  private readonly string _connectionString;
  private readonly string _databasePath;
+ public string DatabasePath=>_databasePath;
  public Database(string databasePath){_databasePath=Path.GetFullPath(databasePath);Directory.CreateDirectory(Path.GetDirectoryName(_databasePath)!);_connectionString=new SqliteConnectionStringBuilder{DataSource=_databasePath,ForeignKeys=true}.ToString();}
  public async Task InitializeAsync(CancellationToken ct=default)
  {
@@ -42,6 +43,15 @@ public sealed class Database
   CREATE TABLE IF NOT EXISTS LegacyMigrationRuns(
    Id INTEGER PRIMARY KEY AUTOINCREMENT,ImportedAt TEXT NOT NULL,SourceFile TEXT NOT NULL,
    TotalRows INTEGER NOT NULL,MatchedRows INTEGER NOT NULL,UnmatchedRows INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS SavedPrescriptions(
+   Id TEXT PRIMARY KEY,InvoiceKey TEXT NOT NULL,MembershipId TEXT NOT NULL DEFAULT '',Branch TEXT NOT NULL DEFAULT '',
+   LoyaltyPhone TEXT NOT NULL DEFAULT '',LoyaltyName TEXT NOT NULL DEFAULT '',DueDate TEXT NOT NULL DEFAULT '',
+   CreatedAt TEXT NOT NULL,CreatedBy TEXT NOT NULL DEFAULT '');
+  CREATE INDEX IF NOT EXISTS IX_SavedPrescriptions_Member ON SavedPrescriptions(MembershipId,LoyaltyPhone);
+  CREATE TABLE IF NOT EXISTS SavedPrescriptionLines(
+   Id INTEGER PRIMARY KEY AUTOINCREMENT,PrescriptionId TEXT NOT NULL,ItemCode TEXT NOT NULL,Description TEXT NOT NULL DEFAULT '',
+   Quantity REAL NOT NULL DEFAULT 0,PreNetValue REAL NOT NULL DEFAULT 0,
+   FOREIGN KEY(PrescriptionId) REFERENCES SavedPrescriptions(Id) ON DELETE CASCADE);
   """;
   await cmd.ExecuteNonQueryAsync(ct);
   string[][] columns=[

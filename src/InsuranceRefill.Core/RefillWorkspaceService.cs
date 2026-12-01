@@ -16,6 +16,8 @@ public sealed record PurchaseLineView(
 }
 public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
 public sealed record MonthlyAnalyticsSummary(string Month,int Total,int Complete,int Incomplete,int Approved,decimal TotalValue,decimal ApprovedValue,IReadOnlyDictionary<int,int> Actions);
+public sealed record SavedPrescriptionSummary(string Id,string InvoiceKey,string MembershipId,string Branch,string LoyaltyPhone,string LoyaltyName,string DueDate,string CreatedAt,string CreatedBy,int LineCount);
+public sealed record SavedPrescriptionLine(string ItemCode,string Description,decimal Quantity,decimal PreNetValue);
 public sealed record FollowUpView(string InvoiceKey,string Branch,string LoyaltyPhone,string MembershipId,string TrxDate,
  string TrxTime,string LoyaltyName,string? Action,string? Notes,string? Updated,string? UpdatedBy,
  string? ModifiedStatus,string? ModifiedDueDate);
@@ -72,12 +74,13 @@ public sealed class RefillWorkspaceService(Database database)
 
  public async Task<IReadOnlyList<PurchaseLineView>> SearchMemberAsync(string query,string? branch=null,CancellationToken ct=default)
  {
-  query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID or mobile number.");
+  query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID, mobile number or Item Code.");
   var all=await ReadLinesAsync(null,null,branch,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
   var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
+   x.ItemCode.Contains(query,StringComparison.OrdinalIgnoreCase)||
    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
-  if(found.Select(x=>x.LoyaltyPhone).Distinct(StringComparer.Ordinal).Count()>50)
-   throw new InvalidOperationException("More than 50 customers match. Enter more of the Membership ID or mobile number.");
+  if(found.Select(x=>string.IsNullOrWhiteSpace(x.MembershipId)?x.LoyaltyPhone:x.MembershipId).Distinct(StringComparer.OrdinalIgnoreCase).Count()>50)
+   throw new InvalidOperationException("More than 50 customers match. Enter more of the Membership ID, mobile number or Item Code.");
   return found.OrderByDescending(x=>x.FullTrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
@@ -222,6 +225,56 @@ public sealed class RefillWorkspaceService(Database database)
   }
   return new MonthlyAnalyticsSummary(month,total,complete,total-complete,approved,
    Math.Round(totalValue,2),Math.Round(approvedValue,2),actions);
+ }
+
+ public async Task<string> SavePrescriptionAsync(string invoiceKey,string createdBy,CancellationToken ct=default)
+ {
+  var lines=await GetInvoiceLinesAsync(invoiceKey,null,ct);
+  if(lines.Count==0)throw new InvalidOperationException("Invoice not found; refresh history and try again.");
+  var first=lines[0];var id=Guid.NewGuid().ToString("N");var created=DateTimeOffset.UtcNow.ToString("O");
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var head=c.CreateCommand();head.Transaction=tx;
+  head.CommandText="INSERT INTO SavedPrescriptions(Id,InvoiceKey,MembershipId,Branch,LoyaltyPhone,LoyaltyName,DueDate,CreatedAt,CreatedBy) VALUES($id,$invoice,$member,$branch,$phone,$name,$due,$at,$by);";
+  Add(head,"$id",id);Add(head,"$invoice",invoiceKey);Add(head,"$member",first.MembershipId);Add(head,"$branch",first.Branch);
+  Add(head,"$phone",first.LoyaltyPhone);Add(head,"$name",first.LoyaltyName);Add(head,"$due",first.EffectiveDueDate);Add(head,"$at",created);Add(head,"$by",createdBy);
+  await head.ExecuteNonQueryAsync(ct);
+  foreach(var line in lines)
+  {
+   var cmd=c.CreateCommand();cmd.Transaction=tx;
+   cmd.CommandText="INSERT INTO SavedPrescriptionLines(PrescriptionId,ItemCode,Description,Quantity,PreNetValue) VALUES($id,$code,$description,$quantity,$value);";
+   Add(cmd,"$id",id);Add(cmd,"$code",line.ItemCode);Add(cmd,"$description",line.Description);
+   Add(cmd,"$quantity",line.Quantity);Add(cmd,"$value",line.PreNetValue);await cmd.ExecuteNonQueryAsync(ct);
+  }
+  await tx.CommitAsync(ct);return id;
+ }
+
+ public async Task<IReadOnlyList<SavedPrescriptionSummary>> SearchSavedPrescriptionsAsync(string query,string? branch=null,CancellationToken ct=default)
+ {
+  query=(query??"").Trim();if(query.Length<3)throw new ArgumentException("Enter at least 3 characters to search saved prescriptions.");
+  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="""
+   SELECT s.Id,s.InvoiceKey,s.MembershipId,s.Branch,s.LoyaltyPhone,s.LoyaltyName,s.DueDate,s.CreatedAt,s.CreatedBy,
+    (SELECT COUNT(*) FROM SavedPrescriptionLines l WHERE l.PrescriptionId=s.Id) AS LineCount
+   FROM SavedPrescriptions s
+   WHERE ($branch IS NULL OR s.Branch=$branch COLLATE NOCASE)
+    AND (s.MembershipId LIKE $query OR s.LoyaltyPhone LIKE $query OR EXISTS(
+     SELECT 1 FROM SavedPrescriptionLines l WHERE l.PrescriptionId=s.Id AND l.ItemCode LIKE $query))
+   ORDER BY s.CreatedAt DESC LIMIT 200;
+   """;
+  Add(cmd,"$branch",branch);Add(cmd,"$query","%"+query+"%");var result=new List<SavedPrescriptionSummary>();
+  await using var rd=await cmd.ExecuteReaderAsync(ct);
+  while(await rd.ReadAsync(ct))result.Add(new SavedPrescriptionSummary(rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),
+   rd.GetString(4),rd.GetString(5),rd.GetString(6),rd.GetString(7),rd.GetString(8),rd.GetInt32(9)));
+  return result;
+ }
+
+ public async Task<IReadOnlyList<SavedPrescriptionLine>> GetSavedPrescriptionLinesAsync(string id,CancellationToken ct=default)
+ {
+  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="SELECT ItemCode,Description,Quantity,PreNetValue FROM SavedPrescriptionLines WHERE PrescriptionId=$id ORDER BY ItemCode;";
+  Add(cmd,"$id",id);var result=new List<SavedPrescriptionLine>();await using var rd=await cmd.ExecuteReaderAsync(ct);
+  while(await rd.ReadAsync(ct))result.Add(new SavedPrescriptionLine(rd.GetString(0),rd.GetString(1),Convert.ToDecimal(rd.GetDouble(2)),Convert.ToDecimal(rd.GetDouble(3))));
+  return result;
  }
 
  private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct)

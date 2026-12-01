@@ -56,6 +56,7 @@ public partial class MainWindow : Window
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
+   DatabaseLocationText.Text=_database.DatabasePath;
    _authService=new AuthService(_database);
    if(!await _authService.HasAdminAsync())
    {
@@ -209,7 +210,7 @@ public partial class MainWindow : Window
     var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
     return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
    }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
-   MainTabs.SelectedIndex=2;
+   MainTabs.SelectedIndex=3;
    StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
   }
   catch(Exception ex){StatusText.Text=$"Explore failed: {ex.Message}";}
@@ -347,7 +348,7 @@ public partial class MainWindow : Window
     var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
     return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
    }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
-   MainTabs.SelectedIndex=2;
+   MainTabs.SelectedIndex=3;
    StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
   }
   catch(Exception ex){StatusText.Text=$"Details load failed: {ex.Message}";}
@@ -360,9 +361,72 @@ public partial class MainWindow : Window
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
    DetailsGrid.ItemsSource=rows;SelectedDueDateText.Text="Member search";
-   MainTabs.SelectedIndex=2;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
+   MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
   catch(Exception ex){StatusText.Text=$"Search failed: {ex.Message}";}
+ }
+
+ private void GoToDataPanel_Click(object sender,RoutedEventArgs e)=>MainTabs.SelectedIndex=1;
+
+ private async void HistorySearch_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   var query=HistorySearchTextBox.Text.Trim();
+   var rows=await _workspace.SearchMemberAsync(query,CurrentBranchScope);
+   HistoryResultsGrid.ItemsSource=rows;
+   SavedPrescriptionsGrid.ItemsSource=await _workspace.SearchSavedPrescriptionsAsync(query,CurrentBranchScope);
+   SavedPrescriptionLinesGrid.ItemsSource=null;
+   StatusText.Text=$"History search returned {rows.Count:N0} purchase lines and saved prescription snapshots.";
+  }
+  catch(Exception ex){StatusText.Text=$"History search failed: {ex.Message}";}
+ }
+
+ private async void OpenHistoryInvoice_Click(object sender,RoutedEventArgs e)
+ {
+  if(HistoryResultsGrid.SelectedItem is not PurchaseLineView selected){StatusText.Text="Select a purchase line from History first.";return;}
+  await LoadCardAsync(selected.InvoiceKey);
+ }
+
+ private async void SavePrescription_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||HistoryResultsGrid.SelectedItem is not PurchaseLineView selected)
+  {StatusText.Text="Select a purchase line before saving a prescription.";return;}
+  try
+  {
+   await _workspace.SavePrescriptionAsync(selected.InvoiceKey,CurrentUser);
+   SavedPrescriptionsGrid.ItemsSource=await _workspace.SearchSavedPrescriptionsAsync(HistorySearchTextBox.Text.Trim(),CurrentBranchScope);
+   StatusText.Text="A snapshot of this invoice and its item lines was saved to local prescription history.";
+  }
+  catch(Exception ex){StatusText.Text=$"Save prescription failed: {ex.Message}";}
+ }
+
+ private async void OpenSavedPrescription_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||SavedPrescriptionsGrid.SelectedItem is not SavedPrescriptionSummary selected)
+  {StatusText.Text="Select a saved prescription first.";return;}
+  try
+  {
+   SavedPrescriptionLinesGrid.ItemsSource=await _workspace.GetSavedPrescriptionLinesAsync(selected.Id);
+   StatusText.Text=$"Saved prescription from {selected.CreatedAt} opened. This is a stored snapshot, not a live invoice.";
+  }
+  catch(Exception ex){StatusText.Text=$"Could not open saved prescription: {ex.Message}";}
+ }
+
+ private async void ChangePassword_Click(object sender,RoutedEventArgs e)
+ {
+  if(_authService is null||_session is null)return;
+  try
+  {
+   if(NewPasswordBox.Password!=ConfirmNewPasswordBox.Password)throw new InvalidOperationException("New passwords do not match.");
+   await _authService.LoginAsync(_session.UserId,CurrentPasswordBox.Password);
+   await _authService.ResetPasswordAsync(_session.UserId,NewPasswordBox.Password);
+   CurrentPasswordBox.Clear();NewPasswordBox.Clear();ConfirmNewPasswordBox.Clear();
+   StatusText.Text="Password updated successfully.";
+   MessageBox.Show("Your password has been updated.","Password changed",MessageBoxButton.OK,MessageBoxImage.Information);
+  }
+  catch(Exception ex){StatusText.Text=$"Password update failed: {ex.Message}";}
  }
 
  private async void OpenInvoiceCard_Click(object sender,RoutedEventArgs e)
@@ -391,7 +455,7 @@ public partial class MainWindow : Window
    FollowUpActionComboBox.SelectedItem=follow?.Action??"";
    FollowUpNotesTextBox.Text=follow?.Notes??"";
    InvoiceDueDatePicker.SelectedDate=DateOnly.TryParse(first.EffectiveDueDate,out var due)?due.ToDateTime(TimeOnly.MinValue):null;
-   MainTabs.SelectedIndex=3;StatusText.Text="Invoice card loaded.";
+   MainTabs.SelectedIndex=4;StatusText.Text="Invoice card loaded.";
   }
   catch(Exception ex){StatusText.Text=$"Card load failed: {ex.Message}";}
  }
