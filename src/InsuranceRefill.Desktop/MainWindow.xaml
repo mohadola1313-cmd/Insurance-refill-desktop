@@ -87,9 +87,9 @@
       <TextBlock Text="Month (yyyy-MM)" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <TextBox Name="MonthTextBox" Width="105" Padding="6" Margin="0,0,10,0"/>
       <Button Content="Load Calendar" Padding="12,6" Click="LoadCalendar_Click"/>
-      <TextBlock Text="Calendar counts show incomplete customers only." Foreground="Gray" VerticalAlignment="Center" Margin="14,0,0,0"/>
+      <TextBlock Text="Select a day, then explore its due transactions." Foreground="Gray" VerticalAlignment="Center" Margin="14,0,0,0"/>
      </WrapPanel>
-     <DataGrid Name="CalendarGrid" Grid.Row="1" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"/>
+     <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="14"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><TextBlock Name="CalendarMonthTitleText" FontSize="20" FontWeight="Bold" Foreground="#14243A" Margin="0,0,0,12"/><UniformGrid Grid.Row="1" Columns="7" Margin="0,0,0,8"><TextBlock Text="SUN" HorizontalAlignment="Center"/><TextBlock Text="MON" HorizontalAlignment="Center"/><TextBlock Text="TUE" HorizontalAlignment="Center"/><TextBlock Text="WED" HorizontalAlignment="Center"/><TextBlock Text="THU" HorizontalAlignment="Center"/><TextBlock Text="FRI" HorizontalAlignment="Center"/><TextBlock Text="SAT" HorizontalAlignment="Center"/></UniformGrid><UniformGrid Name="CalendarDaysPanel" Grid.Row="2" Columns="7"/><StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0"><TextBlock Text="Yellow: incomplete customers • Green: completed due cases" VerticalAlignment="Center" Margin="0,0,12,0"/><Button Content="Explore selected day" Click="ExploreSelectedDay_Click"/></StackPanel></Grid></Border>
     </Grid>
    </TabItem>
    <TabItem Header="☷  Explore • Details">

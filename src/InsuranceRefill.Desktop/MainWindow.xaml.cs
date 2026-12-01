@@ -125,8 +125,52 @@ public partial class MainWindow : Window
  {
   if(_workspace is null)return;
   var month=MonthTextBox.Text.Trim();
-  CalendarGrid.ItemsSource=await _workspace.GetCalendarAsync(month,CurrentBranchScope);
-  StatusText.Text=$"Calendar loaded for {month}. Incomplete customer counts are shown by due date.";
+  var items=await _workspace.GetCalendarAsync(month,CurrentBranchScope);
+  var first=DateOnly.ParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture);
+  CalendarMonthTitleText.Text=first.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy",CultureInfo.CurrentCulture);
+  CalendarDaysPanel.Children.Clear();
+  for(var i=0;i<(int)first.DayOfWeek;i++)CalendarDaysPanel.Children.Add(new System.Windows.Controls.Border{Margin=new Thickness(3)});
+  var byDate=items.ToDictionary(x=>x.DueDate,StringComparer.Ordinal);
+  for(var day=1;day<=DateTime.DaysInMonth(first.Year,first.Month);day++)
+  {
+   var date=new DateOnly(first.Year,first.Month,day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   byDate.TryGetValue(date,out var item);
+   var fill=item is null?System.Windows.Media.Color.FromRgb(247,249,252):
+    item.IncompleteCustomers>0?System.Windows.Media.Color.FromRgb(255,244,204):System.Windows.Media.Color.FromRgb(220,247,231);
+   var button=new System.Windows.Controls.Button{Tag=date,Height=76,Margin=new Thickness(3),Padding=new Thickness(5),
+    Background=new System.Windows.Media.SolidColorBrush(fill),Foreground=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(25,42,65)),
+    BorderBrush=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226,232,240)),BorderThickness=new Thickness(1),
+    HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
+   var content=new System.Windows.Controls.StackPanel();
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture),FontSize=17,FontWeight=FontWeights.Bold});
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=item is null?"No due cases":$"{item.IncompleteCustomers} incomplete",FontSize=11,TextWrapping=TextWrapping.Wrap});
+   if(item is not null)content.Children.Add(new System.Windows.Controls.TextBlock{Text=$"{item.InvoiceCount} invoices",FontSize=10});
+   button.Content=content;
+   button.Click+=(sender,args)=>
+   {
+    SelectedDueDateText.Text=date;
+    foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())child.BorderThickness=new Thickness(1);
+    button.BorderThickness=new Thickness(3);
+    button.BorderBrush=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37,99,235));
+   };
+   CalendarDaysPanel.Children.Add(button);
+  }
+  StatusText.Text=$"Calendar loaded for {month}. Yellow = incomplete customers; green = all due invoices complete.";
+ }
+
+ private async void ExploreSelectedDay_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   var due=SelectedDueDateText.Text;
+   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+    throw new InvalidOperationException("Select a day in the calendar first.");
+   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(due,null,null,CurrentBranchScope);
+   MainTabs.SelectedIndex=2;
+   StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
+  }
+  catch(Exception ex){StatusText.Text=$"Explore failed: {ex.Message}";}
  }
 
  private async void LoadCalendar_Click(object sender,RoutedEventArgs e)
