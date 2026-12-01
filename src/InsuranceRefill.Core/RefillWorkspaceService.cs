@@ -17,7 +17,7 @@ public sealed record PurchaseLineView(
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
  public bool IsComplete=>string.Equals(EffectiveStatus,"Complete",StringComparison.OrdinalIgnoreCase);
 }
-public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
+public sealed record DueCalendarItem(string DueDate,int CustomerCount,int IncompleteCustomers,int InvoiceCount,int LineCount);
 public sealed record SalesDataRange(string FromDate,string ToDate,int LineCount,int InvoiceCount);
 public sealed record MonthlyAnalyticsSummary(string Month,int Total,int Complete,int Incomplete,int Approved,decimal TotalValue,decimal ApprovedValue,IReadOnlyDictionary<int,int> Actions);
 public sealed record SavedPrescriptionSummary(string Id,string InvoiceKey,string MembershipId,string Branch,string LoyaltyPhone,string LoyaltyName,string DueDate,string CreatedAt,string CreatedBy,int LineCount);
@@ -45,6 +45,7 @@ public sealed class RefillWorkspaceService(Database database)
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
+    COUNT(DISTINCT COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey)) AS CustomerCount,
     COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
@@ -56,7 +57,7 @@ public sealed class RefillWorkspaceService(Database database)
    """;
   cmd.Parameters.AddWithValue("$month",month);Add(cmd,"$branch",branch);var result=new List<DueCalendarItem>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
-  while(await rd.ReadAsync(ct))result.Add(new DueCalendarItem(rd.GetString(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3)));
+  while(await rd.ReadAsync(ct))result.Add(new DueCalendarItem(rd.GetString(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3),rd.GetInt32(4)));
   return result;
  }
 
