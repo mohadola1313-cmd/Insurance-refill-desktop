@@ -33,6 +33,10 @@ public sealed class Database
           Id INTEGER PRIMARY KEY AUTOINCREMENT, StartedAt TEXT NOT NULL, SourceFiles TEXT NOT NULL,
           AcceptedRows INTEGER NOT NULL, RejectedRows INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS MasterRefreshRuns(
+          Id INTEGER PRIMARY KEY AUTOINCREMENT, RefreshedAt TEXT NOT NULL, SourceFile TEXT NOT NULL,
+          AddedCount INTEGER NOT NULL, RemovedCount INTEGER NOT NULL, TotalCodes INTEGER NOT NULL
+        );
         """;
         await cmd.ExecuteNonQueryAsync(ct);
     }
