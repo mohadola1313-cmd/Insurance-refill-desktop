@@ -2,21 +2,31 @@ namespace InsuranceRefill.Core;
 
 public sealed record RefillDueResult(DateOnly DueDate, string Basis, decimal QuantityBasis);
 
+public sealed record RefillRuleSettings(
+    decimal MilkQuantityThreshold=10m,int MilkThresholdDays=28,decimal MilkMultiplier=2.8m,
+    decimal NonMilkLowMaximum=1.5m,decimal NonMilkMidMaximum=2.5m,
+    int NonMilkLowDays=28,int NonMilkMidDays=56,int NonMilkHighDays=84)
+{
+    public static RefillRuleSettings Default { get; }=new();
+}
+
 public static class RefillRules
 {
     public static RefillDueResult CalculateDueDate(
-        DateOnly transactionDate, bool isMilk, decimal milkInvoiceTotalQuantity, decimal nonMilkAverageQuantity)
+        DateOnly transactionDate, bool isMilk, decimal milkInvoiceTotalQuantity, decimal nonMilkAverageQuantity,
+        RefillRuleSettings? settings=null)
     {
+        settings ??= RefillRuleSettings.Default;
         if (isMilk)
         {
-            var days = milkInvoiceTotalQuantity >= 10m
-                ? 28
-                : (int)Math.Round(milkInvoiceTotalQuantity * 2.8m, MidpointRounding.AwayFromZero);
+            var days = milkInvoiceTotalQuantity >= settings.MilkQuantityThreshold
+                ? settings.MilkThresholdDays
+                : (int)Math.Round(milkInvoiceTotalQuantity * settings.MilkMultiplier, MidpointRounding.AwayFromZero);
             return new RefillDueResult(transactionDate.AddDays(Math.Max(0, days)), "Milk", milkInvoiceTotalQuantity);
         }
 
-        var interval = nonMilkAverageQuantity <= 1.5m ? 28 :
-            nonMilkAverageQuantity <= 2.5m ? 56 : 84;
+        var interval = nonMilkAverageQuantity <= settings.NonMilkLowMaximum ? settings.NonMilkLowDays :
+            nonMilkAverageQuantity <= settings.NonMilkMidMaximum ? settings.NonMilkMidDays : settings.NonMilkHighDays;
         return new RefillDueResult(transactionDate.AddDays(interval), "Non-milk", nonMilkAverageQuantity);
     }
 
