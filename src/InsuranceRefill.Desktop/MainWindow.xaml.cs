@@ -788,6 +788,7 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Restore failed. The current database was not intentionally deleted: {ex.Message}";}
  }
 
+ private sealed record ExportFilter(DateTime? From,DateTime? To,string Status,string Action,decimal? MinValue,decimal? MaxValue);
  private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
  private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
  private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
@@ -795,10 +796,74 @@ public partial class MainWindow : Window
  private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
  private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
 
+ private ExportFilter? ShowExportOptions(string title)
+ {
+  var window=new Window{Title="Export options — "+title,Owner=this,Width=470,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
+  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+  panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Export options",FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,12)});
+  var from=new System.Windows.Controls.DatePicker{SelectedDate=DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var due)?due.ToDateTime(TimeOnly.MinValue):null};
+  var to=new System.Windows.Controls.DatePicker{SelectedDate=from.SelectedDate};
+  var status=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All","Complete","Incomplete"},SelectedIndex=0,Padding=new Thickness(5)};
+  var action=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All"}.Concat(RefillWorkspaceService.Actions).ToList(),SelectedIndex=0,Padding=new Thickness(5)};
+  var min=new System.Windows.Controls.TextBox{Text=MinValueTextBox.Text,Padding=new Thickness(6)};
+  var max=new System.Windows.Controls.TextBox{Text=MaxValueTextBox.Text,Padding=new Thickness(6)};
+  void AddField(string label,System.Windows.UIElement control)
+  {panel.Children.Add(new System.Windows.Controls.TextBlock{Text=label,Margin=new Thickness(0,8,0,3),FontWeight=FontWeights.SemiBold});panel.Children.Add(control);}
+  AddField("Period from (due date)",from);AddField("Period to (due date)",to);
+  AddField("Status",status);AddField("Follow-up action",action);
+  AddField("Minimum invoice net value",min);AddField("Maximum invoice net value",max);
+  var buttons=new System.Windows.Controls.StackPanel{Orientation=System.Windows.Controls.Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,18,0,0)};
+  var cancel=new System.Windows.Controls.Button{Content="Cancel",Padding=new Thickness(14,7),Margin=new Thickness(0,0,8,0),IsCancel=true};
+  var go=new System.Windows.Controls.Button{Content="Continue",Padding=new Thickness(14,7),IsDefault=true};
+  ExportFilter? result=null;
+  cancel.Click+=(_,__)=>window.DialogResult=false;
+  go.Click+=(_,__)=>
+  {
+   try
+   {
+    if(from.SelectedDate.HasValue&&to.SelectedDate.HasValue&&from.SelectedDate.Value.Date>to.SelectedDate.Value.Date)
+     throw new InvalidOperationException("Period From must not be after Period To.");
+    result=new ExportFilter(from.SelectedDate,to.SelectedDate,status.SelectedItem as string??"All",action.SelectedItem as string??"All",ParseOptionalDecimal(min.Text),ParseOptionalDecimal(max.Text));
+    window.DialogResult=true;
+   }
+   catch(Exception ex){MessageBox.Show(ex.Message,"Invalid export filters",MessageBoxButton.OK,MessageBoxImage.Warning);}
+  };
+  buttons.Children.Add(cancel);buttons.Children.Add(go);panel.Children.Add(buttons);window.Content=panel;
+  return window.ShowDialog()==true?result:null;
+ }
+ private static object? GetExportValue(object row,params string[] names)
+ {
+  foreach(var name in names){var property=row.GetType().GetProperty(name,BindingFlags.Public|BindingFlags.Instance);if(property is not null)return property.GetValue(row);}
+  return null;
+ }
+ private static List<object> ApplyExportFilters(List<object> rows,ExportFilter filter)
+ {
+  return rows.Where(row=>
+  {
+   var due=Convert.ToString(GetExportValue(row,"DueDate","EffectiveDueDate"),CultureInfo.InvariantCulture)??"";
+   if(DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))
+   {
+    if(filter.From.HasValue&&dueDate< DateOnly.FromDateTime(filter.From.Value))return false;
+    if(filter.To.HasValue&&dueDate> DateOnly.FromDateTime(filter.To.Value))return false;
+   }
+   var status=Convert.ToString(GetExportValue(row,"Status","EffectiveStatus"),CultureInfo.InvariantCulture)??"";
+   if(filter.Status!="All"&&!string.Equals(status,filter.Status,StringComparison.OrdinalIgnoreCase))return false;
+   var action=Convert.ToString(GetExportValue(row,"Action"),CultureInfo.InvariantCulture)??"";
+   if(filter.Action!="All"&&!string.Equals(action,filter.Action,StringComparison.Ordinal))return false;
+   var raw=GetExportValue(row,"SumPreNetValue","NetValueSum","InvoicePreNetSum");
+   var net=raw is null?0m:Convert.ToDecimal(raw,CultureInfo.InvariantCulture);
+   if(filter.MinValue.HasValue&&net<filter.MinValue.Value)return false;
+   if(filter.MaxValue.HasValue&&net>filter.MaxValue.Value)return false;
+   return true;
+  }).ToList();
+ }
  private void ExportRowsToExcel(IEnumerable? source,string title)
  {
   var rows=source?.Cast<object>().ToList()??new List<object>();
   if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  var filter=ShowExportOptions(title);if(filter is null)return;
+  rows=ApplyExportFilters(rows,filter);
+  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
   var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
   if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
   var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
@@ -811,15 +876,17 @@ public partial class MainWindow : Window
     for(var c=0;c<properties.Length;c++)
      sheet.Cell(r+2,c+1).Value=Convert.ToString(properties[c].GetValue(rows[r]),CultureInfo.InvariantCulture)??"";
    sheet.SheetView.FreezeRows(1);sheet.Columns().AdjustToContents();workbook.SaveAs(dialog.FileName);
-   StatusText.Text=$"Excel export created: {dialog.FileName}";
+   StatusText.Text=$"Excel export created: {dialog.FileName} ({rows.Count:N0} rows).";
   }
   catch(Exception ex){StatusText.Text=$"Excel export failed: {ex.Message}";}
  }
-
  private void ExportRowsToPdf(IEnumerable? source,string title)
  {
   var rows=source?.Cast<object>().ToList()??new List<object>();
   if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  var filter=ShowExportOptions(title);if(filter is null)return;
+  rows=ApplyExportFilters(rows,filter);
+  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
   var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
   if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
   var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
@@ -841,7 +908,7 @@ public partial class MainWindow : Window
     });
     page.Footer().AlignCenter().Text(text=>{text.Span("Page ");text.CurrentPageNumber();text.Span(" / ");text.TotalPages();});
    })).GeneratePdf(dialog.FileName);
-   StatusText.Text=$"PDF export created: {dialog.FileName}";
+   StatusText.Text=$"PDF export created: {dialog.FileName} ({rows.Count:N0} rows).";
   }
   catch(Exception ex){StatusText.Text=$"PDF export failed: {ex.Message}";}
  }
