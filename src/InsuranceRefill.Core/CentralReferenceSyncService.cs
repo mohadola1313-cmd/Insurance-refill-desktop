@@ -13,6 +13,7 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
     public async Task<string> PublishAsync(IEnumerable<MasterCode> master,IEnumerable<MasterCode> milk,RefillRuleSettings rules,
         string idToken,string publishedBy,CancellationToken ct=default)
     {
+        RefillRuleSettingsService.Validate(rules);
         var masterRows=Normalize(master);var milkRows=Normalize(milk);
         if(masterRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Master reference.");
         var version=DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N")[..8];
@@ -68,6 +69,21 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk,ReadRules(release));
     }
 
+    public static async Task<string> GetLocalVersionAsync(Database database,CancellationToken ct=default)
+    {
+        await using var c=await database.OpenAsync(ct);
+        var q=c.CreateCommand();q.CommandText="SELECT Version FROM CentralReferenceState WHERE Id=1;";
+        return Convert.ToString(await q.ExecuteScalarAsync(ct))??"";
+    }
+
+    public static async Task SaveLocalVersionAsync(Database database,string version,string publishedAt,CancellationToken ct=default)
+    {
+        await using var c=await database.OpenAsync(ct);
+        var q=c.CreateCommand();q.CommandText="UPDATE CentralReferenceState SET Version=$version,PublishedAt=$publishedAt WHERE Id=1;";
+        q.Parameters.AddWithValue("$version",version);q.Parameters.AddWithValue("$publishedAt",publishedAt);
+        await q.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task ApplyToLocalAsync(Database database,CentralReferenceSnapshot snapshot,CancellationToken ct=default)
     {
         var master=Normalize(snapshot.Master);var milk=Normalize(snapshot.Milk);
@@ -115,6 +131,11 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
             ruleUpdate.Parameters.AddWithValue("$hd",rules.NonMilkMidDays);ruleUpdate.Parameters.AddWithValue("$xd",rules.NonMilkHighDays);
             ruleUpdate.Parameters.AddWithValue("$at",now);ruleUpdate.Parameters.AddWithValue("$by","Central release "+snapshot.Version);
             await ruleUpdate.ExecuteNonQueryAsync(ct);
+
+            var state=connection.CreateCommand();state.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
+            state.CommandText="UPDATE CentralReferenceState SET Version=$version,PublishedAt=$publishedAt WHERE Id=1;";
+            state.Parameters.AddWithValue("$version",snapshot.Version);state.Parameters.AddWithValue("$publishedAt",snapshot.PublishedAt);
+            await state.ExecuteNonQueryAsync(ct);
             await transaction.CommitAsync(ct);
         }
         catch
