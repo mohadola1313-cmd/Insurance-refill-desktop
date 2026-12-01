@@ -83,6 +83,27 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task CalendarCountsDistinctMembershipsEvenWhenTheyShareAPhoneNumber()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var rows=new[]
+   {
+    new IncomingSaleRow("r1","B1","Oct","2026-10-02","10:00:00","Member One","0500000001","002","Product",1.5m,15m,"MEM001","Q1.xlsx"),
+    new IncomingSaleRow("r2","B1","Oct","2026-10-02","10:00:00","Member Two","0500000001","002","Product",1.5m,15m,"MEM002","Q1.xlsx")
+   };
+   await new ImportEngineService(db).ImportAsync(rows,true);
+   var calendar=await new RefillWorkspaceService(db).GetCalendarAsync("2026-10","B1");
+   var due=Assert.Single(calendar.Where(x=>x.DueDate=="2026-10-30"));
+   Assert.Equal(2,due.IncompleteCustomers);
+   Assert.Equal(2,due.InvoiceCount);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task LegacyFollowUpStatusIsImportedAsManualOverride()
  {
   var path=TempDb();var db=new Database(path);

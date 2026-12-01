@@ -38,7 +38,7 @@ public sealed class RefillWorkspaceService(Database database)
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
-    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN p.LoyaltyPhone END) AS IncompleteCustomers,
+    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
