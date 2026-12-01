@@ -11,12 +11,12 @@ public sealed class MilkManagerService(Database database)
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
 
-    public async Task<int> ReplaceAsync(IEnumerable<MasterCode> incoming,string sourceFile,CancellationToken ct=default)
+    public async Task<int> ReplaceAsync(IEnumerable<MasterCode> incoming,string sourceFile,CancellationToken ct=default,bool allowEmpty=false)
     {
         var codes=incoming.Select(x=>x with { Code=CodeNormalizer.Normalize(x.Code) })
             .Where(x=>x.Code.Length>0).GroupBy(x=>x.Code,StringComparer.OrdinalIgnoreCase)
             .Select(g=>g.First()).ToList();
-        if(codes.Count==0) throw new InvalidOperationException("Cannot replace Milk list with an empty code list.");
+        if(codes.Count==0&&!allowEmpty) throw new InvalidOperationException("Cannot replace Milk list with an empty code list.");
         var now=DateTimeOffset.UtcNow.ToString("O");
         await using var c=await database.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
