@@ -16,6 +16,7 @@ public sealed record PurchaseLineView(
   !string.IsNullOrWhiteSpace(InvoiceModifiedDueDate)?InvoiceModifiedDueDate!:CalculatedDueDate;
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
  public bool IsComplete=>string.Equals(EffectiveStatus,"Complete",StringComparison.OrdinalIgnoreCase);
+ public string? Action { get; init; }
 }
 public sealed record DueCalendarItem(string DueDate,int CustomerCount,int IncompleteCustomers,int InvoiceCount,int LineCount);
 public sealed record SalesDataRange(string FromDate,string ToDate,int LineCount,int InvoiceCount);
@@ -314,7 +315,7 @@ public sealed class RefillWorkspaceService(Database database)
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
     COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
-    SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes
+    SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
@@ -331,7 +332,7 @@ public sealed class RefillWorkspaceService(Database database)
     S(7)??"",S(8)??"",S(9)??"",S(10)??"",Convert.ToDecimal(rd.GetDouble(11)),Convert.ToDecimal(rd.GetDouble(12)),
     Convert.ToDecimal(rd.GetDouble(13)),Convert.ToDecimal(rd.GetDouble(14)),rd.GetInt64(15)!=0,S(16)??"",S(17),S(18),
     S(19)??"Incomplete",S(20),S(21)??"",S(22))
-    {InvoicePreNetSum=Convert.ToDecimal(rd.GetDouble(23)),Notes=S(24)});
+    {InvoicePreNetSum=Convert.ToDecimal(rd.GetDouble(23)),Notes=S(24),Action=S(25)});
   }
   return list;
  }
