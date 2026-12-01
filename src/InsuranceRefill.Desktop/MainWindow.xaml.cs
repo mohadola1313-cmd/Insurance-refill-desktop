@@ -15,7 +15,11 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
- private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status);
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,bool HasModifiedDueDate)
+ {
+  public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
+  public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
+ }
  private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
@@ -52,8 +56,6 @@ public partial class MainWindow : Window
   Loaded+=MainWindow_Loaded;
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
-  WhatsAppLanguageComboBox.ItemsSource=new[]{"العربية","English"};WhatsAppLanguageComboBox.SelectedIndex=0;
-  WhatsAppMessageComboBox.ItemsSource=new[]{"Refill reminder","Due today","Follow-up"};WhatsAppMessageComboBox.SelectedIndex=0;
  }
 
  private async void MainWindow_Loaded(object sender,RoutedEventArgs e)
@@ -393,7 +395,7 @@ public partial class MainWindow : Window
   CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate));
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
@@ -649,53 +651,102 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Line due date reset failed: {ex.Message}";}
  }
 
- private string BuildWhatsAppMessage(string customerName,string dueDate)
- {
-  var arabic=WhatsAppLanguageComboBox.SelectedItem as string=="العربية";
-  var kind=WhatsAppMessageComboBox.SelectedItem as string??"Refill reminder";
-  if(arabic)
-   return kind switch
-   {
-    "Due today"=>$"مرحباً {customerName}، نود تذكيرك بأن موعد إعادة صرف مستلزماتك هو اليوم ({dueDate}). يسعدنا خدمتك.",
-    "Follow-up"=>$"مرحباً {customerName}، نتابع معك بخصوص موعد إعادة الصرف ({dueDate}). يرجى إبلاغنا بالوقت المناسب للتواصل معك.",
-    _=>$"مرحباً {customerName}، نذكرك باقتراب موعد إعادة الصرف بتاريخ {dueDate}. يسعدنا استقبال طلبك ومساعدتك."
-   };
-  return kind switch
-  {
-   "Due today"=>$"Hello {customerName}, this is a reminder that your refill is due today ({dueDate}). We will be happy to assist you.",
-   "Follow-up"=>$"Hello {customerName}, we are following up regarding your refill due date ({dueDate}). Please let us know a convenient time to contact you.",
-   _=>$"Hello {customerName}, your refill is approaching its due date ({dueDate}). Please contact us if you would like assistance."
-  };
- }
- private void LaunchWhatsApp(string phone,string customerName,string dueDate)
+ private static string NormalizeSaudiPhone(string phone)
  {
   var digits=new string((phone??"").Where(char.IsDigit).ToArray());
-  if(digits.Length<6){StatusText.Text="A valid customer phone number is not available.";return;}
-  var message=Uri.EscapeDataString(BuildWhatsAppMessage(customerName,dueDate));
-  try{Process.Start(new ProcessStartInfo($"https://wa.me/{digits}?text={message}"){UseShellExecute=true});}
-  catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+  if(digits.StartsWith("00",StringComparison.Ordinal))digits=digits[2..];
+  if(digits.StartsWith("05",StringComparison.Ordinal)&&digits.Length==10)return "966"+digits[1..];
+  if(digits.StartsWith("5",StringComparison.Ordinal)&&digits.Length==9)return "966"+digits;
+  return digits;
  }
- private void OpenWhatsApp_Click(object sender,RoutedEventArgs e)
- {
-  var line=CardLinesGrid.SelectedItem as PurchaseLineView??(CardLinesGrid.Items.Count>0?CardLinesGrid.Items[0] as PurchaseLineView:null);
-  if(line is null){StatusText.Text="Load an invoice before opening WhatsApp.";return;}
-  LaunchWhatsApp(line.LoyaltyPhone,line.LoyaltyName,line.EffectiveDueDate);
- }
- private async void SetCardInvoiceComplete_Click(object sender,RoutedEventArgs e)
- {
-  if(sender is System.Windows.Controls.Button button&&button.Tag is string invoiceKey)
-  { _activeInvoiceKey=invoiceKey;await SetInvoiceStatusAsync("Complete"); }
- }
- private async void SetCardInvoiceIncomplete_Click(object sender,RoutedEventArgs e)
- {
-  if(sender is System.Windows.Controls.Button button&&button.Tag is string invoiceKey)
-  { _activeInvoiceKey=invoiceKey;await SetInvoiceStatusAsync("Incomplete"); }
- }
-
  private void OpenWhatsAppForCustomer_Click(object sender,RoutedEventArgs e)
  {
-  if(sender is System.Windows.Controls.Button button&&button.Tag is InvoiceCardSummary customer)
-   LaunchWhatsApp(customer.LoyaltyPhone,customer.LoyaltyName,customer.DueDate);
+  if(sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  var phone=NormalizeSaudiPhone(customer.LoyaltyPhone);
+  if(phone.Length<6){StatusText.Text="This customer does not have a valid phone number.";return;}
+  var chooser=new Window{Title="Send WhatsApp Message",Owner=this,Width=390,Height=250,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
+  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+  panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Send WhatsApp Message",FontSize=18,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,8)});
+  panel.Children.Add(new System.Windows.Controls.TextBlock{Text=customer.LoyaltyName+" • "+customer.LoyaltyPhone,Margin=new Thickness(0,0,0,16),Foreground=System.Windows.Media.Brushes.Gray});
+  var ar=new System.Windows.Controls.Button{Content="🇸🇦  العربية — رسالة إعادة صرف الأدوية المزمنة",Padding=new Thickness(10),Margin=new Thickness(0,0,0,8)};
+  var en=new System.Windows.Controls.Button{Content="🇬🇧  English — Chronic medication refill message",Padding=new Thickness(10),Margin=new Thickness(0,0,0,8)};
+  var cancel=new System.Windows.Controls.Button{Content="Cancel",Padding=new Thickness(10)};
+  ar.Click+=(_,__)=>{SendPortalWhatsApp(phone,customer.LoyaltyName,"ar");chooser.Close();};
+  en.Click+=(_,__)=>{SendPortalWhatsApp(phone,customer.LoyaltyName,"en");chooser.Close();};
+  cancel.Click+=(_,__)=>chooser.Close();
+  panel.Children.Add(ar);panel.Children.Add(en);panel.Children.Add(cancel);chooser.Content=panel;chooser.ShowDialog();
+ }
+ private void SendPortalWhatsApp(string phone,string customerName,string language)
+ {
+  var name=string.IsNullOrWhiteSpace(customerName)?"Customer":customerName;
+  var message=language=="ar"
+   ? $"عميلنا العزيز \"{name}\"،\n\nحان الآن موعد إعادة صرف الأدوية المزمنة الخاصة بكم.\nفي حال الرغبة بالتكرار ورفع طلب لشركة التأمين، برجاء التأكيد بـ \"نعم\" ليتم رفع الطلب.\n\nقدامكم العافية."
+   : $"Dear \"{name}\",\n\nIt is now time to refill your chronic medications.\nIf you would like to repeat the medications and submit a request to your insurance company, please reply \"Yes\" so we can submit the request.\n\nWishing you good health.";
+  var url="https://wa.me/"+phone+"?text="+Uri.EscapeDataString(message);
+  try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+  catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+ }
+ private static T? FindVisualChild<T>(DependencyObject parent) where T:DependencyObject
+ {
+  for(var i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);i++)
+  {
+   var child=System.Windows.Media.VisualTreeHelper.GetChild(parent,i);
+   if(child is T match)return match;
+   var nested=FindVisualChild<T>(child);if(nested is not null)return nested;
+  }
+  return null;
+ }
+ private async void SaveCardFollowUp_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  var card=button.Parent is DependencyObject parent?FindVisualChild<System.Windows.Controls.Border>(parent):null;
+  if(card is null){StatusText.Text="Could not locate the customer card controls.";return;}
+  var action=FindVisualChild<System.Windows.Controls.ComboBox>(card)?.SelectedItem as string??"";
+  var notes=FindVisualChild<System.Windows.Controls.TextBox>(card)?.Text??"";
+  try
+  {
+   await _workspace.SaveFollowUpAsync(customer.InvoiceKey,action,notes,CurrentUser);
+   await RefreshVisibleExploreRowsAsync();
+   StatusText.Text="Customer Follow Up saved and refreshed.";
+  }
+  catch(Exception ex){StatusText.Text=$"Follow Up save failed: {ex.Message}";}
+ }
+ private async Task RefreshVisibleExploreRowsAsync()
+ {
+  if(_workspace is null)return;
+  if(string.Equals(SelectedDueDateText.Text,"Member search",StringComparison.Ordinal))
+   BindExploreRows(await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope));
+  else if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+   BindExploreRows(await _workspace.GetDueLinesAsync(SelectedDueDateText.Text,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope));
+  await LoadCalendarAsync();
+ }
+ private async void OpenMemberHistoryForCard_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  try
+  {
+   HistorySearchTextBox.Text=customer.MembershipId;
+   HistoryResultsGrid.ItemsSource=await _workspace.SearchMemberAsync(customer.MembershipId,CurrentBranchScope);
+   SavedPrescriptionsGrid.ItemsSource=await _workspace.SearchSavedPrescriptionsAsync(customer.MembershipId,CurrentBranchScope);
+   SavedPrescriptionLinesGrid.ItemsSource=null;MainTabs.SelectedIndex=6;
+   StatusText.Text=$"Member history loaded for {customer.MembershipId}.";
+  }
+  catch(Exception ex){StatusText.Text=$"Member history failed: {ex.Message}";}
+ }
+ private async void ApplyCardDueDate_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  var card=button.Parent is DependencyObject parent?FindVisualChild<System.Windows.Controls.Border>(parent):null;
+  var picker=card is null?null:FindVisualChild<System.Windows.Controls.DatePicker>(card);
+  if(picker?.SelectedDate is null){StatusText.Text="Choose a due date first.";return;}
+  try{await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,picker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);await RefreshVisibleExploreRowsAsync();StatusText.Text="Modified Due Date applied to this customer invoice.";}
+  catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
+ }
+ private async void ResetCardDueDate_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  try{await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,null,CurrentUser);await RefreshVisibleExploreRowsAsync();StatusText.Text="Modified Due Date reset for this invoice.";}
+  catch(Exception ex){StatusText.Text=$"Due date reset failed: {ex.Message}";}
  }
 
  private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
