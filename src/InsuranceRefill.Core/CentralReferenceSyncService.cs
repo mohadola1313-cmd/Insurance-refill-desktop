@@ -209,5 +209,5 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         .OrderBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).ToList();
 
     private static string ReadString(JsonObject fields,string name)=>fields[name]?.GetValue<string>()??"";
-    private static int ReadInt(JsonObject fields,string name)=>int.TryParse(fields[name]?.ToString(),out var value)?value:0;
+    private static int ReadInt(JsonObject fields,string name,int fallback=0)=>int.TryParse(fields[name]?.ToString(),out var value)?value:fallback;
 }
