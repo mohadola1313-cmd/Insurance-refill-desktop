@@ -4,6 +4,15 @@ namespace InsuranceRefill.Core;
 
 public sealed class MilkManagerService(Database database)
 {
+    public async Task<IReadOnlyList<MasterCode>> GetCurrentAsync(CancellationToken ct=default)
+    {
+        await using var c=await database.OpenAsync(ct);
+        var cmd=c.CreateCommand();cmd.CommandText="SELECT Code,Description FROM MilkCodes ORDER BY Code;";
+        var rows=new List<MasterCode>();await using var rd=await cmd.ExecuteReaderAsync(ct);
+        while(await rd.ReadAsync(ct))rows.Add(new MasterCode(rd.GetString(0),rd.IsDBNull(1)?null:rd.GetString(1)));
+        return rows;
+    }
+
     public async Task<int> GetCountAsync(CancellationToken ct=default)
     {
         await using var c=await database.OpenAsync(ct);
