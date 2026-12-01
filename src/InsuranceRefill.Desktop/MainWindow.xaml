@@ -71,8 +71,7 @@
        <StackPanel>
         <TextBlock Text="Q1 / Q2 Sales Import" FontSize="17" FontWeight="SemiBold"/>
         <WrapPanel Margin="0,8,0,0">
-         <Button Content="⬆  Select Q1" Padding="14,7" Margin="0,0,8,0" Click="SelectQ1_Click"/>
-         <Button Content="⬆  Select Q2" Padding="14,7" Margin="0,0,12,0" Click="SelectQ2_Click"/>
+         <Button Content="⬆  Upload Sales Files" Padding="14,7" Margin="0,0,12,0" Click="SelectSalesFiles_Click"/>
          <CheckBox Name="KeepMilkCheckBox" Content="Keep Milk" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
          <Button Name="ImportSelectedButton" Content="Save &amp; Revise • Import selected files" Padding="16,7" IsEnabled="False" Click="ImportSelected_Click"/>
         </WrapPanel>
@@ -97,7 +96,7 @@
    </TabItem>
    <TabItem Header="▦  Explore • Conclusion">
     <Grid Margin="14">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="1*"/><RowDefinition Height="1.65*"/></Grid.RowDefinitions>
      <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
       <TextBlock Text="Month (yyyy-MM)" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <TextBox Name="MonthTextBox" Width="105" Padding="6" Margin="0,0,10,0"/>
@@ -124,12 +123,12 @@
       <Button Content="Search" Padding="12,6" Click="SearchMember_Click"/>
      </WrapPanel>
      <WrapPanel Grid.Row="1" Margin="0,0,0,8">
-      <Button Content="Open selected invoice card" Padding="12,6" Click="OpenCard_Click"/>
+      <TextBlock Text="Select a line below to update its completion status." Foreground="Gray" VerticalAlignment="Center"/>
       <TextBlock Text="All due transactions are shown, including completed ones." Foreground="Gray" VerticalAlignment="Center" Margin="12,0,0,0"/>
      </WrapPanel>
      <DataGrid Name="DetailsGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single">
       <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding EffectiveStatus}" Value="Complete"><Setter Property="Background" Value="#DCF7E7"/></DataTrigger><DataTrigger Binding="{Binding EffectiveStatus}" Value="Incomplete"><Setter Property="Background" Value="#FFF4CC"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
-      <DataGrid.Columns><DataGridTextColumn Header="Member ID" Binding="{Binding MembershipId}" Width="120"/><DataGridTextColumn Header="Loyalty Phone" Binding="{Binding LoyaltyPhone}" Width="125"/><DataGridTextColumn Header="Loyalty Name" Binding="{Binding LoyaltyName}" Width="170"/><DataGridTextColumn Header="Last Purchase Day" Binding="{Binding TrxDate}" Width="120"/><DataGridTextColumn Header="Due Date" Binding="{Binding EffectiveDueDate}" Width="105"/><DataGridTextColumn Header="Sum of Pre-Net Value" Binding="{Binding InvoicePreNetSum,StringFormat=N2}" Width="145"/><DataGridTextColumn Header="Status" Binding="{Binding EffectiveStatus}" Width="100"/><DataGridTextColumn Header="Notes" Binding="{Binding Notes}" Width="180"/><DataGridTextColumn Header="Item Code" Binding="{Binding ItemCode}" Width="110"/><DataGridTextColumn Header="Quantity" Binding="{Binding Quantity}" Width="85"/></DataGrid.Columns>
+      <DataGrid.Columns><DataGridTextColumn Header="Member ID" Binding="{Binding MembershipId}" Width="120"/><DataGridTextColumn Header="Loyalty Phone" Binding="{Binding LoyaltyPhone}" Width="125"/><DataGridTextColumn Header="Loyalty Name" Binding="{Binding LoyaltyName}" Width="170"/><DataGridTextColumn Header="Last Purchase Day" Binding="{Binding TrxDate}" Width="120"/><DataGridTextColumn Header="Due Date" Binding="{Binding EffectiveDueDate}" Width="105"/><DataGridTextColumn Header="Sum of Pre-Net Value" Binding="{Binding InvoicePreNetSum,StringFormat=N2}" Width="145"/><DataGridTemplateColumn Header="Status" Width="90"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsComplete,Mode=OneWay}" Click="DetailsLineStatus_Click" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Checked = Complete; unchecked = Incomplete"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Notes" Binding="{Binding Notes}" Width="180"/><DataGridTextColumn Header="Item Code" Binding="{Binding ItemCode}" Width="110"/><DataGridTextColumn Header="Quantity" Binding="{Binding Quantity}" Width="85"/></DataGrid.Columns>
      </DataGrid>
     </Grid>
    </TabItem>
@@ -140,7 +139,7 @@
       <TextBlock Name="CardTitleText" Text="Select an invoice from Details." FontSize="18" FontWeight="SemiBold"/>
       <TextBlock Name="CardPhoneText" Text="" Foreground="Gray" Margin="0,3,0,0"/>
      </StackPanel>
-     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="260"><ItemsControl Name="CardsItemsControl"><ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border x:Name="CardSurface" Background="#FFF4CC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="14" Margin="6"><StackPanel><TextBlock Text="{Binding LoyaltyName}" FontSize="16" FontWeight="Bold"/><TextBlock Margin="0,5,0,0"><Run Text="Member ID: "/><Run Text="{Binding MembershipId}"/></TextBlock><TextBlock><Run Text="Phone: "/><Run Text="{Binding LoyaltyPhone}"/></TextBlock><TextBlock Margin="0,4,0,0"><Run Text="Due: "/><Run Text="{Binding DueDate}"/></TextBlock><TextBlock Text="{Binding Status}" FontWeight="Bold" Margin="0,5,0,0"/><Button Content="Open customer card" Tag="{Binding InvoiceKey}" HorizontalAlignment="Left" Margin="0,9,0,0" Click="OpenInvoiceCard_Click"/></StackPanel></Border><DataTemplate.Triggers><DataTrigger Binding="{Binding Status}" Value="Complete"><Setter TargetName="CardSurface" Property="Background" Value="#DCF7E7"/></DataTrigger><DataTrigger Binding="{Binding Status}" Value="Incomplete"><Setter TargetName="CardSurface" Property="Background" Value="#FFF4CC"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer><DataGrid Name="CardLinesGrid" Grid.Row="2" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"/>
+     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="260"><ItemsControl Name="CardsItemsControl" AlternationCount="8"><ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border x:Name="CardSurface" Background="#FFF4CC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="14" Margin="6"><StackPanel><TextBlock Text="{Binding LoyaltyName}" FontSize="16" FontWeight="Bold"/><TextBlock Margin="0,5,0,0"><Run Text="Member ID: "/><Run Text="{Binding MembershipId}"/></TextBlock><TextBlock><Run Text="Phone: "/><Run Text="{Binding LoyaltyPhone}"/></TextBlock><TextBlock Margin="0,4,0,0"><Run Text="Due: "/><Run Text="{Binding DueDate}"/></TextBlock><TextBlock Text="{Binding Status}" FontWeight="Bold" Margin="0,5,0,0"/><Button Content="WhatsApp" Tag="{Binding}" HorizontalAlignment="Left" Margin="0,9,0,0" Click="OpenWhatsAppForCustomer_Click"/></StackPanel></Border><DataTemplate.Triggers><DataTrigger Binding="{Binding Status}" Value="Complete"><Setter TargetName="CardSurface" Property="Background" Value="#DCF7E7"/></DataTrigger><DataTrigger Binding="{Binding Status}" Value="Incomplete"><Setter TargetName="CardSurface" Property="Background" Value="#FFF4CC"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer><DataGrid Name="CardLinesGrid" Grid.Row="2" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"/>
      <Border Grid.Row="3" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,12">
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -164,12 +163,11 @@
          <DatePicker Name="InvoiceDueDatePicker" Width="145"/>
          <Button Content="Apply invoice due date" Padding="10,5" Margin="8,0,0,0" Click="ApplyInvoiceDue_Click"/>
         </WrapPanel>
-        <TextBlock Text="Selected item line actions"/>
-        <WrapPanel Margin="0,3,0,8">
-         <Button Content="Complete line" Padding="9,5" Margin="0,0,5,5" Click="MarkLineComplete_Click"/>
-         <Button Content="Incomplete line" Padding="9,5" Margin="0,0,5,5" Click="MarkLineIncomplete_Click"/>
-         <Button Content="Reset line status" Padding="9,5" Margin="0,0,5,5" Click="ResetLineStatus_Click"/>
-        </WrapPanel>
+        <TextBlock Text="WhatsApp message language"/>
+        <ComboBox Name="WhatsAppLanguageComboBox" Margin="0,3,0,8" Padding="5"/>
+        <TextBlock Text="Choose WhatsApp message"/>
+        <ComboBox Name="WhatsAppMessageComboBox" Margin="0,3,0,8" Padding="5"/>
+        <Button Content="Reset selected line status" Padding="9,5" Margin="0,0,5,5" Click="ResetLineStatus_Click"/>
         <WrapPanel>
          <DatePicker Name="LineDueDatePicker" Width="145"/>
          <Button Content="Apply line due date" Padding="9,5" Margin="6,0,5,5" Click="ApplyLineDue_Click"/>
