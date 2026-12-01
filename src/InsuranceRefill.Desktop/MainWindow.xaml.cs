@@ -20,7 +20,7 @@ public partial class MainWindow : Window
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
  }
- private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes);
+ private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -206,6 +206,9 @@ public partial class MainWindow : Window
   var month=MonthTextBox.Text.Trim();
   var items=await _workspace.GetCalendarAsync(month,CurrentBranchScope);
   var first=DateOnly.ParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var todayText=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  if(!DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate)||SelectedDueDateText.Text[..7]!=month)
+   SelectedDueDateText.Text=month==DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture)?todayText:"none";
   CalendarMonthTitleText.Text=first.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy",CultureInfo.CurrentCulture);
   CalendarDaysPanel.Children.Clear();
   for(var i=0;i<(int)first.DayOfWeek;i++)CalendarDaysPanel.Children.Add(new System.Windows.Controls.Border{Margin=new Thickness(3)});
@@ -225,7 +228,6 @@ public partial class MainWindow : Window
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture)+(isToday?"  TODAY":""),FontSize=13,FontWeight=FontWeights.Bold});
    content.Children.Add(new System.Windows.Controls.TextBlock{Text=item is null?"0 due":$"{item.CustomerCount} customers",FontSize=10,FontWeight=FontWeights.SemiBold});
    if(item is not null)content.Children.Add(new System.Windows.Controls.TextBlock{Text=$"{item.IncompleteCustomers} incomplete • {item.InvoiceCount} invoices",FontSize=9,TextWrapping=TextWrapping.Wrap});
-   if(isToday)SelectedDueDateText.Text=date;
    button.Content=content;
    button.Click+=(sender,args)=>
    {
@@ -384,7 +386,7 @@ public partial class MainWindow : Window
   {
    var first=g.First();
    return new ConclusionSummary(g.Key,first.MembershipId,first.LoyaltyPhone,first.LoyaltyName,first.TrxDate,
-    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"");
+    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"");
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
