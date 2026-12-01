@@ -344,9 +344,9 @@ public partial class MainWindow : Window
    var summaries=new List<string>();var warnings=new List<string>();
    foreach(var file in dialog.FileNames)
    {
+    if(_pendingSalesFiles.Contains(file,StringComparer.OrdinalIgnoreCase))continue;
     var result=_excel.ReadWorkbook(file);
-    if(!_pendingSalesFiles.Contains(file,StringComparer.OrdinalIgnoreCase))_pendingSalesFiles.Add(file);
-    _selectedRows.RemoveAll(x=>string.Equals(Path.GetFileName(x.SourceFile),Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
+    _pendingSalesFiles.Add(file);
     _selectedRows.AddRange(result.Rows);
     summaries.Add($"{Path.GetFileName(file)}: {result.Rows.Count:N0} rows");
     if(result.Warnings.Count>0)warnings.Add($"{Path.GetFileName(file)}: {result.Warnings.Count} warnings");
