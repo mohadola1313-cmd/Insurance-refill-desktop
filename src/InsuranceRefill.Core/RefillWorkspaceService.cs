@@ -15,6 +15,7 @@ public sealed record PurchaseLineView(
  public string EffectiveDueDate=>!string.IsNullOrWhiteSpace(ModifiedDueDate)?ModifiedDueDate!:
   !string.IsNullOrWhiteSpace(InvoiceModifiedDueDate)?InvoiceModifiedDueDate!:CalculatedDueDate;
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
+ public bool IsComplete=>string.Equals(EffectiveStatus,"Complete",StringComparison.OrdinalIgnoreCase);
 }
 public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
 public sealed record SalesDataRange(string FromDate,string ToDate,int LineCount,int InvoiceCount);
