@@ -1,20 +1,308 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Windows;
 using InsuranceRefill.Core;
 using Microsoft.Win32;
-using System.Collections.ObjectModel;
-using System.Windows;
+
 namespace InsuranceRefill.Desktop;
-public partial class MainWindow:Window
+
+public partial class MainWindow : Window
 {
- private readonly ExcelImportService _excel=new();private readonly MasterWorkbookReader _masterReader=new();private readonly ObservableCollection<object> _preview=new();private readonly List<IncomingSaleRow> _selectedRows=new();
- private Database? _database;private MasterManagerService? _masterManager;private MilkManagerService? _milkManager;private ImportValidator? _validator;private ImportEngineService? _importEngine;private IReadOnlyList<MasterCode>? _pendingMaster;private string? _pendingMasterPath;private int _milkCount;
- public MainWindow(){InitializeComponent();PreviewGrid.ItemsSource=_preview;Loaded+=MainWindow_Loaded;}
- private async void MainWindow_Loaded(object sender,RoutedEventArgs e){try{var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");_database=new Database(Path.Combine(folder,"insurance-refill.db"));await _database.InitializeAsync();_masterManager=new MasterManagerService(_database);_milkManager=new MilkManagerService(_database);var current=await _masterManager.GetCurrentAsync();_milkCount=await _milkManager.GetCountAsync();_validator=new ImportValidator(new ReferenceCodeRepository(_database));_importEngine=new ImportEngineService(_database);MasterSummaryText.Text=current.Count==0?"No Master stored. Initial setup required.":$"Stored Master: {current.Count:N0} codes.";MilkSummaryText.Text=_milkCount==0?"Milk list not loaded.":$"Stored Milk codes: {_milkCount:N0}.";}catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}}
- private async void SelectMaster_Click(object sender,RoutedEventArgs e){if(_masterManager is null)return;var dialog=ExcelDialog("Select Master workbook");if(dialog.ShowDialog()!=true)return;try{StatusText.Text="Reading Master column A and comparing...";var incoming=_masterReader.Read(dialog.FileName);var diff=await _masterManager.CompareAsync(incoming);_pendingMaster=incoming;_pendingMasterPath=dialog.FileName;MasterPathText.Text=$"Master: {dialog.FileName}";MasterSummaryText.Text=$"Added: {diff.AddedCount:N0} | Removed: {diff.RemovedCount:N0} | Unchanged: {diff.UnchangedCount:N0} | New total: {incoming.Count:N0}";_preview.Clear();foreach(var x in diff.Added.Take(1000))_preview.Add(new{Change="ADDED",x.Code});foreach(var x in diff.Removed.Take(1000))_preview.Add(new{Change="REMOVED",x.Code});if(_preview.Count==0)_preview.Add(new{Change="NO CHANGES",Code="Master matches stored list."});CommitMasterButton.IsEnabled=true;StatusText.Text="Comparison ready. No database changes made.";}catch(Exception ex){_pendingMaster=null;_pendingMasterPath=null;CommitMasterButton.IsEnabled=false;StatusText.Text=$"Master compare failed: {ex.Message}";}}
- private async void CommitMaster_Click(object sender,RoutedEventArgs e){if(_masterManager is null||_pendingMaster is null||_pendingMasterPath is null)return;if(MessageBox.Show("Replace stored Master codes? Historical sales and follow-up data will NOT be deleted.","Confirm Master update",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;try{CommitMasterButton.IsEnabled=false;var result=await _masterManager.CommitAsync(_pendingMaster,_pendingMasterPath);MasterSummaryText.Text=$"Master updated: {result.TotalCodes:N0} | Added: {result.Added:N0} | Removed: {result.Removed:N0}";StatusText.Text="Master refresh committed. Historical sales and follow-up data preserved.";_pendingMaster=null;_pendingMasterPath=null;}catch(Exception ex){StatusText.Text=$"Master update failed and was rolled back: {ex.Message}";CommitMasterButton.IsEnabled=true;}}
- private async void SelectMilk_Click(object sender,RoutedEventArgs e){if(_milkManager is null)return;var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;try{var codes=_masterReader.Read(dialog.FileName);if(MessageBox.Show($"Replace Milk list with {codes.Count:N0} codes from this file?\n\nMilk codes classify products only; they do not authorize sales import.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;_milkCount=await _milkManager.ReplaceAsync(codes,dialog.FileName);MilkPathText.Text=$"Milk: {dialog.FileName}";MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0}.";StatusText.Text="Milk classification list updated.";}catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}}
- private void SelectQ1_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(true);private void SelectQ2_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(false);
- private void SelectSalesWorkbook(bool isQ1){var dialog=ExcelDialog(isQ1?"Select Q1 workbook":"Select Q2 workbook");if(dialog.ShowDialog()!=true)return;try{var result=_excel.ReadWorkbook(dialog.FileName);_selectedRows.RemoveAll(x=>string.Equals(x.SourceFile,Path.GetFileName(dialog.FileName),StringComparison.OrdinalIgnoreCase));_selectedRows.AddRange(result.Rows);if(isQ1)Q1PathText.Text=$"Q1: {dialog.FileName}";else Q2PathText.Text=$"Q2: {dialog.FileName}";_preview.Clear();foreach(var row in _selectedRows.Take(100))_preview.Add(new{row.SourceFile,row.Branch,row.ReceiptNumber,row.TrxDate,row.TrxTime,row.MembershipId,row.ItemCode,row.Description,row.Quantity});StatusText.Text=$"{Path.GetFileName(dialog.FileName)} | Sheet: {result.WorksheetName} | Data rows: {result.DataRowCount} | Parsed: {result.Rows.Count} | Warnings: {result.Warnings.Count}. Selected total: {_selectedRows.Count}.";ImportSelectedButton.IsEnabled=_selectedRows.Count>0;}catch(Exception ex){StatusText.Text=$"Sales workbook read failed: {ex.Message}";}}
- private async void ImportSelected_Click(object sender,RoutedEventArgs e){if(_validator is null||_importEngine is null||_selectedRows.Count==0)return;try{if(_milkCount==0)throw new InvalidOperationException("Load the Milk codes workbook before importing. Accurate milk classification is required for refill rules.");ImportSelectedButton.IsEnabled=false;var validation=await _validator.ValidateAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);var rejected=validation.RejectedCodes.Sum(x=>x.RowCount);var omitted=_selectedRows.Count-validation.AcceptedRows.Count-rejected;var message=$"Rows selected: {_selectedRows.Count:N0}\nMaster-authorized rows: {validation.AcceptedRows.Count:N0}\nRejected (not in Master / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nProceed with transactional import?";if(MessageBox.Show(message,"Review Q1/Q2 import",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);StatusText.Text=$"Import completed. Accepted: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicates merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}.";_preview.Clear();foreach(var item in result.RejectedCodes.Take(1000))_preview.Add(new{Change="REJECTED",Code=item.Code,item.Description,item.RowCount,item.Reason});}catch(Exception ex){StatusText.Text=$"Import failed; transaction was rolled back: {ex.Message}";}finally{ImportSelectedButton.IsEnabled=_selectedRows.Count>0;}}
+ private readonly ExcelImportService _excel=new();
+ private readonly MasterWorkbookReader _masterReader=new();
+ private readonly List<IncomingSaleRow> _selectedRows=new();
+ private Database? _database;
+ private MasterManagerService? _masterManager;
+ private MilkManagerService? _milkManager;
+ private ImportValidator? _validator;
+ private ImportEngineService? _importEngine;
+ private RefillWorkspaceService? _workspace;
+ private IReadOnlyList<MasterCode>? _pendingMaster;
+ private string? _pendingMasterPath;
+ private string? _activeInvoiceKey;
+ private int _milkCount;
+ private string CurrentUser=>Environment.UserName;
+
+ public MainWindow()
+ {
+  InitializeComponent();
+  Loaded+=MainWindow_Loaded;
+  FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
+  FollowUpActionComboBox.SelectedIndex=0;
+ }
+
+ private async void MainWindow_Loaded(object sender,RoutedEventArgs e)
+ {
+  try
+  {
+   MonthTextBox.Text=DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture);
+   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
+   _database=new Database(Path.Combine(folder,"insurance-refill.db"));
+   await _database.InitializeAsync();
+   _masterManager=new MasterManagerService(_database);
+   _milkManager=new MilkManagerService(_database);
+   _validator=new ImportValidator(new ReferenceCodeRepository(_database));
+   _importEngine=new ImportEngineService(_database);
+   _workspace=new RefillWorkspaceService(_database);
+   var master=await _masterManager.GetCurrentAsync();
+   _milkCount=await _milkManager.GetCountAsync();
+   MasterSummaryText.Text=master.Count==0?"No Master stored. Initial setup required.":$"Stored Master: {master.Count:N0} codes.";
+   MilkSummaryText.Text=_milkCount==0?"Milk list not loaded.":$"Stored Milk codes: {_milkCount:N0}.";
+   await LoadCalendarAsync();
+   StatusText.Text="Database ready. Load or refresh Master and Milk files, then import sales.";
+  }
+  catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}
+ }
+
+ private async Task LoadCalendarAsync()
+ {
+  if(_workspace is null)return;
+  var month=MonthTextBox.Text.Trim();
+  CalendarGrid.ItemsSource=await _workspace.GetCalendarAsync(month);
+  StatusText.Text=$"Calendar loaded for {month}. Incomplete customer counts are shown by due date.";
+ }
+
+ private async void LoadCalendar_Click(object sender,RoutedEventArgs e)
+ {
+  try{await LoadCalendarAsync();}catch(Exception ex){StatusText.Text=$"Calendar load failed: {ex.Message}";}
+ }
+
+ private async void SelectMaster_Click(object sender,RoutedEventArgs e)
+ {
+  if(_masterManager is null)return;
+  var dialog=ExcelDialog("Select Master workbook");if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   StatusText.Text="Reading Master column A and comparing...";
+   var incoming=_masterReader.Read(dialog.FileName);var diff=await _masterManager.CompareAsync(incoming);
+   _pendingMaster=incoming;_pendingMasterPath=dialog.FileName;MasterPathText.Text=$"Master: {dialog.FileName}";
+   MasterSummaryText.Text=$"Added: {diff.AddedCount:N0} | Removed: {diff.RemovedCount:N0} | Unchanged: {diff.UnchangedCount:N0} | New total: {incoming.Count:N0}";
+   PreviewGrid.ItemsSource=diff.Added.Select(x=>new{Change="ADDED",x.Code}).Concat(diff.Removed.Select(x=>new{Change="REMOVED",x.Code})).Take(1000).ToList();
+   if(diff.AddedCount+diff.RemovedCount==0)PreviewGrid.ItemsSource=new[]{new{Change="NO CHANGES",Code="Master matches stored list."}};
+   CommitMasterButton.IsEnabled=true;StatusText.Text="Master comparison ready. No database changes made.";
+  }
+  catch(Exception ex){_pendingMaster=null;_pendingMasterPath=null;CommitMasterButton.IsEnabled=false;StatusText.Text=$"Master compare failed: {ex.Message}";}
+ }
+
+ private async void CommitMaster_Click(object sender,RoutedEventArgs e)
+ {
+  if(_masterManager is null||_pendingMaster is null||_pendingMasterPath is null)return;
+  if(MessageBox.Show("Replace stored Master codes? Historical sales, Follow Up and manual overrides will NOT be deleted.","Confirm Master update",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  try
+  {
+   CommitMasterButton.IsEnabled=false;var result=await _masterManager.CommitAsync(_pendingMaster,_pendingMasterPath);
+   MasterSummaryText.Text=$"Master updated: {result.TotalCodes:N0} | Added: {result.Added:N0} | Removed: {result.Removed:N0}";
+   StatusText.Text="Master refresh committed. Historical sales and follow-up data preserved.";
+   _pendingMaster=null;_pendingMasterPath=null;
+  }
+  catch(Exception ex){StatusText.Text=$"Master update failed and was rolled back: {ex.Message}";CommitMasterButton.IsEnabled=true;}
+ }
+
+ private async void SelectMilk_Click(object sender,RoutedEventArgs e)
+ {
+  if(_milkManager is null)return;
+  var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   var codes=_masterReader.Read(dialog.FileName);
+   if(MessageBox.Show($"Replace Milk list with {codes.Count:N0} codes from this file?\n\nMilk codes classify products only; they do not authorize sales import.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+   _milkCount=await _milkManager.ReplaceAsync(codes,dialog.FileName);
+   MilkPathText.Text=$"Milk: {dialog.FileName}";MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0}.";
+   StatusText.Text="Milk classification list updated.";
+  }
+  catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
+ }
+
+ private void SelectQ1_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(true);
+ private void SelectQ2_Click(object sender,RoutedEventArgs e)=>SelectSalesWorkbook(false);
+ private void SelectSalesWorkbook(bool isQ1)
+ {
+  var dialog=ExcelDialog(isQ1?"Select Q1 workbook":"Select Q2 workbook");if(dialog.ShowDialog()!=true)return;
+  try
+  {
+   var result=_excel.ReadWorkbook(dialog.FileName);
+   _selectedRows.RemoveAll(x=>string.Equals(x.SourceFile,Path.GetFileName(dialog.FileName),StringComparison.OrdinalIgnoreCase));
+   _selectedRows.AddRange(result.Rows);
+   if(isQ1)Q1PathText.Text=$"Q1: {dialog.FileName}";else Q2PathText.Text=$"Q2: {dialog.FileName}";
+   PreviewGrid.ItemsSource=_selectedRows.Take(250).Select(row=>new{row.SourceFile,row.Branch,row.ReceiptNumber,row.TrxDate,row.TrxTime,row.MembershipId,row.ItemCode,row.Description,row.Quantity,row.PreNetValue}).ToList();
+   StatusText.Text=$"{Path.GetFileName(dialog.FileName)} | Sheet: {result.WorksheetName} | Data rows: {result.DataRowCount} | Parsed: {result.Rows.Count} | Warnings: {result.Warnings.Count}. Selected total: {_selectedRows.Count}.";
+   ImportSelectedButton.IsEnabled=_selectedRows.Count>0;
+  }
+  catch(Exception ex){StatusText.Text=$"Sales workbook read failed: {ex.Message}";}
+ }
+
+ private async void ImportSelected_Click(object sender,RoutedEventArgs e)
+ {
+  if(_validator is null||_importEngine is null||_selectedRows.Count==0)return;
+  try
+  {
+   if(_milkCount==0)throw new InvalidOperationException("Load the Milk codes workbook before importing. Accurate milk classification is required for refill rules.");
+   ImportSelectedButton.IsEnabled=false;
+   var validation=await _validator.ValidateAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);
+   var rejected=validation.RejectedCodes.Sum(x=>x.RowCount);
+   var omitted=_selectedRows.Count-validation.AcceptedRows.Count-rejected;
+   var message=$"Source rows: {_selectedRows.Count:N0}\nMaster-authorized rows to import: {validation.AcceptedRows.Count:N0}\nRejected (not in Master / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nProceed with transactional import?";
+   if(MessageBox.Show(message,"Review Q1/Q2 import",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+   var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true);
+   StatusText.Text=$"Import completed. Accepted lines: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicate rows merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}.";
+   PreviewGrid.ItemsSource=result.RejectedCodes.Select(item=>new{Change="REJECTED",item.Code,item.Description,item.RowCount,item.Reason}).ToList();
+   await LoadCalendarAsync();
+  }
+  catch(Exception ex){StatusText.Text=$"Import failed; transaction was rolled back: {ex.Message}";}
+  finally{ImportSelectedButton.IsEnabled=_selectedRows.Count>0;}
+ }
+
+ private async void OpenDetails_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   if(CalendarGrid.SelectedItem is not DueCalendarItem selected)throw new InvalidOperationException("Select a due date in Conclusion first.");
+   decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
+   SelectedDueDateText.Text=selected.DueDate;
+   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(selected.DueDate,min,max);
+   MainTabs.SelectedIndex=2;
+   StatusText.Text=$"Loaded all transactions due {selected.DueDate}, including completed lines.";
+  }
+  catch(Exception ex){StatusText.Text=$"Details load failed: {ex.Message}";}
+ }
+
+ private async void SearchMember_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text);
+   DetailsGrid.ItemsSource=rows;SelectedDueDateText.Text="Member search";
+   MainTabs.SelectedIndex=2;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
+  }
+  catch(Exception ex){StatusText.Text=$"Search failed: {ex.Message}";}
+ }
+
+ private async void OpenCard_Click(object sender,RoutedEventArgs e)
+ {
+  if(DetailsGrid.SelectedItem is not PurchaseLineView selected){StatusText.Text="Select a purchase line first.";return;}
+  await LoadCardAsync(selected.InvoiceKey);
+ }
+
+ private async Task LoadCardAsync(string invoiceKey)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   _activeInvoiceKey=invoiceKey;var lines=await _workspace.GetInvoiceLinesAsync(invoiceKey);
+   if(lines.Count==0)throw new InvalidOperationException("Invoice not found.");
+   CardLinesGrid.ItemsSource=lines;CardLinesGrid.SelectedIndex=0;
+   var first=lines[0];CardTitleText.Text=$"{first.LoyaltyName} • Membership {first.MembershipId} • {first.TrxDate} {first.TrxTime}";
+   CardPhoneText.Text=$"Branch: {first.Branch} | Phone: {first.LoyaltyPhone} | Invoice net: {first.NetValueSum:N2}";
+   var follow=await _workspace.GetFollowUpAsync(invoiceKey);
+   FollowUpActionComboBox.SelectedItem=follow?.Action??"";
+   FollowUpNotesTextBox.Text=follow?.Notes??"";
+   InvoiceDueDatePicker.SelectedDate=DateOnly.TryParse(first.EffectiveDueDate,out var due)?due.ToDateTime(TimeOnly.MinValue):null;
+   MainTabs.SelectedIndex=3;StatusText.Text="Invoice card loaded.";
+  }
+  catch(Exception ex){StatusText.Text=$"Card load failed: {ex.Message}";}
+ }
+
+ private async Task RefreshCardAndCalendarAsync()
+ {
+  if(_activeInvoiceKey is null)return;
+  await LoadCardAsync(_activeInvoiceKey);
+  await LoadCalendarAsync();
+ }
+
+ private async void SaveFollowUp_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||_activeInvoiceKey is null)return;
+  try
+  {
+   var action=FollowUpActionComboBox.SelectedItem as string??"";
+   await _workspace.SaveFollowUpAsync(_activeInvoiceKey,action,FollowUpNotesTextBox.Text,CurrentUser);
+   StatusText.Text="Follow Up saved. Notes and Action are stored separately from sales lines.";
+  }
+  catch(Exception ex){StatusText.Text=$"Follow Up save failed: {ex.Message}";}
+ }
+
+ private async void MarkInvoiceComplete_Click(object sender,RoutedEventArgs e)=>await SetInvoiceStatusAsync("Complete");
+ private async void MarkInvoiceIncomplete_Click(object sender,RoutedEventArgs e)=>await SetInvoiceStatusAsync("Incomplete");
+ private async Task SetInvoiceStatusAsync(string status)
+ {
+  if(_workspace is null||_activeInvoiceKey is null)return;
+  try{await _workspace.SetInvoiceStatusAsync(_activeInvoiceKey,status,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text=$"Invoice manually set to {status}. Manual status overrides Auto Status.";}
+  catch(Exception ex){StatusText.Text=$"Status update failed: {ex.Message}";}
+ }
+
+ private async void ResetInvoice_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||_activeInvoiceKey is null)return;
+  if(MessageBox.Show("Delete all manual Status and Due Date overrides for this invoice and return to calculated values?","Reset invoice modifications",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  try{await _workspace.ResetInvoiceOverridesAsync(_activeInvoiceKey);await RefreshCardAndCalendarAsync();StatusText.Text="Invoice overrides reset. Auto Status and calculated Due Date are active again.";}
+  catch(Exception ex){StatusText.Text=$"Reset failed: {ex.Message}";}
+ }
+
+ private async void ApplyInvoiceDue_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||_activeInvoiceKey is null)return;
+  try
+  {
+   if(InvoiceDueDatePicker.SelectedDate is null)throw new InvalidOperationException("Choose a due date first.");
+   await _workspace.SetInvoiceDueDateAsync(_activeInvoiceKey,InvoiceDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   await RefreshCardAndCalendarAsync();StatusText.Text="Modified Due Date applied to every line in this invoice.";
+  }
+  catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
+ }
+
+ private async void MarkLineComplete_Click(object sender,RoutedEventArgs e)=>await SetSelectedLineStatusAsync("Complete");
+ private async void MarkLineIncomplete_Click(object sender,RoutedEventArgs e)=>await SetSelectedLineStatusAsync("Incomplete");
+ private async Task SetSelectedLineStatusAsync(string status)
+ {
+  if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
+  try{await _workspace.SetLineStatusAsync(line.PurchaseLineKey,status,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text=$"Selected line manually set to {status}.";}
+  catch(Exception ex){StatusText.Text=$"Line status update failed: {ex.Message}";}
+ }
+
+ private async void ResetLineStatus_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
+  try{await _workspace.ResetLineStatusAsync(line.PurchaseLineKey,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text="Manual status override removed; Auto Status restored.";}
+  catch(Exception ex){StatusText.Text=$"Line status reset failed: {ex.Message}";}
+ }
+
+ private async void ApplyLineDue_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
+  try
+  {
+   if(LineDueDatePicker.SelectedDate is null)throw new InvalidOperationException("Choose a due date first.");
+   await _workspace.SetLineDueDateAsync(line.PurchaseLineKey,LineDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   await RefreshCardAndCalendarAsync();StatusText.Text="Modified Due Date applied to selected purchase line.";
+  }
+  catch(Exception ex){StatusText.Text=$"Line due date update failed: {ex.Message}";}
+ }
+
+ private async void ResetLineDue_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
+  try{await _workspace.ResetLineDueDateAsync(line.PurchaseLineKey,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text="Line Modified Due Date removed; calculated Due Date restored.";}
+  catch(Exception ex){StatusText.Text=$"Line due date reset failed: {ex.Message}";}
+ }
+
+ private void OpenWhatsApp_Click(object sender,RoutedEventArgs e)
+ {
+  var line=CardLinesGrid.SelectedItem as PurchaseLineView??(CardLinesGrid.Items.Count>0?CardLinesGrid.Items[0] as PurchaseLineView:null);
+  var phone=new string((line?.LoyaltyPhone??"").Where(char.IsDigit).ToArray());
+  if(phone.Length<6){StatusText.Text="A valid customer phone number is not available.";return;}
+  try{Process.Start(new ProcessStartInfo("https://wa.me/"+phone){UseShellExecute=true});}
+  catch(Exception ex){StatusText.Text=$"Could not open WhatsApp: {ex.Message}";}
+ }
+
+ private static decimal? ParseOptionalDecimal(string value)
+ {
+  if(string.IsNullOrWhiteSpace(value))return null;
+  if(decimal.TryParse(value,NumberStyles.Any,CultureInfo.CurrentCulture,out var result))return result;
+  if(decimal.TryParse(value,NumberStyles.Any,CultureInfo.InvariantCulture,out result))return result;
+  throw new FormatException($"'{value}' is not a valid amount.");
+ }
  private static OpenFileDialog ExcelDialog(string title)=>new(){Filter="Excel Workbook (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",Multiselect=false,Title=title};
 }
