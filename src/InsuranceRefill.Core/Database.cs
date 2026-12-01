@@ -20,7 +20,7 @@ public sealed class Database
    AverageQuantity REAL NOT NULL DEFAULT 0,NetValueSum REAL NOT NULL DEFAULT 0,CalculatedDueDate TEXT NOT NULL DEFAULT '',
    PayloadJson TEXT NOT NULL DEFAULT '{}',UpdatedAt TEXT NOT NULL DEFAULT '',AutoStatus TEXT NOT NULL DEFAULT 'Incomplete');
   CREATE TABLE IF NOT EXISTS PurchaseLineOverrides(PurchaseLineKey TEXT PRIMARY KEY,ModifiedStatus TEXT NULL,ModifiedDueDate TEXT NULL,UpdatedAt TEXT NULL,UpdatedBy TEXT NULL);
-  CREATE TABLE IF NOT EXISTS ImportRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,StartedAt TEXT NOT NULL,SourceFiles TEXT NOT NULL,AcceptedRows INTEGER NOT NULL,RejectedRows INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS ImportRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,StartedAt TEXT NOT NULL,SourceFiles TEXT NOT NULL,AcceptedRows INTEGER NOT NULL,RejectedRows INTEGER NOT NULL,InsertedRows INTEGER NOT NULL DEFAULT 0,UpdatedRows INTEGER NOT NULL DEFAULT 0,DuplicateRowsMerged INTEGER NOT NULL DEFAULT 0,MilkRowsOmitted INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS MasterRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT NOT NULL,SourceFile TEXT NOT NULL,AddedCount INTEGER NOT NULL,RemovedCount INTEGER NOT NULL,TotalCodes INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS MilkRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT NOT NULL,SourceFile TEXT NOT NULL,TotalCodes INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS FollowUp(
@@ -38,6 +38,8 @@ public sealed class Database
    ["PurchaseLines","IsMilk","INTEGER NOT NULL DEFAULT 0"],["PurchaseLines","AverageQuantity","REAL NOT NULL DEFAULT 0"],
    ["PurchaseLines","NetValueSum","REAL NOT NULL DEFAULT 0"],["PurchaseLines","CalculatedDueDate","TEXT NOT NULL DEFAULT ''"],
    ["PurchaseLines","UpdatedAt","TEXT NOT NULL DEFAULT ''"],["PurchaseLines","AutoStatus","TEXT NOT NULL DEFAULT 'Incomplete'"],
+   ["ImportRuns","InsertedRows","INTEGER NOT NULL DEFAULT 0"],["ImportRuns","UpdatedRows","INTEGER NOT NULL DEFAULT 0"],
+   ["ImportRuns","DuplicateRowsMerged","INTEGER NOT NULL DEFAULT 0"],["ImportRuns","MilkRowsOmitted","INTEGER NOT NULL DEFAULT 0"],
    ["FollowUp","InvoiceKey","TEXT NOT NULL DEFAULT ''"],["FollowUp","Branch","TEXT NOT NULL DEFAULT ''"],
    ["FollowUp","LoyaltyPhone","TEXT NOT NULL DEFAULT ''"],["FollowUp","MembershipId","TEXT NOT NULL DEFAULT ''"],
    ["FollowUp","TrxDate","TEXT NOT NULL DEFAULT ''"],["FollowUp","TrxTime","TEXT NOT NULL DEFAULT ''"],

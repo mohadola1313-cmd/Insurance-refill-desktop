@@ -63,9 +63,11 @@ public sealed class RefillWorkspaceService(Database database)
  {
   query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID or mobile number.");
   var all=await ReadLinesAsync(null,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
-  return all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
-    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal)))
-    .OrderByDescending(x=>x.FullTrxTime).ThenBy(x=>x.ItemCode).ToList();
+  var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
+    (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
+  if(found.Select(x=>x.LoyaltyPhone).Distinct(StringComparer.Ordinal).Count()>50)
+   throw new InvalidOperationException("More than 50 customers match. Enter more of the Membership ID or mobile number.");
+  return found.OrderByDescending(x=>x.FullTrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
  public async Task<FollowUpView?> GetFollowUpAsync(string invoiceKey,CancellationToken ct=default)
@@ -111,8 +113,16 @@ public sealed class RefillWorkspaceService(Database database)
  }
  public async Task SetInvoiceStatusAsync(string invoiceKey,string status,string updatedBy,CancellationToken ct=default)
  {
-  var lines=await GetInvoiceLinesAsync(invoiceKey,ct);if(lines.Count==0)throw new InvalidOperationException("Invoice not found.");
-  foreach(var line in lines)await SetLineStatusAsync(line.PurchaseLineKey,status,updatedBy,ct);
+  if(status is not ("Complete" or "Incomplete"))throw new ArgumentException("Status must be Complete or Incomplete.");
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
+   INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
+   SELECT PurchaseLineKey,$status,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
+   ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+   """;
+  Add(cmd,"$status",status);Add(cmd,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(cmd,"$by",updatedBy);Add(cmd,"$invoice",invoiceKey);
+  var count=await cmd.ExecuteNonQueryAsync(ct);if(count==0)throw new InvalidOperationException("Invoice not found.");
+  await tx.CommitAsync(ct);
  }
  public Task SetLineDueDateAsync(string lineKey,string? newDueDate,string updatedBy,CancellationToken ct=default)
  {
@@ -122,8 +132,17 @@ public sealed class RefillWorkspaceService(Database database)
  }
  public async Task SetInvoiceDueDateAsync(string invoiceKey,string? newDueDate,string updatedBy,CancellationToken ct=default)
  {
-  var lines=await GetInvoiceLinesAsync(invoiceKey,ct);if(lines.Count==0)throw new InvalidOperationException("Invoice not found.");
-  foreach(var line in lines)await SetLineDueDateAsync(line.PurchaseLineKey,newDueDate,updatedBy,ct);
+  if(!string.IsNullOrWhiteSpace(newDueDate)&&!DateOnly.TryParseExact(newDueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+   throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(newDueDate));
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
+   INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedDueDate,UpdatedAt,UpdatedBy)
+   SELECT PurchaseLineKey,$due,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
+   ON CONFLICT(PurchaseLineKey) DO UPDATE SET ModifiedDueDate=excluded.ModifiedDueDate,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+   """;
+  Add(cmd,"$due",newDueDate??"");Add(cmd,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(cmd,"$by",updatedBy);Add(cmd,"$invoice",invoiceKey);
+  var count=await cmd.ExecuteNonQueryAsync(ct);if(count==0)throw new InvalidOperationException("Invoice not found.");
+  await tx.CommitAsync(ct);
  }
  public Task ResetLineStatusAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateOverrideAsync(lineKey,null,null,false,updatedBy,ct,true);
  public Task ResetLineDueDateAsync(string lineKey,string updatedBy,CancellationToken ct=default)=>UpdateOverrideAsync(lineKey,null,null,true,updatedBy,ct,true);

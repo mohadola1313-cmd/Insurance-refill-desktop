@@ -94,12 +94,12 @@ public sealed class ImportEngineService(Database database)
   var rejectedList=rejected.Select(x=>new RejectedCode(x.Key,x.Value.Description,x.Value.Count,
    x.Key=="[EMPTY CODE]"?"Missing item code":x.Key=="[INVALID IDENTITY]"?"Required transaction identity fields are missing or invalid":"Code not found in Master File")).ToList();
   var log=c.CreateCommand();log.Transaction=tx;
-  log.CommandText="INSERT INTO ImportRuns(StartedAt,SourceFiles,AcceptedRows,RejectedRows) VALUES($at,$files,$accepted,$rejected);";
+  log.CommandText="INSERT INTO ImportRuns(StartedAt,SourceFiles,AcceptedRows,RejectedRows,InsertedRows,UpdatedRows,DuplicateRowsMerged,MilkRowsOmitted) VALUES($at,$files,$accepted,$rejected,$inserted,$updated,$duplicates,$milk);";
   Add(log,"$at",now);Add(log,"$files",string.Join(" | ",rows.Select(x=>x.SourceFile).Distinct()));
-  Add(log,"$accepted",merged.Count);Add(log,"$rejected",rejectedList.Sum(x=>x.RowCount));
+  Add(log,"$accepted",valid.Count);Add(log,"$rejected",rejectedList.Sum(x=>x.RowCount));Add(log,"$inserted",inserted);Add(log,"$updated",updated);Add(log,"$duplicates",valid.Count-merged.Count);Add(log,"$milk",omittedMilk);
   await log.ExecuteNonQueryAsync(ct);
   await tx.CommitAsync(ct);
-  return new ImportEngineResult(rows.Count,merged.Count,inserted,updated,valid.Count-merged.Count,
+  return new ImportEngineResult(rows.Count,valid.Count,inserted,updated,valid.Count-merged.Count,
    rejectedList.Sum(x=>x.RowCount),omittedMilk,rejectedList,DateTimeOffset.Parse(now,CultureInfo.InvariantCulture));
  }
 
