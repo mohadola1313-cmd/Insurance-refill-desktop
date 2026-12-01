@@ -186,6 +186,31 @@ public sealed class RefillCoreTests
   finally{DeleteDb(path);DeleteDb(backup);}
  }
 
+ [Fact]
+ public async Task AdminRefillRuleSettingsArePersistedAndUsedForFutureImports()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var settings=new RefillRuleSettings(5m,31,3m,1.5m,2.5m,40,60,90);
+   var settingsService=new RefillRuleSettingsService(db);
+   await settingsService.SaveAsync(settings,"admin");
+   Assert.Equal(settings,await settingsService.GetCurrentAsync());
+
+   var rows=new[]
+   {
+    Sale("2026-10-01","001",5m,50m,"milk custom rule"),
+    Sale("2026-10-02","002",1.5m,15m,"nonmilk custom rule")
+   };
+   await new ImportEngineService(db).ImportAsync(rows,true);
+   var workspace=new RefillWorkspaceService(db);
+   Assert.Equal("2026-11-01",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-01"))).CalculatedDueDate);
+   Assert.Equal("2026-11-11",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02"))).CalculatedDueDate);
+  }
+  finally{DeleteDb(path);}
+ }
+
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
   new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"MEM001","Q1.xlsx");
  private static string Key(string date)=>RefillRules.BuildInvoiceKey("MEM001",$"{date} 10:00:00","B1");
