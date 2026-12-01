@@ -74,7 +74,7 @@ public sealed class RefillCoreTests
    Assert.Contains(calendar,x=>x.DueDate=="2026-10-26");
    Assert.Contains(calendar,x=>x.DueDate=="2026-10-30");
    Assert.Empty(await workspace.GetCalendarAsync("2026-10","B2"));
-   Assert.Equal(4,(await workspace.SearchMemberAsync("M1","B1")).Count);
+   Assert.Equal(4,(await workspace.SearchMemberAsync("MEM0","B1")).Count);
 
    await Assert.ThrowsAsync<InvalidOperationException>(()=>importer.ImportAsync(new[]{Sale("2026-10-01","002",1m,1m,"old")},true));
    var branchReject=await importer.ImportAsync(new[]{Sale("2026-10-06","002",1m,1m,"wrong branch")},true,"B2");Assert.Equal(1,branchReject.RejectedRows);
@@ -92,7 +92,7 @@ public sealed class RefillCoreTests
    var importer=new ImportEngineService(db);
    await importer.ImportAsync(new[]{Sale("2026-10-04","002",2m,20m,"sales")},true);
    var row=new LegacyFollowUpRow("followup.xlsx",2,"B1","0500000001","2026-12-27","2026-10-04","10:00:00",
-    "Test Member","M1","Not contacted","Legacy note","2026-10-05T10:00:00","old-user","Complete",
+    "Test Member","MEM001","Not contacted","Legacy note","2026-10-05T10:00:00","old-user","Complete",
     "2026-10-05T10:00:00","2027-01-05","2026-10-05T10:00:00","002");
    var migration=new LegacyFollowUpMigrationService(db);
    var result=await migration.ImportAsync(new[]{row},"followup.xlsx");
@@ -139,8 +139,8 @@ public sealed class RefillCoreTests
  }
 
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
-  new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"M1","Q1.xlsx");
- private static string Key(string date)=>RefillRules.BuildInvoiceKey("M1",$"{date} 10:00:00","B1");
+  new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"MEM001","Q1.xlsx");
+ private static string Key(string date)=>RefillRules.BuildInvoiceKey("MEM001",$"{date} 10:00:00","B1");
  private static async Task SeedReferencesAsync(Database db)
  {
   await using var c=await db.OpenAsync();var q=c.CreateCommand();
