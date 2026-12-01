@@ -99,6 +99,7 @@ public partial class MainWindow : Window
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
     _settingBranchScope=false;
     ManageUsersButton.Visibility=Visibility.Visible;
+    ManageRulesButton.Visibility=Visibility.Visible;
    }
    else
    {
@@ -135,6 +136,13 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
+ private void ManageRefillRules_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin"||_database is null)return;
+  var window=new RefillRulesWindow(new RefillRuleSettingsService(_database),_session.UserId){Owner=this};
+  window.ShowDialog();
+ }
+
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
@@ -150,10 +158,11 @@ public partial class MainWindow : Window
    {
     var master=await _masterManager.GetCurrentAsync();
     var milk=await _milkManager.GetCurrentAsync();
+    var rules=await new RefillRuleSettingsService(_database).GetCurrentAsync();
     if(master.Count==0)throw new InvalidOperationException("Load a valid Master workbook locally before publishing the central reference.");
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
-    var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
+    var version=await sync.PublishAsync(master,milk,rules,signIn.Identity.IdToken,_session.UserId);
     CentralReferenceVersionText.Text=version;
     StatusText.Text=$"Central reference published successfully. Version: {version}.";
     MessageBox.Show($"Published central reference version:\n{version}","Central publish complete",MessageBoxButton.OK,MessageBoxImage.Information);
