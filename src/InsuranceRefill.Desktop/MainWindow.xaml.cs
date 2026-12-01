@@ -68,6 +68,8 @@ public partial class MainWindow : Window
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
+   var localCentralVersion=await CentralReferenceSyncService.GetLocalVersionAsync(_database);
+   CentralReferenceVersionText.Text=string.IsNullOrWhiteSpace(localCentralVersion)?"Not synced":localCentralVersion;
    DatabaseLocationText.Text=_database.DatabasePath;
    _authService=new AuthService(_database);
    if(!await _authService.HasAdminAsync())
@@ -164,6 +166,7 @@ public partial class MainWindow : Window
     StatusText.Text="Publishing versioned Master and Milk reference data...";
     var version=await sync.PublishAsync(master,milk,rules,signIn.Identity.IdToken,_session.UserId);
     CentralReferenceVersionText.Text=version;
+    await CentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
     StatusText.Text=$"Central reference published successfully. Version: {version}.";
     MessageBox.Show($"Published central reference version:\n{version}","Central publish complete",MessageBoxButton.OK,MessageBoxImage.Information);
    }
