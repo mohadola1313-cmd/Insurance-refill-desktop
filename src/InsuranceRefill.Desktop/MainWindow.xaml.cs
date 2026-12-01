@@ -173,8 +173,8 @@ public partial class MainWindow : Window
 
  private async void DeletePeriod_Click(object sender,RoutedEventArgs e)
  {
-  if(_workspace is null||_session?.Role!="admin")
-  {StatusText.Text="Only an Admin can delete stored sales periods.";return;}
+  if(_workspace is null||_session is null)
+  {StatusText.Text="Sign in before deleting a stored sales period.";return;}
   try
   {
    if(DataFromDatePicker.SelectedDate is null||DataToDatePicker.SelectedDate is null)
@@ -457,6 +457,19 @@ public partial class MainWindow : Window
    StatusText.Text=$"Saved prescription from {selected.CreatedAt} opened. This is a stored snapshot, not a live invoice.";
   }
   catch(Exception ex){StatusText.Text=$"Could not open saved prescription: {ex.Message}";}
+ }
+
+ private async void InitializeLocalDatabase_Click(object sender,RoutedEventArgs e)
+ {
+  if(_database is null)return;
+  try
+  {
+   await _database.InitializeAsync();
+   DatabaseLocationText.Text=_database.DatabasePath;
+   await RefreshSalesRangeAsync();
+   StatusText.Text="Local SQLite database is initialized and ready. Existing records were preserved.";
+  }
+  catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}
  }
 
  private async void ChangePassword_Click(object sender,RoutedEventArgs e)
