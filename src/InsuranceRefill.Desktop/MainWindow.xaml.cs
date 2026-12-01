@@ -302,12 +302,19 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   if(CalendarGrid.SelectedItem is not DueCalendarItem selected)throw new InvalidOperationException("Select a due date in Conclusion first.");
+   var due=SelectedDueDateText.Text;
+   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+    throw new InvalidOperationException("Select a day in the calendar first.");
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   SelectedDueDateText.Text=selected.DueDate;
-   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(selected.DueDate,min,max,CurrentBranchScope);
+   var rows=await _workspace.GetDueLinesAsync(due,min,max,CurrentBranchScope);
+   DetailsGrid.ItemsSource=rows;
+   CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
+   {
+    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
+    return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
+   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
    MainTabs.SelectedIndex=2;
-   StatusText.Text=$"Loaded all transactions due {selected.DueDate}, including completed lines.";
+   StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
   }
   catch(Exception ex){StatusText.Text=$"Details load failed: {ex.Message}";}
  }
