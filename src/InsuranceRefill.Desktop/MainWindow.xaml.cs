@@ -99,6 +99,7 @@ public partial class MainWindow : Window
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
     DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
    }
+   await RefreshSalesRangeAsync();
    await LoadCalendarAsync();
    StatusText.Text="Database ready. Data access is restricted to the signed-in account's authorized scope.";
   }
@@ -108,7 +109,7 @@ public partial class MainWindow : Window
  private async void BranchScope_SelectionChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
  {
   if(_settingBranchScope||_workspace is null||string.IsNullOrWhiteSpace(MonthTextBox.Text))return;
-  try{await LoadCalendarAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
+  try{await LoadCalendarAsync();await RefreshSalesRangeAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
  }
  private async void ManageUsers_Click(object sender,RoutedEventArgs e)
  {
@@ -155,6 +156,37 @@ public partial class MainWindow : Window
    StatusText.Text=$"Monthly dashboard loaded for {month}; comparison uses the previous calendar month.";
   }
   catch(Exception ex){StatusText.Text=$"Dashboard load failed: {ex.Message}";}
+ }
+
+ private async Task RefreshSalesRangeAsync()
+ {
+  if(_workspace is null)return;
+  var range=await _workspace.GetSalesDataRangeAsync(CurrentBranchScope);
+  DataRangeText.Text=range.LineCount==0?"No sales lines are stored in this scope.":
+   $"Stored period: {range.FromDate} → {range.ToDate}  •  {range.LineCount:N0} purchase lines  •  {range.InvoiceCount:N0} invoices";
+  if(DateOnly.TryParseExact(range.FromDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var from))
+   DataFromDatePicker.SelectedDate=from.ToDateTime(TimeOnly.MinValue);
+  if(DateOnly.TryParseExact(range.ToDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var to))
+   DataToDatePicker.SelectedDate=to.ToDateTime(TimeOnly.MinValue);
+ }
+
+ private async void DeletePeriod_Click(object sender,RoutedEventArgs e)
+ {
+  if(_workspace is null||_session?.Role!="admin")
+  {StatusText.Text="Only an Admin can delete stored sales periods.";return;}
+  try
+  {
+   if(DataFromDatePicker.SelectedDate is null||DataToDatePicker.SelectedDate is null)
+    throw new InvalidOperationException("Choose both From and To dates.");
+   var from=DataFromDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   var to=DataToDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   if(MessageBox.Show($"Delete all sales lines from {from} through {to} in the selected data scope?\n\nFollow Up notes/actions and saved prescription snapshots will be preserved. This cannot be undone without a database backup.",
+    "Confirm sales period deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+   var deleted=await _workspace.DeletePeriodAsync(from,to,CurrentBranchScope);
+   await RefreshSalesRangeAsync();await LoadCalendarAsync();
+   StatusText.Text=$"Deleted {deleted:N0} sales lines. Follow Up and saved prescription records were preserved.";
+  }
+  catch(Exception ex){StatusText.Text=$"Delete period failed: {ex.Message}";}
  }
 
  private async Task LoadCalendarAsync()
@@ -326,7 +358,7 @@ public partial class MainWindow : Window
    var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
    StatusText.Text=$"Import completed. Accepted lines: {result.AcceptedRows:N0} | Inserted: {result.InsertedRows:N0} | Updated: {result.UpdatedRows:N0} | Duplicate rows merged: {result.DuplicateRowsMerged:N0} | Rejected: {result.RejectedRows:N0} | Milk omitted: {result.MilkRowsOmitted:N0}.";
    PreviewGrid.ItemsSource=result.RejectedCodes.Select(item=>new{Change="REJECTED",item.Code,item.Description,item.RowCount,item.Reason}).ToList();
-   await LoadCalendarAsync();
+   await LoadCalendarAsync();await RefreshSalesRangeAsync();
   }
   catch(Exception ex){StatusText.Text=$"Import failed; transaction was rolled back: {ex.Message}";}
   finally{ImportSelectedButton.IsEnabled=_selectedRows.Count>0;}

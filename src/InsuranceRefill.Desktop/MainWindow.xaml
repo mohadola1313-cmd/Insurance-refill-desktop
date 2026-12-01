@@ -55,14 +55,26 @@
         </WrapPanel>
        </StackPanel>
       </Border>
+      <Border Padding="14" Margin="0,0,0,12" Background="White" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
+       <StackPanel>
+        <TextBlock Text="Stored sales data" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock Name="DataRangeText" Text="No sales data loaded." Foreground="#64748B" Margin="0,5,0,10"/>
+        <WrapPanel VerticalAlignment="Center">
+         <TextBlock Text="Delete from:" VerticalAlignment="Center" Margin="0,0,5,0"/><DatePicker Name="DataFromDatePicker" Width="145"/>
+         <TextBlock Text="to:" VerticalAlignment="Center" Margin="12,0,5,0"/><DatePicker Name="DataToDatePicker" Width="145"/>
+         <Button Content="Delete selected period" Background="#B42318" Margin="12,0,0,0" Click="DeletePeriod_Click"/>
+        </WrapPanel>
+        <TextBlock Text="Deleting sales lines does not delete Follow Up notes, actions, or saved prescription snapshots." Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
       <Border Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
        <StackPanel>
         <TextBlock Text="Q1 / Q2 Sales Import" FontSize="17" FontWeight="SemiBold"/>
         <WrapPanel Margin="0,8,0,0">
-         <Button Content="Select Q1" Padding="14,7" Margin="0,0,8,0" Click="SelectQ1_Click"/>
-         <Button Content="Select Q2" Padding="14,7" Margin="0,0,12,0" Click="SelectQ2_Click"/>
+         <Button Content="⬆  Select Q1" Padding="14,7" Margin="0,0,8,0" Click="SelectQ1_Click"/>
+         <Button Content="⬆  Select Q2" Padding="14,7" Margin="0,0,12,0" Click="SelectQ2_Click"/>
          <CheckBox Name="KeepMilkCheckBox" Content="Keep Milk" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
-         <Button Name="ImportSelectedButton" Content="Validate &amp; Import Selected Files" Padding="16,7" IsEnabled="False" Click="ImportSelected_Click"/>
+         <Button Name="ImportSelectedButton" Content="Save &amp; Revise • Import selected files" Padding="16,7" IsEnabled="False" Click="ImportSelected_Click"/>
         </WrapPanel>
         <TextBlock Name="Q1PathText" Margin="0,8,0,0" Text="Q1: not selected"/>
         <TextBlock Name="Q2PathText" Margin="0,3,0,0" Text="Q2: not selected"/>

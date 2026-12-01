@@ -17,6 +17,7 @@ public sealed record PurchaseLineView(
  public string EffectiveStatus=>string.IsNullOrWhiteSpace(ModifiedStatus)?AutoStatus:ModifiedStatus!;
 }
 public sealed record DueCalendarItem(string DueDate,int IncompleteCustomers,int InvoiceCount,int LineCount);
+public sealed record SalesDataRange(string FromDate,string ToDate,int LineCount,int InvoiceCount);
 public sealed record MonthlyAnalyticsSummary(string Month,int Total,int Complete,int Incomplete,int Approved,decimal TotalValue,decimal ApprovedValue,IReadOnlyDictionary<int,int> Actions);
 public sealed record SavedPrescriptionSummary(string Id,string InvoiceKey,string MembershipId,string Branch,string LoyaltyPhone,string LoyaltyName,string DueDate,string CreatedAt,string CreatedBy,int LineCount);
 public sealed record SavedPrescriptionLine(string ItemCode,string Description,decimal Quantity,decimal PreNetValue);
@@ -189,6 +190,30 @@ public sealed class RefillWorkspaceService(Database database)
   Add(cmd,"$key",lineKey);Add(cmd,"$at",now);Add(cmd,"$by",updatedBy);
   if(dueField&&!reset)Add(cmd,"$due",due??"");if(!dueField&&!reset)Add(cmd,"$status",status??"");
   await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+ }
+
+ public async Task<SalesDataRange> GetSalesDataRangeAsync(string? branch=null,CancellationToken ct=default)
+ {
+  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="SELECT COALESCE(MIN(NULLIF(TrxDate,'')),''),COALESCE(MAX(NULLIF(TrxDate,'')), ''),COUNT(*),COUNT(DISTINCT InvoiceKey) FROM PurchaseLines WHERE ($branch IS NULL OR Branch=$branch COLLATE NOCASE);";
+  Add(cmd,"$branch",branch);await using var rd=await cmd.ExecuteReaderAsync(ct);
+  if(!await rd.ReadAsync(ct))return new SalesDataRange("","",0,0);
+  return new SalesDataRange(rd.GetString(0),rd.GetString(1),rd.GetInt32(2),rd.GetInt32(3));
+ }
+
+ public async Task<int> DeletePeriodAsync(string fromDate,string toDate,string? branch=null,CancellationToken ct=default)
+ {
+  if(!DateOnly.TryParseExact(fromDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var from)||
+     !DateOnly.TryParseExact(toDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var to)||from>to)
+   throw new ArgumentException("Choose a valid date range; From must not be after To.");
+  await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  var overrides=c.CreateCommand();overrides.Transaction=tx;
+  overrides.CommandText="DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE TrxDate BETWEEN $from AND $to AND ($branch IS NULL OR Branch=$branch COLLATE NOCASE));";
+  Add(overrides,"$from",fromDate);Add(overrides,"$to",toDate);Add(overrides,"$branch",branch);await overrides.ExecuteNonQueryAsync(ct);
+  var delete=c.CreateCommand();delete.Transaction=tx;
+  delete.CommandText="DELETE FROM PurchaseLines WHERE TrxDate BETWEEN $from AND $to AND ($branch IS NULL OR Branch=$branch COLLATE NOCASE);";
+  Add(delete,"$from",fromDate);Add(delete,"$to",toDate);Add(delete,"$branch",branch);
+  var count=await delete.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);return count;
  }
 
  public async Task<MonthlyAnalyticsSummary> GetMonthlyAnalyticsAsync(string month,string? branch=null,CancellationToken ct=default)
