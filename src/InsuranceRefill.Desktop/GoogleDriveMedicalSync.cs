@@ -9,7 +9,7 @@ namespace InsuranceRefill.Desktop;
 public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
 {
  public const string RootFolderId="1nQRyCCyC8IS7oUwiTv073dQFcIJZ4MhL";
- private static readonly string[] Scopes=[DriveService.Scope.DriveFile,DriveService.Scope.DriveMetadataReadonly];
+ private static readonly string[] Scopes=[DriveService.Scope.Drive];
  private static readonly string CredentialsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","google-oauth-client.json");
  private static readonly string TokenPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","GoogleDriveToken");
 
