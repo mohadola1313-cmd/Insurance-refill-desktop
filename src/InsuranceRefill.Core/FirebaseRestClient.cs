@@ -39,7 +39,8 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         if(response.StatusCode==HttpStatusCode.NotFound)return null;
         var body=await response.Content.ReadAsStringAsync(ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore read failed: {FriendlyError(body)}");
-        return JsonNode.Parse(body)?["fields"]?.AsObject();
+        var fields=JsonNode.Parse(body)?["fields"]?.AsObject();
+        return fields is null?null:DecodeFields(fields);
     }
 
     public async Task<IReadOnlyList<FirestoreDocument>> ListDocumentsAsync(string collectionPath,string idToken,CancellationToken ct=default)
@@ -56,7 +57,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             var root=JsonNode.Parse(body)?.AsObject();
             if(root?["documents"] is JsonArray docs)
                 foreach(var item in docs.OfType<JsonObject>())
-                    result.Add(new FirestoreDocument(item["name"]?.GetValue<string>()??"",item["fields"]?.AsObject()??new JsonObject()));
+                    result.Add(new FirestoreDocument(item["name"]?.GetValue<string>()??"",DecodeFields(item["fields"]?.AsObject()??new JsonObject())));
             pageToken=root?["nextPageToken"]?.GetValue<string>();
         }while(!string.IsNullOrEmpty(pageToken));
         return result;
@@ -77,12 +78,8 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         var docs=await ListDocumentsAsync(collectionPath,idToken,ct);var result=new List<JsonObject>();
         foreach(var doc in docs)
         {
-            if(doc.Fields["items"]?["arrayValue"]?["values"] is not JsonArray values)continue;
-            foreach(var value in values.OfType<JsonObject>())
-            {
-                if(value["mapValue"]?["fields"] is JsonObject fields)
-                    result.Add(DecodeFields(fields));
-            }
+            if(doc.Fields["items"] is not JsonArray values)continue;
+            foreach(var value in values.OfType<JsonObject>())result.Add((JsonObject)value.DeepClone());
         }
         return result;
     }
