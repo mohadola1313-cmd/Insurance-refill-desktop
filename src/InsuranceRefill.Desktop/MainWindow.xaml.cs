@@ -9,6 +9,7 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -166,7 +167,14 @@ public partial class MainWindow : Window
    var due=SelectedDueDateText.Text;
    if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
     throw new InvalidOperationException("Select a day in the calendar first.");
-   DetailsGrid.ItemsSource=await _workspace.GetDueLinesAsync(due,null,null,CurrentBranchScope);
+   var dayLines=await _workspace.GetDueLinesAsync(due,null,null,CurrentBranchScope);
+   DetailsGrid.ItemsSource=dayLines;
+   CardsItemsControl.ItemsSource=dayLines.GroupBy(x=>x.InvoiceKey).Select(g=>
+   {
+    var first=g.First();
+    var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
+    return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status);
+   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
    MainTabs.SelectedIndex=2;
    StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
   }
@@ -314,6 +322,12 @@ public partial class MainWindow : Window
    MainTabs.SelectedIndex=2;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
   catch(Exception ex){StatusText.Text=$"Search failed: {ex.Message}";}
+ }
+
+ private async void OpenInvoiceCard_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is System.Windows.Controls.Button button&&button.Tag is string invoiceKey)
+   await LoadCardAsync(invoiceKey);
  }
 
  private async void OpenCard_Click(object sender,RoutedEventArgs e)
