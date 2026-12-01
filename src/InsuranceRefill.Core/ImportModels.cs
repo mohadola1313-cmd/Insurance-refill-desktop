@@ -2,6 +2,7 @@ namespace InsuranceRefill.Core;
 
 public sealed record IncomingSaleRow(
     string ReceiptNumber,
+    string Branch,
     string TrxMonth,
     string TrxDate,
     string TrxTime,
@@ -14,11 +15,7 @@ public sealed record IncomingSaleRow(
     string MembershipId,
     string SourceFile);
 
-public sealed record RejectedCode(
-    string Code,
-    string Description,
-    int RowCount,
-    string Reason);
+public sealed record RejectedCode(string Code, string Description, int RowCount, string Reason);
 
 public sealed record ImportValidationResult(
     IReadOnlyList<IncomingSaleRow> AcceptedRows,
