@@ -154,6 +154,7 @@ public partial class MainWindow : Window
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
     var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
+    CentralReferenceVersionText.Text=version;
     StatusText.Text=$"Central reference published successfully. Version: {version}.";
     MessageBox.Show($"Published central reference version:\n{version}","Central publish complete",MessageBoxButton.OK,MessageBoxImage.Information);
    }
