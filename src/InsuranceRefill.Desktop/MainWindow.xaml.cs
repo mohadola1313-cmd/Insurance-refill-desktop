@@ -15,7 +15,7 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
- private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,bool HasModifiedDueDate)
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate)
  {
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
@@ -397,7 +397,7 @@ public partial class MainWindow : Window
   CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate));
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate));
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
@@ -864,7 +864,7 @@ public partial class MainWindow : Window
   var filter=ShowExportOptions(title);if(filter is null)return;
   rows=ApplyExportFilters(rows,filter);
   if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
+  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead&&x.Name is not ("AvailableActions" or "DueDateValue" or "HasModifiedDueDate" or "IsComplete")).ToArray();
   if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
   var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
   if(dialog.ShowDialog()!=true)return;
