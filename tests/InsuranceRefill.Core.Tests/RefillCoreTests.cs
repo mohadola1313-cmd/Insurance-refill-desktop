@@ -305,6 +305,69 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task MasterRefreshPreservesSalesAndFollowUpWhileReplacingReferenceCodes()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var invoiceKey=Key("2026-10-02");
+   await new ImportEngineService(db).ImportAsync(new[]{Sale("2026-10-02","002",1m,10m,"master refresh")},true);
+   var workspace=new RefillWorkspaceService(db);
+   await workspace.SetLineStatusAsync(Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey)).PurchaseLineKey,"Complete","admin");
+   await workspace.SaveFollowUpAsync(invoiceKey,"Contacted with no answer","Keep this note","admin");
+
+   var result=await new MasterManagerService(db).CommitAsync(new[]{
+    new MasterCode("002","Updated product"),new MasterCode("003","New product")
+   },"master-update.xlsx");
+
+   Assert.Equal(1,result.Added);
+   Assert.Equal(1,result.Removed);
+   Assert.Equal(2,result.TotalCodes);
+   Assert.Equal(new[]{"002","003"},(await new MasterManagerService(db).GetCurrentAsync()).Select(x=>x.Code).ToArray());
+   var line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal("Complete",line.EffectiveStatus);
+   Assert.Equal("Contacted with no answer",line.Action);
+   Assert.Equal("Keep this note",line.Notes);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task MasterComparisonNormalizesLegacyCodesBeforeBuildingComparisonMap()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();
+    q.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('abc','lower','now'),(' ABC ','spaced','now');";
+    await q.ExecuteNonQueryAsync();
+   }
+   var diff=await new MasterManagerService(db).CompareAsync(new[]{new MasterCode("ABC")});
+   Assert.Equal(0,diff.AddedCount);
+   Assert.Equal(0,diff.RemovedCount);
+   Assert.Single(diff.Unchanged);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task EmptyMasterRefreshIsRejectedWithoutDeletingCurrentCodes()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>new MasterManagerService(db).CommitAsync(Array.Empty<MasterCode>(),"empty.xlsx"));
+   Assert.Equal(new[]{"001","002"},(await new MasterManagerService(db).GetCurrentAsync()).Select(x=>x.Code).ToArray());
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task AdminRefillRuleSettingsArePersistedAndUsedForFutureImports()
  {
   var path=TempDb();var db=new Database(path);
