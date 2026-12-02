@@ -15,12 +15,12 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
- private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate)
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate,string InvoiceColor)
  {
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
  }
- private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate);
+ private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate,string InvoiceColor);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -483,11 +483,13 @@ public partial class MainWindow : Window
 
  private static IReadOnlyList<ConclusionSummary> BuildConclusionRows(IEnumerable<PurchaseLineView> rows)
  {
-  return rows.GroupBy(x=>x.InvoiceKey).Select(g=>
+  var groups=rows.GroupBy(x=>x.InvoiceKey).ToList();
+  var colors=groups.Select((g,i)=>(g.Key,Color:HistoryInvoiceColor(i))).ToDictionary(x=>x.Key,x=>x.Color,StringComparer.Ordinal);
+  return groups.Select(g=>
   {
    var first=g.First();
    return new ConclusionSummary(g.Key,first.MembershipId,first.LoyaltyPhone,first.LoyaltyName,first.TrxDate,
-    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)));
+    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)),colors[g.Key]);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
@@ -510,13 +512,15 @@ public partial class MainWindow : Window
  private void BindExploreRows(IReadOnlyList<PurchaseLineView> rows)
  {
   _exploreSnapshot.Merge(rows);
-  _visibleExploreRows=rows.ToList();
-  DetailsGrid.ItemsSource=rows;
+  var groups=rows.GroupBy(x=>x.InvoiceKey).ToList();
+  var invoiceColors=groups.Select((g,i)=>(g.Key,Color:HistoryInvoiceColor(i))).ToDictionary(x=>x.Key,x=>x.Color,StringComparer.Ordinal);
+  _visibleExploreRows=rows.Select(row=>row with { HistoryInvoiceColor=invoiceColors[row.InvoiceKey] }).ToList();
+  DetailsGrid.ItemsSource=_visibleExploreRows;
   ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
-  _allCards=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
+  _allCards=groups.Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate));
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate),invoiceColors[g.Key]);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
   _cardsPageIndex=Math.Clamp(_cardsPageIndex,0,Math.Max(0,(_allCards.Count-1)/CardsPerPage));
   ShowCardsPage();
@@ -582,7 +586,7 @@ public partial class MainWindow : Window
  {
   // Golden-angle hue spacing keeps adjacent invoices visually distinct without cycling a fixed palette.
   var hue=(index*137.50776405003785)%360.0;
-  const double saturation=0.48, lightness=0.78;
+  const double saturation=0.42, lightness=0.30;
   var chroma=(1-Math.Abs(2*lightness-1))*saturation;
   var h=hue/60.0;var secondary=chroma*(1-Math.Abs(h%2-1));
   double r=0,g=0,b=0;
