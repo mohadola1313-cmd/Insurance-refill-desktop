@@ -137,7 +137,7 @@ public sealed class MedicalDocumentsService(Database database)
 
  public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
-  if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
+  if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
   if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);
