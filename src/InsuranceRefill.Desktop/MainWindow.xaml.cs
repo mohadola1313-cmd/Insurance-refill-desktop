@@ -311,7 +311,7 @@ public partial class MainWindow : Window
    };
    CalendarDaysPanel.Children.Add(button);
   }
-  StatusText.Text=$"Calendar loaded for {month}. Yellow = incomplete customers; green = all due invoices complete.";
+  StatusText.Text=$"Calendar loaded for {month}.";
  }
 
  private async void ExploreSelectedDay_Click(object sender,RoutedEventArgs e)
