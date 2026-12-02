@@ -35,7 +35,7 @@ public sealed class LegacyFollowUpMigrationService(Database database)
   var full=dt.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture);var member=r.MembershipId.Trim();
   if(member.Length==0)
   {
-   var fallback=c.CreateCommand();fallback.Transaction=tx;fallback.CommandText="SELECT DISTINCT MembershipId FROM PurchaseLines WHERE Branch=$b AND LoyaltyPhone=$p AND TrxDate=$d AND TrxTime=$t;";
+   var fallback=c.CreateCommand();fallback.Transaction=tx;fallback.CommandText="SELECT DISTINCT MembershipId FROM PurchaseLines WHERE Branch=$b COLLATE NOCASE AND LoyaltyPhone=$p AND TrxDate=$d AND TrxTime=$t;";
    Add(fallback,"$b",r.Branch);Add(fallback,"$p",r.LoyaltyPhone);Add(fallback,"$d",r.TrxDate);Add(fallback,"$t",r.TrxTime);
    var found=new List<string>();await using(var rd=await fallback.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))found.Add(rd.GetString(0));
    if(found.Count!=1)return(false,false,false,"Membership ID missing or transaction is ambiguous.");member=found[0];
