@@ -23,9 +23,9 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   return new DriveService(new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Insurance Refill Desktop Medical Documents"});
  }
 
- public async Task<int> UploadPendingAsync(CancellationToken ct=default)
+ public async Task<int> UploadPendingAsync(string branch,CancellationToken ct=default)
  {
-  var drive=await ConnectAsync(ct);var pending=await documents.GetPendingUploadsAsync(ct);var uploaded=0;
+  var drive=await ConnectAsync(ct);var pending=await documents.GetPendingUploadsAsync(branch,ct);var uploaded=0;
   foreach(var doc in pending)
   {
    ct.ThrowIfCancellationRequested();
@@ -54,40 +54,70 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   if(!string.IsNullOrWhiteSpace(verified.DriveFileId))
   {
    var drive=await ConnectAsync(ct);
+   var cloud=await drive.Files.Get(verified.DriveFileId).ExecuteAsync(ct);
+   var props=cloud.AppProperties;
+   if(cloud.Trashed==true||cloud.Parents?.Contains(RootFolderId)!=true||
+      props is null||
+      !props.TryGetValue("documentId",out var cloudDocumentId)||cloudDocumentId!=verified.DocumentId||
+      !props.TryGetValue("membershipId",out var cloudMember)||!string.Equals(cloudMember,verified.MembershipId,StringComparison.OrdinalIgnoreCase)||
+      !props.TryGetValue("branch",out var cloudBranch)||!string.Equals(cloudBranch,verified.Branch,StringComparison.OrdinalIgnoreCase))
+    throw new UnauthorizedAccessException("The Google Drive file identity or branch metadata does not match the selected medical document. Cloud deletion was blocked.");
    await drive.Files.Delete(verified.DriveFileId).ExecuteAsync(ct);
   }
   await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,actorUser,ct);
  }
 
- public async Task<int> DownloadRemoteAsync(CancellationToken ct=default)
+ public async Task<int> DownloadRemoteAsync(string branch,CancellationToken ct=default)
  {
-  var drive=await ConnectAsync(ct);var list=drive.Files.List();list.Q=" '"+RootFolderId+"' in parents and trashed=false";
-  list.PageSize=1000;list.Fields="files(id,name,mimeType,size,appProperties),nextPageToken";
-  var remote=await list.ExecuteAsync(ct);var count=0;
-  foreach(var file in remote.Files??[])
+  if(string.IsNullOrWhiteSpace(branch))throw new ArgumentException("An authorized branch is required for medical-document synchronization.");
+  var drive=await ConnectAsync(ct);var count=0;string? pageToken=null;
+  do
   {
-   ct.ThrowIfCancellationRequested();
-   var props=file.AppProperties;
-   if(props is null||!props.TryGetValue("documentId",out var id)||!props.TryGetValue("membershipId",out var member))continue;
-   var branch=GetProp(props,"branch","");var type=GetProp(props,"documentType","Other");
-   var name=GetProp(props,"originalName",file.Name);var ext=Path.GetExtension(name);
-   if(!new[]{".pdf",".jpg",".jpeg",".png"}.Contains(ext,StringComparer.OrdinalIgnoreCase))continue;
-   var folder=Path.Combine(documents.StorageRoot,Safe(branch),Safe(member));Directory.CreateDirectory(folder);
-   var local=Path.Combine(folder,id+ext.ToLowerInvariant());
-   if(!System.IO.File.Exists(local))
+   var list=drive.Files.List();list.Q="'"+RootFolderId+"' in parents and trashed=false";
+   list.PageSize=1000;list.PageToken=pageToken;list.Fields="files(id,name,mimeType,size,parents,appProperties,trashed),nextPageToken";
+   var remote=await list.ExecuteAsync(ct);
+   foreach(var file in remote.Files??[])
    {
-    await using var output=new FileStream(local,FileMode.Create,FileAccess.Write,FileShare.None);
-    await drive.Files.Get(file.Id).DownloadAsync(output,ct);
+    ct.ThrowIfCancellationRequested();
+    var props=file.AppProperties;
+    if(file.Trashed==true||props is null||
+       !props.TryGetValue("documentId",out var id)||string.IsNullOrWhiteSpace(id)||
+       !props.TryGetValue("membershipId",out var member)||string.IsNullOrWhiteSpace(member)||
+       !props.TryGetValue("branch",out var remoteBranch)||
+       !string.Equals(remoteBranch,branch.Trim(),StringComparison.OrdinalIgnoreCase))continue;
+    var type=GetProp(props,"documentType","Other");
+    var name=GetProp(props,"originalName",file.Name);var ext=Path.GetExtension(name);
+    if(!new[]{".pdf",".jpg",".jpeg",".png"}.Contains(ext,StringComparer.OrdinalIgnoreCase))continue;
+    if(file.Size is >25L*1024*1024)continue;
+    var folder=Path.Combine(documents.StorageRoot,Safe(remoteBranch),Safe(member));Directory.CreateDirectory(folder);
+    var local=Path.Combine(folder,id+ext.ToLowerInvariant());
+    if(!System.IO.File.Exists(local))
+    {
+     await using var output=new FileStream(local,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+     await drive.Files.Get(file.Id).DownloadAsync(output,ct);
+    }
+    var actualSize=new FileInfo(local).Length;
+    if(actualSize==0||actualSize>25L*1024*1024)
+    {if(System.IO.File.Exists(local))System.IO.File.Delete(local);continue;}
+    var expectedHash=GetProp(props,"sha256","");
+    if(!string.IsNullOrWhiteSpace(expectedHash))
+    {
+     await using var input=new FileStream(local,FileMode.Open,FileAccess.Read,FileShare.Read);
+     var actualHash=Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input,ct));
+     if(!string.Equals(actualHash,expectedHash,StringComparison.OrdinalIgnoreCase))
+     {System.IO.File.Delete(local);continue;}
+    }
+    await documents.ImportDownloadedAsync(id,remoteBranch,member,type,name,file.MimeType??"application/octet-stream",actualSize,expectedHash,file.Id,local,ct);count++;
    }
-   await documents.ImportDownloadedAsync(id,branch,member,type,name,file.MimeType??"application/octet-stream",file.Size??new FileInfo(local).Length,GetProp(props,"sha256",""),file.Id,local,ct);count++;
-  }
+   pageToken=remote.NextPageToken;
+  }while(!string.IsNullOrWhiteSpace(pageToken));
   return count;
  }
 
- public async Task<int> SyncAsync(CancellationToken ct=default)
+ public async Task<int> SyncAsync(string branch,CancellationToken ct=default)
  {
-  var downloaded=await DownloadRemoteAsync(ct);
-  var uploaded=await UploadPendingAsync(ct);
+  var downloaded=await DownloadRemoteAsync(branch,ct);
+  var uploaded=await UploadPendingAsync(branch,ct);
   return downloaded+uploaded;
  }
  private static string GetProp(IDictionary<string,string> values,string key,string fallback)=>values.TryGetValue(key,out var value)?value:fallback;
