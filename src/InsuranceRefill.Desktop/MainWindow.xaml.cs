@@ -325,6 +325,7 @@ public partial class MainWindow : Window
    if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
     throw new InvalidOperationException("Select a day in the calendar first.");
    var dayLines=await _workspace.GetDueLinesAsync(due,null,null,CurrentBranchScope);
+   _exploreSnapshot.Replace(dayLines);_snapshotCompleteInvoices.Clear();
    BindExploreRows(dayLines);
    MainTabs.SelectedIndex=2;
    StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
@@ -525,6 +526,7 @@ public partial class MainWindow : Window
     throw new InvalidOperationException("Select a day in the calendar first.");
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
    var rows=await _workspace.GetDueLinesAsync(due,min,max,CurrentBranchScope);
+   _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
    BindExploreRows(rows);
    MainTabs.SelectedIndex=3;
    StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
@@ -538,6 +540,7 @@ public partial class MainWindow : Window
   try
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
+   _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
    BindExploreRows(rows);SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
@@ -933,10 +936,12 @@ public partial class MainWindow : Window
   var effectiveDueDate=invoiceLines[0].EffectiveDueDate;
   if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
   {
-   // Keep the updated invoice visible instead of leaving it behind the old due-date filter.
+   // Re-filter the already-loaded snapshot; do not reread PurchaseLines/FollowUp after a save.
    SelectedDueDateText.Text=effectiveDueDate;
    MonthTextBox.Text=effectiveDueDate[..7];
-   var rows=await _workspace.GetDueLinesAsync(effectiveDueDate,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope);
+   var min=ParseOptionalDecimal(MinValueTextBox.Text);var max=ParseOptionalDecimal(MaxValueTextBox.Text);
+   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==effectiveDueDate&&
+    (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
    await LoadCalendarAsync();
   }
@@ -953,6 +958,7 @@ public partial class MainWindow : Window
   try
   {
    await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,null,CurrentUser);
+   _exploreSnapshot.UpdateInvoiceDueDate(customer.InvoiceKey,null);
    await RefreshAfterCardDueDateChangeAsync(customer.InvoiceKey);
    StatusText.Text="Modified Due Date reset. The calculated due date is active again.";
   }
