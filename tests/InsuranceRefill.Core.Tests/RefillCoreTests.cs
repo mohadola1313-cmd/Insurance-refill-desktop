@@ -819,4 +819,41 @@ public sealed class RefillCoreTests
  }
  private static string TempDb()=>Path.Combine(Path.GetTempPath(),$"InsuranceRefill-{Guid.NewGuid():N}.db");
  private static void DeleteDb(string path){foreach(var suffix in new[]{"","-wal","-shm"})try{File.Delete(path+suffix);}catch{}}
+
+ [Fact]
+ public void ExploreSnapshotUsesPurchaseLineKeyAndAppliesInvoiceAndLineChanges()
+ {
+  PurchaseLineView Make(string key,string invoice,string item)=>new(
+   key,invoice,"MEM001","B1","2026-10-01 10:00:00","2026-10-01","10:00:00",
+   "Test Member","0500000001",item,"Test product",1m,10m,1m,10m,false,
+   "2026-10-29",null,null,"Incomplete",null,"now",null)
+   {InvoicePreNetSum=10m};
+  var one=Make("line-1","invoice-1","002");
+  var two=Make("line-2","invoice-1","003");
+  var other=Make("line-3","invoice-2","004");
+  var cache=new ExploreSnapshot();
+  cache.Replace(new[]{one,two,other});
+  cache.Merge(new[]{one with {Notes="Saved note",Action="Not contacted"}});
+  Assert.Equal(3,cache.Count);
+  Assert.Single(cache.Rows.Where(x=>x.PurchaseLineKey=="line-1"));
+  cache.UpdateInvoiceStatus("invoice-1","Complete");
+  cache.UpdateInvoiceDueDate("invoice-1","2027-01-15");
+  cache.UpdateFollowUp("invoice-1","Not contacted","Saved note");
+  cache.UpdateLineStatus("line-1","Incomplete");
+  cache.UpdateLineDueDate("line-1","2027-02-20");
+  var changed=Assert.Single(cache.GetInvoiceLines("invoice-1").Where(x=>x.PurchaseLineKey=="line-1"));
+  Assert.Equal("Incomplete",changed.EffectiveStatus);
+  Assert.Equal("2027-02-20",changed.EffectiveDueDate);
+  Assert.Equal("Saved note",changed.Notes);
+  Assert.Equal("Not contacted",changed.Action);
+  Assert.Equal("Incomplete",Assert.Single(cache.GetInvoiceLines("invoice-2")).EffectiveStatus);
+  cache.ResetLineStatus("line-1");
+  cache.ResetLineDueDate("line-1");
+  cache.ResetInvoiceOverrides("invoice-1");
+  changed=Assert.Single(cache.GetInvoiceLines("invoice-1").Where(x=>x.PurchaseLineKey=="line-1"));
+  Assert.Equal("Incomplete",changed.EffectiveStatus);
+  Assert.Equal("2026-10-29",changed.EffectiveDueDate);
+  Assert.Equal("Saved note",changed.Notes);
+  Assert.Equal("Not contacted",changed.Action);
+ }
 }
