@@ -42,5 +42,5 @@ try {
 }
 finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $zip, $badZip, $versionZip -Force -ErrorAction SilentlyContinue
+    @($zip, $badZip, $versionZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
