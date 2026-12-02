@@ -88,12 +88,15 @@ public sealed class RefillWorkspaceService(Database database)
 
  public async Task<IReadOnlyList<PurchaseLineView>> SearchMemberAsync(string query,string? branch=null,CancellationToken ct=default)
  {
-  query=(query??"").Trim();if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID, mobile number or Item Code.");
-  var all=await ReadLinesAsync(null,null,branch,ct);var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
-  var found=all.Where(x=>x.MembershipId.Contains(query,StringComparison.OrdinalIgnoreCase)||
-   x.ItemCode.Contains(query,StringComparison.OrdinalIgnoreCase)||
-   (digits.Length>=6&&new string(x.LoyaltyPhone.Where(char.IsDigit).ToArray()).EndsWith(digits,StringComparison.Ordinal))).ToList();
-  if(found.Select(x=>string.IsNullOrWhiteSpace(x.MembershipId)?x.LoyaltyPhone:x.MembershipId).Distinct(StringComparer.OrdinalIgnoreCase).Count()>50)
+  query=(query??"").Trim();
+  if(query.Length<4)throw new ArgumentException("Enter at least 4 characters of Membership ID, mobile number or Item Code.");
+
+  // Keep the original OrdinalIgnoreCase / digits-only matching semantics, but execute
+  // the predicates in SQLite so only matching purchase lines are materialized in .NET.
+  var digits=new string(query.Where(char.IsDigit).ToArray()).TrimStart('0');
+  var found=await ReadLinesAsync(null,null,branch,ct,false,query,digits.Length>=6?digits:null);
+  if(found.Select(x=>string.IsNullOrWhiteSpace(x.MembershipId)?x.LoyaltyPhone:x.MembershipId)
+     .Distinct(StringComparer.OrdinalIgnoreCase).Count()>50)
    throw new InvalidOperationException("More than 50 customers match. Enter more of the Membership ID, mobile number or Item Code.");
   return found.OrderByDescending(x=>x.FullTrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
@@ -329,10 +332,30 @@ public sealed class RefillWorkspaceService(Database database)
   return result;
  }
 
- private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct,bool includeAllInvoiceLinesForDueDate=false)
- {
-  await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
-  cmd.CommandText="""
+ private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct,bool includeAllInvoiceLinesForDueDate=false,string? searchQuery=null,string? phoneDigits=null)
+  {
+   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+   if(searchQuery is not null)
+   {
+    c.CreateFunction<string?,string?,int>("contains_ordinal_ignore_case",
+     (value,needle)=>!string.IsNullOrEmpty(value)&&!string.IsNullOrEmpty(needle)&&
+      value.Contains(needle,StringComparison.OrdinalIgnoreCase)?1:0);
+    c.CreateFunction<string?,string?,int>("ends_with_digits",
+     (value,suffix)=>
+     {
+      if(string.IsNullOrEmpty(suffix))return 0;
+      var normalized=new string((value??"").Where(char.IsDigit).ToArray());
+      return normalized.EndsWith(suffix,StringComparison.Ordinal)?1:0;
+     });
+   }
+   var searchSql=searchQuery is null?string.Empty:"""
+    AND (
+     contains_ordinal_ignore_case(p.MembershipId,$searchQuery)=1
+     OR contains_ordinal_ignore_case(p.ItemCode,$searchQuery)=1
+     OR ($phoneDigits IS NOT NULL AND ends_with_digits(p.LoyaltyPhone,$phoneDigits)=1)
+    )
+    """;
+   cmd.CommandText=$"""
    SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
@@ -353,10 +376,16 @@ public sealed class RefillWorkspaceService(Database database)
        AND ($branch IS NULL OR p2.Branch=$branch COLLATE NOCASE)
      ))
     )
-    AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE);
+    AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE)
+    {searchSql};
    """;
   Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$branch",branch);
   Add(cmd,"$includeAllInvoiceLinesForDueDate",includeAllInvoiceLinesForDueDate?1:0);
+  if(searchQuery is not null)
+  {
+   Add(cmd,"$searchQuery",searchQuery);
+   Add(cmd,"$phoneDigits",phoneDigits);
+  }
   var list=new List<PurchaseLineView>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))
