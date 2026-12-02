@@ -117,6 +117,33 @@ public sealed class MedicalDocumentsService(Database database)
   var d=c.CreateCommand();d.CommandText="UPDATE MedicalDocuments SET SyncStatus='Sync Failed' WHERE DocumentID=$id;";d.Parameters.AddWithValue("$id",documentId);await d.ExecuteNonQueryAsync(ct);
  }
 
+ public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,CancellationToken ct=default)
+ {
+  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
+   throw new ArgumentException("Document, branch and Membership ID are required.");
+  await InitializeAsync(ct);
+  await using var c=await database.OpenAsync(ct);
+  await using var tx=await c.BeginTransactionAsync(ct);
+  var find=c.CreateCommand();find.Transaction=(SqliteTransaction)tx;
+  find.CommandText="SELECT LocalFilePath FROM MedicalDocuments WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0 LIMIT 1;";
+  find.Parameters.AddWithValue("$id",documentId);find.Parameters.AddWithValue("$branch",branch.Trim());find.Parameters.AddWithValue("$member",membershipId.Trim());
+  var storedPath=(string?)await find.ExecuteScalarAsync(ct);
+  if(string.IsNullOrWhiteSpace(storedPath))throw new InvalidOperationException("The selected document was not found for this branch and customer, or it was already deleted.");
+  var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+  var fullPath=Path.GetFullPath(storedPath);
+  if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))
+   throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
+  if(File.Exists(fullPath))File.Delete(fullPath);
+  var update=c.CreateCommand();update.Transaction=(SqliteTransaction)tx;
+  update.CommandText="UPDATE MedicalDocuments SET IsDeleted=1 WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0;";
+  update.Parameters.AddWithValue("$id",documentId);update.Parameters.AddWithValue("$branch",branch.Trim());update.Parameters.AddWithValue("$member",membershipId.Trim());
+  if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("The document changed while deletion was in progress. Refresh and try again.");
+  var queue=c.CreateCommand();queue.Transaction=(SqliteTransaction)tx;
+  queue.CommandText="UPDATE MedicalDocumentSyncQueue SET Status='Completed',LastError=NULL WHERE DocumentID=$id AND Operation='Upload' AND Status<>'Completed';";
+  queue.Parameters.AddWithValue("$id",documentId);await queue.ExecuteNonQueryAsync(ct);
+  await tx.CommitAsync(ct);
+ }
+
  public async Task OpenLocalAsync(MedicalDocument document,CancellationToken ct=default)
  {
   if(!File.Exists(document.LocalFilePath))throw new FileNotFoundException("Local document is missing. Run Drive sync to retrieve it.",document.LocalFilePath);
