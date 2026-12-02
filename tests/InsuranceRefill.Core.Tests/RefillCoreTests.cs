@@ -886,5 +886,53 @@ public sealed class RefillCoreTests
    Assert.Equal("2027-01-01",snapshot.Single(line=>line.PurchaseLineKey==milk.PurchaseLineKey).EffectiveDueDate);
   }
   finally{DeleteDb(path);}
+ [Fact]
+ public async Task MemberSearchFiltersInsideSqliteAndPreservesAllOriginalMatchingRules()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();
+    q.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC12345','Search code','now'),('BULK123','Bulk search code','now');";
+    await q.ExecuteNonQueryAsync();
+   }
+
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]
+   {
+    Sale("2026-10-01","002",1m,10m,"search-member") with { MembershipId="Member-Alpha",LoyaltyPhone="050-123-4567" },
+    Sale("2026-10-02","ABC12345",1m,10m,"search-item") with { MembershipId="Member-Beta",LoyaltyPhone="+20 (100) 555-7788" },
+    Sale("2026-10-03","002",1m,10m,"search-other-branch") with { MembershipId="Member-Gamma",LoyaltyPhone="010 000 4321",Branch="B2" }
+   },true);
+
+   var workspace=new RefillWorkspaceService(db);
+   var member=Assert.Single(await workspace.SearchMemberAsync("mBeR-a","B1"));
+   Assert.Equal("Member-Alpha",member.MembershipId);
+
+   var item=Assert.Single(await workspace.SearchMemberAsync("bc12","B1"));
+   Assert.Equal("ABC12345",item.ItemCode);
+
+   var phone=Assert.Single(await workspace.SearchMemberAsync("000-555-7788","B1"));
+   Assert.Equal("Member-Beta",phone.MembershipId);
+
+   Assert.Empty(await workspace.SearchMemberAsync("Member-Gamma","B1"));
+   Assert.Equal("Member-Gamma",Assert.Single(await workspace.SearchMemberAsync("Member-Gamma","B2")).MembershipId);
+   await Assert.ThrowsAsync<ArgumentException>(()=>workspace.SearchMemberAsync("abc","B1"));
+
+   var bulk=Enumerable.Range(1,51).Select(i=>
+    Sale("2026-10-04","BULK123",1m,10m,$"bulk-{i:D2}") with
+    {
+     MembershipId=$"BULK-MEMBER-{i:D2}",
+     LoyaltyPhone=$"050000{i:D4}"
+    }).ToArray();
+   await importer.ImportAsync(bulk,true);
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>workspace.SearchMemberAsync("BULK","B1"));
+  }
+  finally{DeleteDb(path);}
+ }
+
  }
 }
