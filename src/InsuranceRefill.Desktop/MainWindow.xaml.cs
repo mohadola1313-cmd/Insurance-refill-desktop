@@ -915,15 +915,42 @@ public partial class MainWindow : Window
   try
   {
    await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
-   await RefreshVisibleExploreRowsAsync();
-   StatusText.Text=$"Modified Due Date applied to {customer.LoyaltyName}'s invoice.";
+   await RefreshAfterCardDueDateChangeAsync(customer.InvoiceKey);
+   StatusText.Text=$"Modified Due Date applied to {customer.LoyaltyName}'s invoice: {selectedDate:yyyy-MM-dd}.";
   }
   catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
  }
+ private async Task RefreshAfterCardDueDateChangeAsync(string invoiceKey)
+ {
+  if(_workspace is null)return;
+  var invoiceLines=await _workspace.GetInvoiceLinesAsync(invoiceKey,CurrentBranchScope);
+  if(invoiceLines.Count==0)throw new InvalidOperationException("Invoice not found after updating its due date.");
+  var effectiveDueDate=invoiceLines[0].EffectiveDueDate;
+  if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+  {
+   // Keep the updated invoice visible instead of leaving it behind the old due-date filter.
+   SelectedDueDateText.Text=effectiveDueDate;
+   MonthTextBox.Text=effectiveDueDate[..7];
+   var rows=await _workspace.GetDueLinesAsync(effectiveDueDate,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope);
+   BindExploreRows(rows);
+   await LoadCalendarAsync();
+  }
+  else
+  {
+   // Preserve member-search and other non-date views.
+   await RefreshVisibleExploreRowsAsync();
+  }
+ }
+
  private async void ResetCardDueDate_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
-  try{await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,null,CurrentUser);await RefreshVisibleExploreRowsAsync();StatusText.Text="Modified Due Date reset for this invoice.";}
+  try
+  {
+   await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,null,CurrentUser);
+   await RefreshAfterCardDueDateChangeAsync(customer.InvoiceKey);
+   StatusText.Text="Modified Due Date reset. The calculated due date is active again.";
+  }
   catch(Exception ex){StatusText.Text=$"Due date reset failed: {ex.Message}";}
  }
 
