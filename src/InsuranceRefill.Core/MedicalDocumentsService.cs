@@ -119,7 +119,7 @@ public sealed class MedicalDocumentsService(Database database)
 
  public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
-  if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
+  await ValidateDeleteActorAsync(actorUser,branch,ct);
   if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
@@ -137,30 +137,67 @@ public sealed class MedicalDocumentsService(Database database)
 
  public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
-  if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
+  await ValidateDeleteActorAsync(actorUser,branch,ct);
   if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);
+  string? stagedPath=null;
+  string? originalPath=null;
+  try
+  {
+   await using var c=await database.OpenAsync(ct);
+   await using var tx=await c.BeginTransactionAsync(ct);
+   var find=c.CreateCommand();find.Transaction=(SqliteTransaction)tx;
+   find.CommandText="SELECT LocalFilePath FROM MedicalDocuments WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0 LIMIT 1;";
+   find.Parameters.AddWithValue("$id",documentId);find.Parameters.AddWithValue("$branch",branch.Trim());find.Parameters.AddWithValue("$member",membershipId.Trim());
+   originalPath=(string?)await find.ExecuteScalarAsync(ct);
+   if(string.IsNullOrWhiteSpace(originalPath))throw new InvalidOperationException("The selected document was not found for this branch and customer, or it was already deleted.");
+   var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+   var fullPath=Path.GetFullPath(originalPath);
+   if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
+   if(File.Exists(fullPath))
+   {
+    stagedPath=fullPath+".deleting-"+Guid.NewGuid().ToString("N");
+    File.Move(fullPath,stagedPath);
+   }
+   var update=c.CreateCommand();update.Transaction=(SqliteTransaction)tx;
+   update.CommandText="UPDATE MedicalDocuments SET IsDeleted=1 WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0;";
+   update.Parameters.AddWithValue("$id",documentId);update.Parameters.AddWithValue("$branch",branch.Trim());update.Parameters.AddWithValue("$member",membershipId.Trim());
+   if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("The document changed while deletion was in progress. Refresh and try again.");
+   var queue=c.CreateCommand();queue.Transaction=(SqliteTransaction)tx;
+   queue.CommandText="UPDATE MedicalDocumentSyncQueue SET Status='Completed',LastError=NULL WHERE DocumentID=$id AND Operation='Upload' AND Status<>'Completed';";
+   queue.Parameters.AddWithValue("$id",documentId);await queue.ExecuteNonQueryAsync(ct);
+   await tx.CommitAsync(ct);
+  }
+  catch
+  {
+   if(stagedPath is not null&&File.Exists(stagedPath)&&originalPath is not null&&!File.Exists(originalPath))
+    File.Move(stagedPath,originalPath);
+   throw;
+  }
+  if(stagedPath is not null&&File.Exists(stagedPath))
+  {
+   try{File.Delete(stagedPath);}catch{/* DB tombstone is committed; a staged orphan can be cleaned up later. */}
+  }
+ }
+
+ private async Task ValidateDeleteActorAsync(string actorUser,string branch,CancellationToken ct)
+ {
+  if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
+  if(string.IsNullOrWhiteSpace(branch))throw new ArgumentException("A branch is required.");
   await using var c=await database.OpenAsync(ct);
-  await using var tx=await c.BeginTransactionAsync(ct);
-  var find=c.CreateCommand();find.Transaction=(SqliteTransaction)tx;
-  find.CommandText="SELECT LocalFilePath FROM MedicalDocuments WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0 LIMIT 1;";
-  find.Parameters.AddWithValue("$id",documentId);find.Parameters.AddWithValue("$branch",branch.Trim());find.Parameters.AddWithValue("$member",membershipId.Trim());
-  var storedPath=(string?)await find.ExecuteScalarAsync(ct);
-  if(string.IsNullOrWhiteSpace(storedPath))throw new InvalidOperationException("The selected document was not found for this branch and customer, or it was already deleted.");
-  var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
-  var fullPath=Path.GetFullPath(storedPath);
-  if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))
-   throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
-  var update=c.CreateCommand();update.Transaction=(SqliteTransaction)tx;
-  update.CommandText="UPDATE MedicalDocuments SET IsDeleted=1 WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0;";
-  update.Parameters.AddWithValue("$id",documentId);update.Parameters.AddWithValue("$branch",branch.Trim());update.Parameters.AddWithValue("$member",membershipId.Trim());
-  if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("The document changed while deletion was in progress. Refresh and try again.");
-  if(File.Exists(fullPath))File.Delete(fullPath);
-  var queue=c.CreateCommand();queue.Transaction=(SqliteTransaction)tx;
-  queue.CommandText="UPDATE MedicalDocumentSyncQueue SET Status='Completed',LastError=NULL WHERE DocumentID=$id AND Operation='Upload' AND Status<>'Completed';";
-  queue.Parameters.AddWithValue("$id",documentId);await queue.ExecuteNonQueryAsync(ct);
-  await tx.CommitAsync(ct);
+  var cmd=c.CreateCommand();
+  cmd.CommandText="SELECT Role,Approval,Branch FROM Users WHERE UserId=$user COLLATE NOCASE LIMIT 1;";
+  cmd.Parameters.AddWithValue("$user",actorUser.Trim());
+  await using var rd=await cmd.ExecuteReaderAsync(ct);
+  if(!await rd.ReadAsync(ct))throw new UnauthorizedAccessException("The signed-in user no longer exists. Sign in again.");
+  var role=rd.GetString(0);var approval=rd.GetString(1);var actorBranch=rd.GetString(2);
+  if(!string.Equals(approval,"approved",StringComparison.OrdinalIgnoreCase))
+   throw new UnauthorizedAccessException("The user account is not approved for document deletion.");
+  if(!string.Equals(role,"admin",StringComparison.OrdinalIgnoreCase)&&
+     !string.Equals(actorBranch,branch.Trim(),StringComparison.OrdinalIgnoreCase))
+   throw new UnauthorizedAccessException("You cannot delete medical documents outside your authorized branch.");
  }
 
  public async Task OpenLocalAsync(MedicalDocument document,CancellationToken ct=default)
