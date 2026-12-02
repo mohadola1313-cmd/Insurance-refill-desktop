@@ -1,0 +1,23 @@
+# Incremental patch updates
+
+The application is installed once. Future application releases can be distributed as a ZIP containing only changed published files and patch.json.
+
+## Build a patch
+Keep an extracted published output from the previous release as the baseline. Publish the new application into another directory, then run:
+
+    .\tools\New-Patch.ps1 -PreviousPublishDirectory .\baseline\win-x64 -CurrentPublishDirectory .\artifacts\win-x64 -FromVersion 1.0.0 -ToVersion 1.0.1 -OutputDirectory .\artifacts\patch
+
+The script compares SHA-256 hashes and packages only added or changed files. It never deletes files that disappeared from a newer build. The updater executable is deliberately excluded from normal patches.
+
+## Apply a patch
+Close Insurance Refill, place the patch ZIP beside the installed updater, and run PowerShell as needed for the protected Program Files directory:
+
+    .\InsuranceRefill.Updater.exe apply .\InsuranceRefill-Patch-1.0.0-to-1.0.1.zip "$env:ProgramFiles\Insurance Refill" --restart
+
+The updater validates all relative paths and file hashes before changing any installed file. It stages every file first, backs up each affected existing file under %LOCALAPPDATA%\InsuranceRefill\Updates, then replaces only the listed files. If a replacement fails, it restores the files already changed. It does not modify SQLite databases, credentials, medical documents, sales imports, backups, or update staging.
+
+## Release safeguards and limitations
+- Preserve the previous published directory for every release; it is the baseline for the next incremental patch.
+- SHA-256 detects corruption but does not authenticate the publisher. Production distribution must add Authenticode signing and verify a trusted signature before applying patches.
+- File deletion and database schema migrations are intentionally unsupported in this first patch format; they require a separately reviewed explicit migration plan.
+- The existing Setup installer remains for first installation and recovery. Normal updates should use incremental patch ZIPs.
