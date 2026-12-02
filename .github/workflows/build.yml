@@ -20,15 +20,15 @@ jobs:
         run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
       - name: Run automated core tests
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
-      - name: Publish self-contained Windows x64 EXE
+      - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
+      - name: Publish standalone patch updater
+        run: dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
       - name: Build Windows installer
         shell: pwsh
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\\ISCC.exe"
-          if (-not (Test-Path $compiler)) {
-            choco install innosetup --yes --no-progress
-          }
+          if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found." }
           & $compiler installer/InsuranceRefill.iss
       - name: Upload Windows installer
@@ -38,10 +38,17 @@ jobs:
           path: artifacts/installer/*.exe
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Windows build
+      - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
           path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload standalone updater
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-Patch-Updater-win-x64
+          path: artifacts/updater/
           if-no-files-found: error
           retention-days: 14
