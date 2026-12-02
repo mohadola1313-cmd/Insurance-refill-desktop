@@ -86,6 +86,40 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task InvoiceDueDateCanBeChangedAndResetWithoutClearingOtherFollowUpData()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   await new ImportEngineService(db).ImportAsync(new[]{Sale("2026-10-02","002",1m,10m,"due-date change")},true);
+   var workspace=new RefillWorkspaceService(db);var invoiceKey=Key("2026-10-02");
+   var line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   await workspace.SetLineStatusAsync(line.PurchaseLineKey,"Complete","admin");
+   await workspace.SaveFollowUpAsync(invoiceKey,"Not contacted","Preserve this note","admin");
+
+   await workspace.SetInvoiceDueDateAsync(invoiceKey,"2027-02-15","admin");
+   line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal("2027-02-15",line.EffectiveDueDate);
+   Assert.Equal("Complete",line.EffectiveStatus);
+   var follow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Equal("Not contacted",follow?.Action);
+   Assert.Equal("Preserve this note",follow?.Notes);
+   Assert.Equal("2027-02-15",follow?.ModifiedDueDate);
+
+   await workspace.SetInvoiceDueDateAsync(invoiceKey,null,"admin");
+   line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal(line.CalculatedDueDate,line.EffectiveDueDate);
+   Assert.Equal("Complete",line.EffectiveStatus);
+   follow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Equal("Not contacted",follow?.Action);
+   Assert.Equal("Preserve this note",follow?.Notes);
+   Assert.True(string.IsNullOrEmpty(follow?.ModifiedDueDate));
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task MilkReferenceIsIndependentFromMasterDuringPreviewAndImport()
  {
   var path=TempDb();var db=new Database(path);
