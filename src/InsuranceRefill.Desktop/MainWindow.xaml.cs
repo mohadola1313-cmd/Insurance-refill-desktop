@@ -43,7 +43,6 @@ public partial class MainWindow : Window
  private const int CardsPerPage=4;
  private int _milkCount;
  private bool _settingBranchScope;
- private bool _cloudAdminAuthenticated;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
  private string? CurrentBranchScope
  {
@@ -102,7 +101,6 @@ public partial class MainWindow : Window
     AdminReferenceAccessHint.Visibility=Visibility.Visible;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
-    ManageRulesButton.Visibility=Visibility.Collapsed;
     var branches=await _workspace.GetBranchesAsync();
     _settingBranchScope=true;
     BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -159,7 +157,6 @@ public partial class MainWindow : Window
 
    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
    {
-    _cloudAdminAuthenticated=true;
     AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
