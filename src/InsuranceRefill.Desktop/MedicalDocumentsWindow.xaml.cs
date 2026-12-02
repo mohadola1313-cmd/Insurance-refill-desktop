@@ -24,7 +24,6 @@ public partial class MedicalDocumentsWindow : Window
   SearchBox.Visibility=_membershipId is null?Visibility.Visible:Visibility.Collapsed;
   if(_membershipId is not null)SearchDocumentsButton.Visibility=Visibility.Collapsed;
   if(_viewOnly){UploadDocumentButton.Visibility=Visibility.Collapsed;SyncDriveButton.Visibility=Visibility.Collapsed;DocumentTypeBox.IsEnabled=false;NotesBox.IsEnabled=false;Title="View Saved Medical Documents";}
-  DeleteDocumentButton.Visibility=CanDelete?Visibility.Visible:Visibility.Collapsed;
   Loaded+=async(_,_)=>await RefreshAsync();
  }
  private async Task RefreshAsync(string? query=null)
@@ -63,7 +62,8 @@ public partial class MedicalDocumentsWindow : Window
  }
  private async void Open_Click(object sender,RoutedEventArgs e)
  {
-  if(DocumentsGrid.SelectedItem is not MedicalDocument doc){StatusText.Text="Select a document first.";return;}
+  var doc=(sender as Button)?.Tag as MedicalDocument ?? DocumentsGrid.SelectedItem as MedicalDocument;
+  if(doc is null){StatusText.Text="Select a document first.";return;}
   try{await _documents.OpenLocalAsync(doc);}
   catch(Exception ex){StatusText.Text=ex.Message;}
  }
@@ -76,7 +76,6 @@ public partial class MedicalDocumentsWindow : Window
   if(confirm!=MessageBoxResult.Yes)return;
   try
   {
-   DeleteDocumentButton.IsEnabled=false;
    StatusText.Text="Deleting the selected document from Google Drive and local storage...";
    await _drive.DeleteAsync(doc,_userRole);
    await RefreshAsync(_membershipId is null?SearchBox.Text:null);
@@ -87,7 +86,6 @@ public partial class MedicalDocumentsWindow : Window
    StatusText.Text="Deletion failed. The local document record was retained. "+ex.Message;
    await RefreshAsync(_membershipId is null?SearchBox.Text:null);
   }
-  finally{DeleteDocumentButton.IsEnabled=true;}
  }
  private async void Sync_Click(object sender,RoutedEventArgs e)
  {
