@@ -50,13 +50,13 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
 
  public async Task DeleteAsync(MedicalDocument document,string userRole,CancellationToken ct=default)
  {
-  if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
-  if(!string.IsNullOrWhiteSpace(document.DriveFileId))
+  var verified=await documents.GetDocumentForDeletionAsync(document.DocumentId,document.Branch,document.MembershipId,userRole,ct);
+  if(!string.IsNullOrWhiteSpace(verified.DriveFileId))
   {
    var drive=await ConnectAsync(ct);
-   await drive.Files.Delete(document.DriveFileId).ExecuteAsync(ct);
+   await drive.Files.Delete(verified.DriveFileId).ExecuteAsync(ct);
   }
-  await documents.DeleteLocalAsync(document.DocumentId,document.Branch,document.MembershipId,userRole,ct);
+  await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,userRole,ct);
  }
 
  public async Task<int> DownloadRemoteAsync(CancellationToken ct=default)
