@@ -611,7 +611,7 @@ public sealed class RefillCoreTests
      return JsonResponse(HttpStatusCode.OK,new JsonObject{["fields"]=fields.DeepClone()});
     var prefix=path+"/";
     var children=_documents.Where(x=>x.Key.StartsWith(prefix,StringComparison.Ordinal)&&
-     !x.Key[prefix.Length..].Contains('/',StringComparison.Ordinal)).ToList();
+     !x.Key[prefix.Length..].Contains("/",StringComparison.Ordinal)).ToList();
     if(children.Count>0)
     {
      var docs=new JsonArray();
