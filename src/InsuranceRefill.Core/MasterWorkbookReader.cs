@@ -4,9 +4,12 @@ namespace InsuranceRefill.Core;
 
 public sealed class MasterWorkbookReader
 {
+    // Header values are compared after CodeNormalizer removes whitespace.
+    // Keep these tokens normalized the same way, including Milk-specific labels.
     private static readonly HashSet<string> HeaderNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "CODE", "ITEM CODE", "PRODUCT CODE", "MATERIAL CODE", "SKU"
+        "CODE", "ITEMCODE", "PRODUCTCODE", "MATERIALCODE", "SKU",
+        "MILKCODE", "MILKCODES", "MILKITEMCODE", "MILKPRODUCTCODE"
     };
 
     public IReadOnlyList<MasterCode> Read(string filePath)
@@ -29,7 +32,8 @@ public sealed class MasterWorkbookReader
             if (string.IsNullOrWhiteSpace(raw)) continue;
 
             var normalized = CodeNormalizer.Normalize(raw);
-            if (row == first && HeaderNames.Contains(normalized)) continue;
+            // Ignore a recognized header even when the workbook has title/blank rows above it.
+            if (HeaderNames.Contains(normalized)) continue;
 
             if (!codes.ContainsKey(normalized))
                 codes[normalized] = new MasterCode(normalized);
