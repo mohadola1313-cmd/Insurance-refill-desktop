@@ -569,13 +569,35 @@ public partial class MainWindow : Window
 
  private void GoToDataPanel_Click(object sender,RoutedEventArgs e)=>MainTabs.SelectedIndex=1;
 
+ private static IReadOnlyList<PurchaseLineView> BuildMemberHistoryRows(IEnumerable<PurchaseLineView> source)
+ {
+  var ordered=source.OrderBy(x=>x.FullTrxTime,StringComparer.Ordinal).ThenBy(x=>x.TrxDate,StringComparer.Ordinal).ThenBy(x=>x.TrxTime,StringComparer.Ordinal).ThenBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
+  var invoiceColors=new Dictionary<string,string>(StringComparer.Ordinal);
+  foreach(var invoice in ordered.Select(x=>x.InvoiceKey).Distinct(StringComparer.Ordinal))
+   invoiceColors[invoice]=HistoryInvoiceColor(invoiceColors.Count);
+  return ordered.Select(row=>row with { HistoryInvoiceColor=invoiceColors[row.InvoiceKey] }).ToList();
+ }
+
+ private static string HistoryInvoiceColor(int index)
+ {
+  // Golden-angle hue spacing keeps adjacent invoices visually distinct without cycling a fixed palette.
+  var hue=(index*137.50776405003785)%360.0;
+  const double saturation=0.48, lightness=0.78;
+  var chroma=(1-Math.Abs(2*lightness-1))*saturation;
+  var h=hue/60.0;var secondary=chroma*(1-Math.Abs(h%2-1));
+  double r=0,g=0,b=0;
+  if(h<1){r=chroma;g=secondary;}else if(h<2){r=secondary;g=chroma;}else if(h<3){g=chroma;b=secondary;}else if(h<4){g=secondary;b=chroma;}else if(h<5){r=secondary;b=chroma;}else{r=chroma;b=secondary;}
+  var m=lightness-chroma/2;
+  return $"#{(int)Math.Round((r+m)*255):X2}{(int)Math.Round((g+m)*255):X2}{(int)Math.Round((b+m)*255):X2}";
+ }
+
  private async void HistorySearch_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null)return;
   try
   {
    var query=HistorySearchTextBox.Text.Trim();
-   var rows=await _workspace.SearchMemberAsync(query,CurrentBranchScope);
+   var rows=BuildMemberHistoryRows(await _workspace.SearchMemberAsync(query,CurrentBranchScope));
    HistoryResultsGrid.ItemsSource=rows;
    SavedPrescriptionsGrid.ItemsSource=null;
    SavedPrescriptionLinesGrid.ItemsSource=null;
@@ -929,7 +951,7 @@ public partial class MainWindow : Window
   try
   {
    HistorySearchTextBox.Text=customer.MembershipId;
-   HistoryResultsGrid.ItemsSource=await _workspace.SearchMemberAsync(customer.MembershipId,CurrentBranchScope);
+   HistoryResultsGrid.ItemsSource=BuildMemberHistoryRows(await _workspace.SearchMemberAsync(customer.MembershipId,CurrentBranchScope));
    SavedPrescriptionsGrid.ItemsSource=await _workspace.SearchSavedPrescriptionsAsync(customer.MembershipId,CurrentBranchScope);
    SavedPrescriptionLinesGrid.ItemsSource=null;MainTabs.SelectedIndex=6;
    StatusText.Text=$"Member history loaded for {customer.MembershipId}.";
