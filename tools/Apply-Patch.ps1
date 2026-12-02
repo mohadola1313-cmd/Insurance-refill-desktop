@@ -1,8 +1,21 @@
 param(
     [string]$PatchPath,
     [switch]$Elevated,
-    [switch]$NoPause
+    [switch]$NoPause,
+    [switch]$InteractiveSession
 )
+
+# Explorer's "Run with PowerShell" closes its launcher after the script exits.
+# Reopen this script in a dedicated interactive console so the final result stays visible.
+if (-not $InteractiveSession -and -not $Elevated -and -not $NoPause) {
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InteractiveSession"
+    if (-not [string]::IsNullOrWhiteSpace($PatchPath)) {
+        $escapedPatch = $PatchPath.Replace('"', '`"')
+        $arguments += " -PatchPath `"$escapedPatch`""
+    }
+    Start-Process -FilePath "powershell.exe" -ArgumentList $arguments | Out-Null
+    exit 0
+}
 
 $ErrorActionPreference = "Stop"
 $exitCode = 0
