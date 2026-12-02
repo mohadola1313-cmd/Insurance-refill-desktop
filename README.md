@@ -18,7 +18,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Duplicate item rows within one invoice are merged before invoice calculations.
 - Older-only uploads are refused; overlapping rows can be upserted when the upload also contains a newer transaction date.
 - Invoice average quantity, net-value sum, milk quantity and calculated Due Date are calculated and persisted at import time.
-- Due Date rules are fixed application business logic: Milk quantity >= 10 gives 28 days; below 10 gives quantity × 2.8 rounded away from zero. Non-milk average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days. Rule changes are delivered only through a new signed application release/patch; central reference sync cannot change them.
+- Due Date rules are fixed application business logic: Milk quantity >= 10 gives 28 days; below 10 gives quantity × 2.8 rounded away from zero. Non-milk average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days. Rule changes are delivered only through a new application release/patch; central reference sync cannot change them.
 - Default non-milk rule: average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days.
 - A newer transaction for the same Membership ID + Branch + Item Code automatically completes the older purchase line, regardless of quantity.
 - Line-level Modified Status takes precedence over Auto Status. Invoice completion is derived from all purchase lines: every line must be Complete for the invoice to be Complete; any Incomplete line keeps the invoice Incomplete and its calendar badge visible. Legacy invoice-level Status is retained in Follow Up for history but does not override line-derived completion.
