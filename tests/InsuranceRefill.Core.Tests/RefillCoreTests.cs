@@ -938,6 +938,72 @@ public sealed class RefillCoreTests
   };
  }
 
+ [Fact]
+ public async Task MedicalDocumentDeletionRequiresApprovedUserAndMatchingBranch()
+ {
+  var dbPath=TempDb();var db=new Database(dbPath);
+  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");
+  try
+  {
+   await db.InitializeAsync();
+   var auth=new AuthService(db);
+   await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
+   await auth.CreateBranchUserAsync("B1","Branch123!","");
+   await auth.CreateBranchUserAsync("B2","Branch123!","");
+   await File.WriteAllTextAsync(source,"medical document test payload");
+   var service=new MedicalDocumentsService(db);
+   var doc=await service.UploadLocalAsync(source,"MEM-100","B2","Prescription","admin01",null);
+
+   await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B1"));
+   await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","unknown-user"));
+
+   var verified=await service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","admin01");
+   Assert.Equal(doc.DocumentId,verified.DocumentId);
+   await service.DeleteLocalAsync(doc.DocumentId,"B2","MEM-100","admin01");
+   Assert.Empty(await service.SearchForMemberAsync("MEM-100","B2"));
+   Assert.False(File.Exists(doc.LocalFilePath));
+  }
+  finally
+  {
+   try{File.Delete(source);}catch{}
+   var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","MedicalDocuments");
+   try{if(Directory.Exists(root))Directory.Delete(root,true);}catch{}
+   DeleteDb(dbPath);
+  }
+ }
+
+ [Fact]
+ public async Task PendingMedicalUploadsAreRestrictedToRequestedBranch()
+ {
+  var dbPath=TempDb();var db=new Database(dbPath);
+  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");
+  try
+  {
+   await db.InitializeAsync();
+   var auth=new AuthService(db);
+   await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
+   var service=new MedicalDocumentsService(db);
+   await File.WriteAllTextAsync(source,"branch scoped upload");
+   await service.UploadLocalAsync(source,"MEM-100","B1","Prescription","admin01",null);
+   await service.UploadLocalAsync(source,"MEM-200","B2","Prescription","admin01",null);
+   var branchOne=await service.GetPendingUploadsAsync("B1");
+   var branchTwo=await service.GetPendingUploadsAsync("B2");
+   Assert.Single(branchOne);
+   Assert.Single(branchTwo);
+   Assert.All(branchOne,doc=>Assert.Equal("B1",doc.Branch));
+   Assert.All(branchTwo,doc=>Assert.Equal("B2",doc.Branch));
+  }
+  finally
+  {
+   try{File.Delete(source);}catch{}
+   var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","MedicalDocuments");
+   try{if(Directory.Exists(root))Directory.Delete(root,true);}catch{}
+   DeleteDb(dbPath);
+  }
+ }
+
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
   new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"MEM001","Q1.xlsx");
  private static string Key(string date)=>RefillRules.BuildInvoiceKey("MEM001",$"{date} 10:00:00","B1");
