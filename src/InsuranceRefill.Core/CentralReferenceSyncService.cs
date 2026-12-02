@@ -3,17 +3,16 @@ using System.Text.Json.Nodes;
 namespace InsuranceRefill.Core;
 
 public sealed record CentralReferenceSnapshot(string Version,string PublishedAt,
-    IReadOnlyList<MasterCode> Master,IReadOnlyList<MasterCode> Milk,RefillRuleSettings Rules);
+    IReadOnlyList<MasterCode> Master,IReadOnlyList<MasterCode> Milk);
 
 public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
 {
     private const int ChunkSize=250;
     private const string CurrentDocument="desktopPortalReference/current";
 
-    public async Task<string> PublishAsync(IEnumerable<MasterCode> master,IEnumerable<MasterCode> milk,RefillRuleSettings rules,
+    public async Task<string> PublishAsync(IEnumerable<MasterCode> master,IEnumerable<MasterCode> milk,
         string idToken,string publishedBy,CancellationToken ct=default)
     {
-        RefillRuleSettingsService.Validate(rules);
         var masterRows=Normalize(master);var milkRows=Normalize(milk);
         if(masterRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Master reference.");
         if(milkRows.Count==0)throw new InvalidOperationException("Cannot publish an empty Milk reference. Load the Milk list before publishing.");
@@ -26,7 +25,6 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
             ["version"]=version,["publishedAt"]=publishedAt,["publishedBy"]=publishedBy,
             ["masterCount"]=masterRows.Count,["milkCount"]=milkRows.Count,["status"]="uploading"
         });
-        AddRuleFields(releaseMetadata,rules);
         await firebase.PatchDocumentAsync(releasePath,releaseMetadata,idToken,ct);
 
         await WriteChunksAsync(releasePath,"masterChunks",masterRows,idToken,ct);
@@ -37,7 +35,6 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
             ["version"]=version,["publishedAt"]=publishedAt,["publishedBy"]=publishedBy,
             ["masterCount"]=masterRows.Count,["milkCount"]=milkRows.Count,["status"]="published"
         });
-        AddRuleFields(publishedMetadata,rules);
         await firebase.PatchDocumentAsync(releasePath,publishedMetadata,idToken,ct);
 
         // The current pointer is updated last: branch devices never see a partially uploaded release.
@@ -67,7 +64,7 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         if(master.Count!=expectedMaster||milk.Count!=expectedMilk||master.Count==0||milk.Count==0)
             throw new InvalidOperationException("Central reference validation failed. The existing local references were not changed.");
 
-        return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk,ReadRules(release));
+        return new CentralReferenceSnapshot(version,ReadString(release,"publishedAt"),master,milk);
     }
 
     public static async Task<string> GetLocalVersionAsync(Database database,CancellationToken ct=default)
@@ -87,7 +84,6 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
 
     public async Task ApplyToLocalAsync(Database database,CentralReferenceSnapshot snapshot,CancellationToken ct=default)
     {
-        RefillRuleSettingsService.Validate(snapshot.Rules);
         var master=Normalize(snapshot.Master);var milk=Normalize(snapshot.Milk);
         if(master.Count==0)throw new InvalidOperationException("The downloaded Master reference is empty.");
         if(milk.Count==0)throw new InvalidOperationException("The downloaded Milk reference is empty.");
@@ -125,16 +121,6 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
             milkLog.Parameters.AddWithValue("$at",now);milkLog.Parameters.AddWithValue("$source","Central release "+snapshot.Version);
             milkLog.Parameters.AddWithValue("$count",milk.Count);await milkLog.ExecuteNonQueryAsync(ct);
 
-            var rules=snapshot.Rules;var ruleUpdate=connection.CreateCommand();
-            ruleUpdate.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
-            ruleUpdate.CommandText="UPDATE RefillRuleSettings SET MilkQuantityThreshold=$mt,MilkThresholdDays=$md,MilkMultiplier=$mm,NonMilkLowMaximum=$lo,NonMilkMidMaximum=$hi,NonMilkLowDays=$ld,NonMilkMidDays=$hd,NonMilkHighDays=$xd,UpdatedAt=$at,UpdatedBy=$by WHERE Id=1;";
-            ruleUpdate.Parameters.AddWithValue("$mt",(double)rules.MilkQuantityThreshold);ruleUpdate.Parameters.AddWithValue("$md",rules.MilkThresholdDays);
-            ruleUpdate.Parameters.AddWithValue("$mm",(double)rules.MilkMultiplier);ruleUpdate.Parameters.AddWithValue("$lo",(double)rules.NonMilkLowMaximum);
-            ruleUpdate.Parameters.AddWithValue("$hi",(double)rules.NonMilkMidMaximum);ruleUpdate.Parameters.AddWithValue("$ld",rules.NonMilkLowDays);
-            ruleUpdate.Parameters.AddWithValue("$hd",rules.NonMilkMidDays);ruleUpdate.Parameters.AddWithValue("$xd",rules.NonMilkHighDays);
-            ruleUpdate.Parameters.AddWithValue("$at",now);ruleUpdate.Parameters.AddWithValue("$by","Central release "+snapshot.Version);
-            await ruleUpdate.ExecuteNonQueryAsync(ct);
-
             var state=connection.CreateCommand();state.Transaction=(Microsoft.Data.Sqlite.SqliteTransaction)transaction;
             state.CommandText="UPDATE CentralReferenceState SET Version=$version,PublishedAt=$publishedAt WHERE Id=1;";
             state.Parameters.AddWithValue("$version",snapshot.Version);state.Parameters.AddWithValue("$publishedAt",snapshot.PublishedAt);
@@ -147,33 +133,6 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
             throw;
         }
     }
-
-    private static void AddRuleFields(JsonObject fields,RefillRuleSettings rules)
-    {
-        var encoded=FirebaseRestClient.EncodeFields(new Dictionary<string,object?>
-        {
-            ["milkQuantityThreshold"]=rules.MilkQuantityThreshold,["milkThresholdDays"]=rules.MilkThresholdDays,
-            ["milkMultiplier"]=rules.MilkMultiplier,["nonMilkLowMaximum"]=rules.NonMilkLowMaximum,
-            ["nonMilkMidMaximum"]=rules.NonMilkMidMaximum,["nonMilkLowDays"]=rules.NonMilkLowDays,
-            ["nonMilkMidDays"]=rules.NonMilkMidDays,["nonMilkHighDays"]=rules.NonMilkHighDays
-        });
-        foreach(var pair in encoded)fields[pair.Key]=pair.Value?.DeepClone();
-    }
-
-    private static RefillRuleSettings ReadRules(JsonObject fields)
-    {
-        var rules=new RefillRuleSettings(
-            ReadDecimal(fields,"milkQuantityThreshold",10m),ReadInt(fields,"milkThresholdDays",28),
-            ReadDecimal(fields,"milkMultiplier",2.8m),ReadDecimal(fields,"nonMilkLowMaximum",1.5m),
-            ReadDecimal(fields,"nonMilkMidMaximum",2.5m),ReadInt(fields,"nonMilkLowDays",28),
-            ReadInt(fields,"nonMilkMidDays",56),ReadInt(fields,"nonMilkHighDays",84));
-        RefillRuleSettingsService.Validate(rules);
-        return rules;
-    }
-
-    private static decimal ReadDecimal(JsonObject fields,string name,decimal fallback)=>
-        decimal.TryParse(fields[name]?.ToString(),System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture,out var value)?value:fallback;
 
     private async Task WriteChunksAsync(string releasePath,string collection,IReadOnlyList<MasterCode> rows,
         string idToken,CancellationToken ct)
