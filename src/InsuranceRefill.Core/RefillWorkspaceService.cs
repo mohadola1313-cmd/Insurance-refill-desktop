@@ -223,9 +223,10 @@ public sealed class RefillWorkspaceService(Database database)
      !DateOnly.TryParseExact(toDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var to)||from>to)
    throw new ArgumentException("Choose a valid date range; From must not be after To.");
   await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
-  var overrides=c.CreateCommand();overrides.Transaction=tx;
-  overrides.CommandText="DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE TrxDate BETWEEN $from AND $to AND ($branch IS NULL OR Branch=$branch COLLATE NOCASE));";
-  Add(overrides,"$from",fromDate);Add(overrides,"$to",toDate);Add(overrides,"$branch",branch);await overrides.ExecuteNonQueryAsync(ct);
+  // Keep line overrides as durable identity-keyed records. If the same purchase line is
+  // imported again later, its manual status and due date are restored by the exact key.
+  // A different MembershipId / FullTrxTime / Branch / ItemCode produces a different key
+  // and therefore cannot inherit these overrides.
   var delete=c.CreateCommand();delete.Transaction=tx;
   delete.CommandText="DELETE FROM PurchaseLines WHERE TrxDate BETWEEN $from AND $to AND ($branch IS NULL OR Branch=$branch COLLATE NOCASE);";
   Add(delete,"$from",fromDate);Add(delete,"$to",toDate);Add(delete,"$branch",branch);
