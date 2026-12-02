@@ -305,6 +305,114 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task IntegratedAdminReferencesAndCustomerCardWorkflowPreserveDataTogether()
+ {
+  var path=TempDb();var db=new Database(path);
+  var masterFile=Path.Combine(Path.GetTempPath(),$"Master-{Guid.NewGuid():N}.xlsx");
+  var milkFile=Path.Combine(Path.GetTempPath(),$"Milk-{Guid.NewGuid():N}.xlsx");
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+
+   // Simulate the local Admin workbook workflow: read, compare, and commit Master.
+   using(var workbook=new XLWorkbook())
+   {
+    var sheet=workbook.AddWorksheet("Master");
+    sheet.Cell(1,1).Value="Item Code";sheet.Cell(2,1).Value="002";sheet.Cell(3,1).Value="003";
+    workbook.SaveAs(masterFile);
+   }
+   using(var workbook=new XLWorkbook())
+   {
+    var sheet=workbook.AddWorksheet("Milk");
+    sheet.Cell(1,1).Value="Milk Codes";sheet.Cell(2,1).Value="00888";
+    sheet.Cell(2,2).Value="IGNORE-COLUMN-B";
+    workbook.SaveAs(milkFile);
+   }
+
+   var reader=new MasterWorkbookReader();
+   var masterManager=new MasterManagerService(db);
+   var milkManager=new MilkManagerService(db);
+   var incomingMaster=reader.Read(masterFile);
+   var masterDiff=await masterManager.CompareAsync(incomingMaster);
+   Assert.Equal(1,masterDiff.AddedCount);
+   Assert.Equal(1,masterDiff.RemovedCount);
+   await masterManager.CommitAsync(incomingMaster,masterFile);
+
+   var incomingMilk=reader.Read(milkFile);
+   Assert.Equal(new[]{"00888"},incomingMilk.Select(x=>x.Code).ToArray());
+   var milkTotal=await milkManager.ReplaceAsync(incomingMilk,milkFile,preserveExisting:true);
+   Assert.Equal(3,milkTotal);
+   Assert.Equal(new[]{"001","00888","999"},(await milkManager.GetCurrentAsync()).Select(x=>x.Code).ToArray());
+
+   // Import a mixed set using the newly saved Master and independent Milk references.
+   var importer=new ImportEngineService(db);
+   var imported=await importer.ImportAsync(new[]
+   {
+    Sale("2026-10-01","003",1m,10m,"master after refresh"),
+    Sale("2026-10-02","888",1m,20m,"milk-only after refresh"),
+    Sale("2026-10-03","001",1m,30m,"milk retained"),
+    Sale("2026-10-04","002",1m,40m,"master retained")
+   },true);
+   Assert.Equal(4,imported.AcceptedRows);
+   Assert.Equal(4,imported.InsertedRows);
+   Assert.Equal(0,imported.RejectedRows);
+
+   var workspace=new RefillWorkspaceService(db);
+   var masterInvoice=Key("2026-10-01");
+   var milkInvoice=Key("2026-10-02");
+   var masterLine=Assert.Single(await workspace.GetInvoiceLinesAsync(masterInvoice));
+   var milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
+   Assert.False(masterLine.IsMilk);
+   Assert.True(milkLine.IsMilk);
+
+   // Exercise both card status actions, then change/reset the invoice due date.
+   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Complete","admin");
+   masterLine=Assert.Single(await workspace.GetInvoiceLinesAsync(masterInvoice));
+   Assert.Equal("Complete",masterLine.EffectiveStatus);
+   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Incomplete","admin");
+   masterLine=Assert.Single(await workspace.GetInvoiceLinesAsync(masterInvoice));
+   Assert.Equal("Incomplete",masterLine.EffectiveStatus);
+   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Complete","admin");
+
+   await workspace.SetLineStatusAsync(milkLine.PurchaseLineKey,"Incomplete","admin");
+   await workspace.SaveFollowUpAsync(milkInvoice,"Not contacted","Keep this note through all refreshes","admin");
+   await workspace.SetInvoiceDueDateAsync(milkInvoice,"2027-01-15","admin");
+   milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
+   Assert.Equal("2027-01-15",milkLine.EffectiveDueDate);
+   Assert.Equal("Incomplete",milkLine.EffectiveStatus);
+
+   // A later local Master refresh must not erase existing sales, card status, or Follow Up.
+   await masterManager.CommitAsync(new[]{new MasterCode("003","Updated product")},"master-second-refresh.xlsx");
+   Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
+   milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
+   Assert.Equal("2027-01-15",milkLine.EffectiveDueDate);
+   Assert.Equal("Incomplete",milkLine.EffectiveStatus);
+   var follow=await workspace.GetFollowUpAsync(milkInvoice);
+   Assert.Equal("Not contacted",follow?.Action);
+   Assert.Equal("Keep this note through all refreshes",follow?.Notes);
+
+   await workspace.SetInvoiceDueDateAsync(milkInvoice,null,"admin");
+   milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
+   Assert.Equal(milkLine.CalculatedDueDate,milkLine.EffectiveDueDate);
+   Assert.Equal("Incomplete",milkLine.EffectiveStatus);
+   follow=await workspace.GetFollowUpAsync(milkInvoice);
+   Assert.Equal("Not contacted",follow?.Action);
+   Assert.Equal("Keep this note through all refreshes",follow?.Notes);
+
+   var calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.DueDate==masterLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==0);
+   Assert.Contains(calendar,x=>x.DueDate==milkLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==1);
+   Assert.Equal(3,await milkManager.GetCountAsync());
+  }
+  finally
+  {
+   DeleteDb(path);
+   try{File.Delete(masterFile);}catch{}
+   try{File.Delete(milkFile);}catch{}
+  }
+ }
+
+ [Fact]
  public async Task MasterRefreshPreservesSalesAndFollowUpWhileReplacingReferenceCodes()
  {
   var path=TempDb();var db=new Database(path);
