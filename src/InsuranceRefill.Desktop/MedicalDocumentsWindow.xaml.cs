@@ -71,7 +71,7 @@ public partial class MedicalDocumentsWindow : Window
  private async void Delete_Click(object sender,RoutedEventArgs e)
  {
   if(!CanDelete){StatusText.Text="Sign in before deleting a medical document.";return;}
-  if(DocumentsGrid.SelectedItem is not MedicalDocument doc){StatusText.Text="Select a document first.";return;}
+  if((sender as Button)?.Tag is not MedicalDocument doc){StatusText.Text="The selected document row is invalid. Refresh and try again.";return;}
   var message=$"Permanently delete '{doc.OriginalFileName}' for Membership ID {doc.MembershipId} in branch {doc.Branch}?\n\nThe Google Drive copy (if present) and the managed local file will be deleted. This cannot be undone.";
   var confirm=MessageBox.Show(this,message,"Confirm medical document deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
   if(confirm!=MessageBoxResult.Yes)return;
