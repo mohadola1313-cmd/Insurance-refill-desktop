@@ -24,6 +24,9 @@ jobs:
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
       - name: Publish standalone patch updater
         run: dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
+      - name: Test incremental patch updater
+        shell: pwsh
+        run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater/InsuranceRefill.Updater.exe
       - name: Build Windows installer
         shell: pwsh
         run: |
