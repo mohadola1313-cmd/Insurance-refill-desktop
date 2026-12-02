@@ -117,9 +117,9 @@ public sealed class MedicalDocumentsService(Database database)
   var d=c.CreateCommand();d.CommandText="UPDATE MedicalDocuments SET SyncStatus='Sync Failed' WHERE DocumentID=$id;";d.Parameters.AddWithValue("$id",documentId);await d.ExecuteNonQueryAsync(ct);
  }
 
- public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,string userRole,CancellationToken ct=default)
+ public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
-  if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
+  if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
   if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
@@ -135,7 +135,7 @@ public sealed class MedicalDocumentsService(Database database)
   return document;
  }
 
- public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string userRole,CancellationToken ct=default)
+ public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
   if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
   if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
