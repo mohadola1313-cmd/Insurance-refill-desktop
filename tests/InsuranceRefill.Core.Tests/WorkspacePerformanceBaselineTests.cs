@@ -25,6 +25,10 @@ public sealed class WorkspacePerformanceBaselineTests(ITestOutputHelper output)
    await SeedAsync(database,invoiceCount,linesPerInvoice);
 
    var workspace=new RefillWorkspaceService(database);
+   await ReportQueryPlanAsync(database,"Branch latest-date lookup",
+    "SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;",output);
+   await ReportQueryPlanAsync(database,"Invoice Follow Up join",
+    "SELECT p.PurchaseLineKey FROM PurchaseLines p LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey WHERE p.InvoiceKey=$invoice;",output);
    var measurements=new List<(string Name,long Milliseconds,int Rows)>();
 
    async Task Measure(string name,Func<Task<int>> operation)
@@ -64,6 +68,16 @@ public sealed class WorkspacePerformanceBaselineTests(ITestOutputHelper output)
    foreach(var suffix in new[]{"","-wal","-shm"})
     try{File.Delete(path+suffix);}catch{}
   }
+ }
+
+ private static async Task ReportQueryPlanAsync(Database database,string name,string sql,ITestOutputHelper output)
+ {
+  await using var connection=await database.OpenAsync();
+  var command=connection.CreateCommand();command.CommandText="EXPLAIN QUERY PLAN "+sql;
+  if(name=="Branch latest-date lookup")command.Parameters.AddWithValue("$branch","B1");
+  else command.Parameters.AddWithValue("$invoice","INV-00001");
+  await using var reader=await command.ExecuteReaderAsync();
+  while(await reader.ReadAsync())output.WriteLine($"Query plan [{name}]: {reader.GetString(3)}");
  }
 
  private static async Task SeedAsync(Database database,int invoiceCount,int linesPerInvoice)
