@@ -190,6 +190,45 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task PreviewAndImportShareExactEligibilityRulesForDatesAndLegacyCodes()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();
+    q.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES(' 003 ','legacy spaced master','now'); INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES(' 998 ','legacy spaced milk','now');";
+    await q.ExecuteNonQueryAsync();
+   }
+
+   var rows=new[]
+   {
+    Sale("2026-10-10","999",1m,10m,"milk-only accepted"),
+    Sale("2026-10-11","003",1m,10m,"legacy master code"),
+    Sale("2026-10-12","998",1m,10m,"legacy milk code"),
+    Sale("2026-10-13","001",1m,10m,"invalid time") with { TrxTime="not-a-time" },
+    Sale("not-a-date","002",1m,10m,"invalid date"),
+    Sale("2026-10-14","888",1m,10m,"unknown code")
+   };
+
+   var preview=await new ImportValidator(new ReferenceCodeRepository(db)).ValidateAsync(rows,true);
+   Assert.Equal(3,preview.AcceptedRows.Count);
+   Assert.Equal(3,preview.RejectedCodes.Sum(x=>x.RowCount));
+   Assert.Equal(2,preview.AcceptedMilkRows);
+   Assert.Equal(1,preview.AcceptedMasterRows);
+
+   var imported=await new ImportEngineService(db).ImportAsync(rows,true);
+   Assert.Equal(preview.AcceptedRows.Count,imported.AcceptedRows);
+   Assert.Equal(preview.RejectedCodes.Sum(x=>x.RowCount),imported.RejectedRows);
+   Assert.Equal(3,imported.InsertedRows);
+   Assert.Equal(0,imported.MilkRowsOmitted);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task DisablingKeepMilkOmitsMilkCodesWhetherOrNotTheyExistInMaster()
  {
   var path=TempDb();var db=new Database(path);
