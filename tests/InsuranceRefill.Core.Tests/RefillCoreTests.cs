@@ -942,7 +942,7 @@ public sealed class RefillCoreTests
  public async Task MedicalDocumentDeletionRequiresApprovedUserAndMatchingBranch()
  {
   var dbPath=TempDb();var db=new Database(dbPath);
-  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");string? storedPath=null;
+  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");string? storedPath=null;string? branchStoredPath=null;
   try
   {
    await db.InitializeAsync();
@@ -969,7 +969,7 @@ public sealed class RefillCoreTests
    await service.DeleteLocalAsync(doc.DocumentId,"B2","MEM-100","admin01");
    Assert.Empty(await service.SearchForMemberAsync("MEM-100","B2"));
    Assert.False(File.Exists(doc.LocalFilePath));
-   var branchDoc=await service.UploadLocalAsync(source,"MEM-101","B1","Prescription","admin01",null);
+   var branchDoc=await service.UploadLocalAsync(source,"MEM-101","B1","Prescription","admin01",null);branchStoredPath=branchDoc.LocalFilePath;
    await service.DeleteLocalAsync(branchDoc.DocumentId,"B1","MEM-101","B1");
    Assert.Empty(await service.SearchForMemberAsync("MEM-101","B1"));
   }
@@ -977,6 +977,7 @@ public sealed class RefillCoreTests
   {
    try{File.Delete(source);}catch{}
    if(storedPath is not null)try{File.Delete(storedPath);}catch{}
+   if(branchStoredPath is not null)try{File.Delete(branchStoredPath);}catch{}
    DeleteDb(dbPath);
   }
  }
