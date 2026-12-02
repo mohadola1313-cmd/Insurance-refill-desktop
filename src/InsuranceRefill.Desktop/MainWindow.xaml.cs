@@ -1149,15 +1149,13 @@ public partial class MainWindow : Window
   }
   catch(Exception ex){StatusText.Text=$"Excel export failed: {ex.Message}";}
  }
- private void ExportRowsToPdf(IEnumerable? source,string title)
+ private void ExportRowsToPdf(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
  {
   var rows=source?.Cast<object>().ToList()??new List<object>();
   if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
   var filter=ShowExportOptions(title);if(filter is null)return;
   rows=ApplyExportFilters(rows,filter);
   if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead).ToArray();
-  if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
   var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
   if(dialog.ShowDialog()!=true)return;
   try
@@ -1169,11 +1167,11 @@ public partial class MainWindow : Window
     page.Header().Text(title).FontSize(16).SemiBold();
     page.Content().Table(table=>
     {
-     table.ColumnsDefinition(columns=>{foreach(var property in properties)columns.RelativeColumn();});
-     table.Header(header=>{foreach(var property in properties)header.Cell().Background(Colors.Grey.Lighten2).Padding(4).Text(property.Name).FontSize(8).SemiBold();});
+     table.ColumnsDefinition(columnsDefinition=>{foreach(var _ in columns)columnsDefinition.RelativeColumn();});
+     table.Header(header=>{foreach(var column in columns)header.Cell().Background(Colors.Grey.Lighten2).Padding(4).Text(column.Header).FontSize(8).SemiBold();});
      foreach(var row in rows)
-      foreach(var property in properties)
-       table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(Convert.ToString(property.GetValue(row),CultureInfo.InvariantCulture)??"").FontSize(7);
+      foreach(var column in columns)
+       table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(Convert.ToString(column.Value(row),CultureInfo.InvariantCulture)??"").FontSize(7);
     });
     page.Footer().AlignCenter().Text(text=>{text.Span("Page ");text.CurrentPageNumber();text.Span(" / ");text.TotalPages();});
    })).GeneratePdf(dialog.FileName);
@@ -1181,7 +1179,6 @@ public partial class MainWindow : Window
   }
   catch(Exception ex){StatusText.Text=$"PDF export failed: {ex.Message}";}
  }
-
  private static decimal? ParseOptionalDecimal(string value)
  {
   if(string.IsNullOrWhiteSpace(value))return null;
