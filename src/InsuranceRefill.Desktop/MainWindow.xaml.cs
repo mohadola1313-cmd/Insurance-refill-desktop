@@ -703,6 +703,28 @@ public partial class MainWindow : Window
   catch(Exception ex){StatusText.Text=$"Status update failed: {ex.Message}";}
  }
 
+ private async void MarkCardInvoiceComplete_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  await SetCardInvoiceStatusAsync(customer,"Complete");
+ }
+ private async void MarkCardInvoiceIncomplete_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
+  await SetCardInvoiceStatusAsync(customer,"Incomplete");
+ }
+ private async Task SetCardInvoiceStatusAsync(InvoiceCardSummary customer,string status)
+ {
+  if(_workspace is null)return;
+  try
+  {
+   await _workspace.SetInvoiceStatusAsync(customer.InvoiceKey,status,CurrentUser);
+   await RefreshVisibleExploreRowsAsync();
+   StatusText.Text=$"Invoice for {customer.LoyaltyName} manually set to {status}. Manual status overrides Auto Status.";
+  }
+  catch(Exception ex){StatusText.Text=$"Could not set {customer.LoyaltyName} to {status}: {ex.Message}";}
+ }
+
  private async void ResetInvoice_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||_activeInvoiceKey is null)return;
