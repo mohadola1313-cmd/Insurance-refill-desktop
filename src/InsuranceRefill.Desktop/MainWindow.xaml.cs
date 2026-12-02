@@ -171,9 +171,10 @@ public partial class MainWindow : Window
     var master=await _masterManager.GetCurrentAsync();
     var milk=await _milkManager.GetCurrentAsync();
     var rules=await new RefillRuleSettingsService(_database).GetCurrentAsync();
-    if(master.Count==0)
+    if(master.Count==0||milk.Count==0)
     {
-     StatusText.Text="Central Admin verified. Load the Master and Milk files, then use Central Reference Sync again to publish them.";
+     var missing=string.Join(" and ",new[]{master.Count==0?"Master":"",milk.Count==0?"Milk":""}.Where(x=>x.Length>0));
+     StatusText.Text=$"Central Admin verified. {missing} reference is not loaded yet. Use the {missing} upload tool(s), then select Central Reference Sync again to publish.";
      return;
     }
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
@@ -375,14 +376,23 @@ public partial class MainWindow : Window
   var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
-   var codes=_masterReader.Read(dialog.FileName);
+   var incoming=_masterReader.Read(dialog.FileName);
+   var master=await _masterManager.GetCurrentAsync();
+   if(master.Count==0)throw new InvalidOperationException("Load the Master File before importing Milk codes. Milk codes can only classify products already authorized by Master.");
+   var masterSet=master.Select(x=>CodeNormalizer.Normalize(x.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+   var valid=incoming.Where(x=>masterSet.Contains(CodeNormalizer.Normalize(x.Code))).ToList();
+   var notInMaster=incoming.Count-valid.Count;
+   if(valid.Count==0)throw new InvalidOperationException("None of the Milk codes in this file exist in the current Master list. No changes were made.");
+   var existing=await _milkManager.GetCurrentAsync();
    var preserve=PreserveMilkCodesCheckBox.IsChecked==true;
    var mode=preserve?"merge with the saved Milk list":"replace the saved Milk list";
-   if(MessageBox.Show($"Import {codes.Count:N0} Milk codes and {mode}?\n\nMilk codes classify products only. If the invoice contains any saved Milk code, the Milk due-date rule overrides the normal non-milk rule.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-   _milkCount=await _milkManager.ReplaceAsync(codes,dialog.FileName,preserveExisting:preserve);
+   var added=valid.Count(x=>!existing.Any(old=>string.Equals(CodeNormalizer.Normalize(old.Code),CodeNormalizer.Normalize(x.Code),StringComparison.OrdinalIgnoreCase)));
+   var warning=notInMaster>0?$"\nIgnored because they are not in Master: {notInMaster:N0}.":"";
+   if(MessageBox.Show($"Milk codes found: {incoming.Count:N0}\nValid against Master: {valid.Count:N0}\nNew codes: {added:N0}{warning}\n\nImport valid codes and {mode}?\nMilk codes classify products only; they never grant sales-import permission.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+   _milkCount=await _milkManager.ReplaceAsync(valid,dialog.FileName,preserveExisting:preserve);
    MilkPathText.Text=$"Milk: {dialog.FileName}";
-   MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0}"+(preserve?" (saved list preserved and merged).":" (saved list replaced).");
-   StatusText.Text=preserve?"Milk classification list merged; previously saved codes were preserved.":"Milk classification list replaced.";
+   MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0} | Valid in file: {valid.Count:N0} | Ignored: {notInMaster:N0}"+(preserve?" (saved list merged).":" (saved list replaced).");
+   StatusText.Text=preserve?"Milk classification list merged with valid Master codes; previously saved Milk codes were preserved.":"Milk classification list replaced using valid Master codes only.";
   }
   catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
  }
