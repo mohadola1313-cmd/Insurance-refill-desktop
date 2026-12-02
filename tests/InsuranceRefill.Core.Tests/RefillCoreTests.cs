@@ -942,7 +942,7 @@ public sealed class RefillCoreTests
  public async Task MedicalDocumentDeletionRequiresApprovedUserAndMatchingBranch()
  {
   var dbPath=TempDb();var db=new Database(dbPath);
-  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");
+  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");string? storedPath=null;
   try
   {
    await db.InitializeAsync();
@@ -952,7 +952,7 @@ public sealed class RefillCoreTests
    await auth.CreateBranchUserAsync("B2","Branch123!","");
    await File.WriteAllTextAsync(source,"medical document test payload");
    var service=new MedicalDocumentsService(db);
-   var doc=await service.UploadLocalAsync(source,"MEM-100","B2","Prescription","admin01",null);
+   var doc=await service.UploadLocalAsync(source,"MEM-100","B2","Prescription","admin01",null);storedPath=doc.LocalFilePath;
 
    await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
     service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B1"));
@@ -968,8 +968,7 @@ public sealed class RefillCoreTests
   finally
   {
    try{File.Delete(source);}catch{}
-   var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","MedicalDocuments");
-   try{if(Directory.Exists(root))Directory.Delete(root,true);}catch{}
+   if(storedPath is not null)try{File.Delete(storedPath);}catch{}
    DeleteDb(dbPath);
   }
  }
@@ -978,7 +977,7 @@ public sealed class RefillCoreTests
  public async Task PendingMedicalUploadsAreRestrictedToRequestedBranch()
  {
   var dbPath=TempDb();var db=new Database(dbPath);
-  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");
+  var source=Path.Combine(Path.GetTempPath(),$"medical-{Guid.NewGuid():N}.pdf");var storedPaths=new List<string>();
   try
   {
    await db.InitializeAsync();
@@ -986,8 +985,8 @@ public sealed class RefillCoreTests
    await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
    var service=new MedicalDocumentsService(db);
    await File.WriteAllTextAsync(source,"branch scoped upload");
-   await service.UploadLocalAsync(source,"MEM-100","B1","Prescription","admin01",null);
-   await service.UploadLocalAsync(source,"MEM-200","B2","Prescription","admin01",null);
+   storedPaths.Add((await service.UploadLocalAsync(source,"MEM-100","B1","Prescription","admin01",null)).LocalFilePath);
+   storedPaths.Add((await service.UploadLocalAsync(source,"MEM-200","B2","Prescription","admin01",null)).LocalFilePath);
    var branchOne=await service.GetPendingUploadsAsync("B1");
    var branchTwo=await service.GetPendingUploadsAsync("B2");
    Assert.Single(branchOne);
@@ -998,8 +997,7 @@ public sealed class RefillCoreTests
   finally
   {
    try{File.Delete(source);}catch{}
-   var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","MedicalDocuments");
-   try{if(Directory.Exists(root))Directory.Delete(root,true);}catch{}
+   foreach(var storedPath in storedPaths)try{File.Delete(storedPath);}catch{}
    DeleteDb(dbPath);
   }
  }
