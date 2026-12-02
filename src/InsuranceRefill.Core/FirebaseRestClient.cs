@@ -21,7 +21,8 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             throw new ArgumentException("Cloud email and password are required.");
         var url=$"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={Uri.EscapeDataString(options.ApiKey)}";
         var payload=new{email,password,returnSecureToken=true};
-        using var response=await _http.PostAsync(url,Json(payload),ct);
+        using var request=new HttpRequestMessage(HttpMethod.Post,url){Content=Json(payload)};
+        using var response=await SendRequestAsync(request,ct,"Firebase sign-in");
         var body=await response.Content.ReadAsStringAsync(ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firebase sign-in failed: {FriendlyError(body,response.StatusCode)}");
         var root=ParseJsonObject(body,"Firebase sign-in");
@@ -48,7 +49,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
     {
         using var request=new HttpRequestMessage(HttpMethod.Get,$"{DocumentsUrl}/{CleanPath(documentPath)}");
         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
-        using var response=await _http.SendAsync(request,ct);
+        using var response=await SendRequestAsync(request,ct,"Firestore document read");
         if(response.StatusCode==HttpStatusCode.NotFound)return null;
         var body=await response.Content.ReadAsStringAsync(ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore document read failed: {FriendlyError(body,response.StatusCode)}");
@@ -67,7 +68,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             if(!string.IsNullOrEmpty(pageToken))url+="&pageToken="+Uri.EscapeDataString(pageToken);
             using var request=new HttpRequestMessage(HttpMethod.Get,url);
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
-            using var response=await _http.SendAsync(request,ct);var body=await response.Content.ReadAsStringAsync(ct);
+            using var response=await SendRequestAsync(request,ct,"Firestore collection read");var body=await response.Content.ReadAsStringAsync(ct);
             if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore collection read failed: {FriendlyError(body,response.StatusCode)}");
             var root=ParseJsonObject(body,"Firestore collection read");
             if(root["documents"] is JsonArray docs)
@@ -90,7 +91,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         using var request=new HttpRequestMessage(HttpMethod.Patch,$"{DocumentsUrl}/{CleanPath(documentPath)}")
         {Content=Json(payload)};
         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
-        using var response=await _http.SendAsync(request,ct);var body=await response.Content.ReadAsStringAsync(ct);
+        using var response=await SendRequestAsync(request,ct,"Firestore write");var body=await response.Content.ReadAsStringAsync(ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore write failed: {FriendlyError(body,response.StatusCode)}");
     }
 
@@ -163,6 +164,22 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             var array=new JsonArray();foreach(var item in values)array.Add(DecodeValue(item));return array;
         }
         return null;
+    }
+
+    private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request,CancellationToken ct,string operation)
+    {
+        try
+        {
+            return await _http.SendAsync(request,ct);
+        }
+        catch(HttpRequestException ex)
+        {
+            throw new InvalidOperationException($"{operation} could not reach Firebase. Check the internet connection, firewall or proxy settings, then try again.",ex);
+        }
+        catch(TaskCanceledException ex) when(!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{operation} timed out while waiting for Firebase. Check the connection and try again.",ex);
+        }
     }
 
     private static StringContent Json(object payload)=>new(JsonSerializer.Serialize(payload),Encoding.UTF8,"application/json");
