@@ -17,6 +17,7 @@
     <Button x:Name="UploadDocumentButton" Content="Upload Medical Document" Padding="12,9" Margin="0,0,0,8" Click="Upload_Click"/>
     <Button x:Name="SearchDocumentsButton" Content="Search Documents" Padding="12,9" Margin="0,0,0,8" Click="Search_Click"/>
     <Button Content="Open / Preview Selected" Padding="12,9" Margin="0,0,0,8" Click="Open_Click"/>
+    <Button x:Name="DeleteDocumentButton" Content="Delete Selected Document" Padding="12,9" Margin="0,0,0,8" Background="#7F1D1D" Foreground="#FEE2E2" Click="Delete_Click"/>
     <Button x:Name="SyncDriveButton" Content="Sync with Google Drive" Padding="12,9" Margin="0,0,0,8" Click="Sync_Click"/>
     <TextBlock Text="Search by Membership ID, file name or document type" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,5"/>
     <TextBox x:Name="SearchBox" Padding="7" TextChanged="Search_TextChanged"/>
