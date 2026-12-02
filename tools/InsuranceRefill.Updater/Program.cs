@@ -43,6 +43,12 @@ internal static class Program
 
         if (string.IsNullOrWhiteSpace(manifest.ToVersion) || string.IsNullOrWhiteSpace(manifest.FromVersion))
             throw new InvalidDataException("Patch versions are required.");
+        var versionFile = Path.Combine(installDirectory, "app-version.txt");
+        if (!File.Exists(versionFile))
+            throw new InvalidDataException("Installed version marker is missing; install the current full setup before applying a patch.");
+        var installedVersion = File.ReadAllText(versionFile).Trim();
+        if (!installedVersion.Equals(manifest.FromVersion, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Patch expects version {manifest.FromVersion}, but installed version is {installedVersion}.");
         if (manifest.Files.Count == 0) throw new InvalidDataException("Patch contains no file changes.");
 
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -116,6 +122,7 @@ internal static class Program
             throw;
         }
 
+        File.WriteAllText(versionFile, manifest.ToVersion);
         File.WriteAllText(Path.Combine(updateRoot, "applied.txt"),
             $"Applied {manifest.FromVersion} -> {manifest.ToVersion}{Environment.NewLine}UTC: {DateTime.UtcNow:O}{Environment.NewLine}Files: {validated.Count}");
         Console.WriteLine($"Patch {manifest.ToVersion} applied successfully. Updated files: {validated.Count}.");
