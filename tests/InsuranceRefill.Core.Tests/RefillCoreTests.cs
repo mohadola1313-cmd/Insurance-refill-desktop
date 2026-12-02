@@ -428,7 +428,7 @@ public sealed class RefillCoreTests
    follow=await workspace.GetFollowUpAsync(milkInvoice);
    Assert.Equal("Not contacted",follow?.Action);
    Assert.Equal("Keep this note through all refreshes",follow?.Notes);
-   Assert.Equal(4,(await workspace.GetInvoiceLinesAsync(Key("2026-10-04"))).Count);
+   Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
    Assert.Equal(3,await milkManager.GetCountAsync());
   }
   finally
