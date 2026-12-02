@@ -90,7 +90,7 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
     ct.ThrowIfCancellationRequested();
     var props=file.AppProperties;
     if(file.Trashed==true||props is null||
-       !props.TryGetValue("documentId",out var id)||string.IsNullOrWhiteSpace(id)||
+       !props.TryGetValue("documentId",out var id)||!Guid.TryParseExact(id,"N",out _)||
        !props.TryGetValue("membershipId",out var member)||string.IsNullOrWhiteSpace(member)||
        !props.TryGetValue("branch",out var remoteBranch)||
        !string.Equals(remoteBranch,branch.Trim(),StringComparison.OrdinalIgnoreCase))continue;
