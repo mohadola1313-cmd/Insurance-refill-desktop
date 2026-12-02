@@ -52,14 +52,6 @@ public sealed class Database
    Id INTEGER PRIMARY KEY AUTOINCREMENT,PrescriptionId TEXT NOT NULL,ItemCode TEXT NOT NULL,Description TEXT NOT NULL DEFAULT '',
    Quantity REAL NOT NULL DEFAULT 0,PreNetValue REAL NOT NULL DEFAULT 0,
    FOREIGN KEY(PrescriptionId) REFERENCES SavedPrescriptions(Id) ON DELETE CASCADE);
-  CREATE TABLE IF NOT EXISTS RefillRuleSettings(
-   Id INTEGER PRIMARY KEY CHECK(Id=1),MilkQuantityThreshold REAL NOT NULL,MilkThresholdDays INTEGER NOT NULL,
-   MilkMultiplier REAL NOT NULL,NonMilkLowMaximum REAL NOT NULL,NonMilkMidMaximum REAL NOT NULL,
-   NonMilkLowDays INTEGER NOT NULL,NonMilkMidDays INTEGER NOT NULL,NonMilkHighDays INTEGER NOT NULL,
-   UpdatedAt TEXT NOT NULL DEFAULT '',UpdatedBy TEXT NOT NULL DEFAULT '');
-  INSERT OR IGNORE INTO RefillRuleSettings(Id,MilkQuantityThreshold,MilkThresholdDays,MilkMultiplier,
-   NonMilkLowMaximum,NonMilkMidMaximum,NonMilkLowDays,NonMilkMidDays,NonMilkHighDays)
-   VALUES(1,10,28,2.8,1.5,2.5,28,56,84);
   CREATE TABLE IF NOT EXISTS CentralReferenceState(
    Id INTEGER PRIMARY KEY CHECK(Id=1),Version TEXT NOT NULL DEFAULT '',PublishedAt TEXT NOT NULL DEFAULT '');
   INSERT OR IGNORE INTO CentralReferenceState(Id,Version,PublishedAt) VALUES(1,'','');
