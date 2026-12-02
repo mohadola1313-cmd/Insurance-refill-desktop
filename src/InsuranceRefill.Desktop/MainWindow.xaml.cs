@@ -1021,12 +1021,50 @@ public partial class MainWindow : Window
  }
 
  private sealed record ExportFilter(DateTime? From,DateTime? To,string Status,string Action,decimal? MinValue,decimal? MaxValue);
- private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
- private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
- private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
- private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
- private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(_allCards,"Explore Customer Cards");
- private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(_allCards,"Explore Customer Cards");
+ private sealed record ExportColumn(string Header,Func<object,object?> Value);
+
+ private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
+ private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
+ private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
+ private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
+
+ private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)
+ {
+  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
+  ExportRowsToExcel(rows,"Explore Customer Cards",GetLineExportColumns());
+ }
+ private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)
+ {
+  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
+  ExportRowsToPdf(rows,"Explore Customer Cards",GetLineExportColumns());
+ }
+
+ private static IReadOnlyList<ExportColumn> GetConclusionExportColumns()=>
+ [
+  new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
+  new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
+  new("Lastpurchasedate",row=>GetExportValue(row,"LastPurchaseDay","TrxDate")),
+  new("Sum of PreNetValue",row=>GetExportValue(row,"SumPreNetValue","InvoicePreNetSum")),
+  new("EffectiveDueDate",row=>GetExportValue(row,"DueDate","EffectiveDueDate")),
+  new("EffectiveStatus",row=>GetExportValue(row,"Status","EffectiveStatus")),
+  new("Action",row=>GetExportValue(row,"Action"))
+ ];
+
+ private static IReadOnlyList<ExportColumn> GetLineExportColumns()=>
+ [
+  new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
+  new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
+  new("ItemCode",row=>GetExportValue(row,"ItemCode")),
+  new("Description",row=>GetExportValue(row,"Description")),
+  new("Quantity",row=>GetExportValue(row,"Quantity")),
+  new("PreNetValue",row=>GetExportValue(row,"PreNetValue")),
+  new("Lastpurchasedate",row=>GetExportValue(row,"TrxDate","LastPurchaseDay")),
+  new("EffectiveDueDate",row=>GetExportValue(row,"EffectiveDueDate","DueDate")),
+  new("EffectiveStatus",row=>GetExportValue(row,"EffectiveStatus","Status")),
+  new("Action",row=>GetExportValue(row,"Action"))
+ ];
 
  private ExportFilter? ShowExportOptions(string title)
  {
@@ -1075,8 +1113,8 @@ public partial class MainWindow : Window
    var due=Convert.ToString(GetExportValue(row,"DueDate","EffectiveDueDate"),CultureInfo.InvariantCulture)??"";
    if(DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))
    {
-    if(filter.From.HasValue&&dueDate< DateOnly.FromDateTime(filter.From.Value))return false;
-    if(filter.To.HasValue&&dueDate> DateOnly.FromDateTime(filter.To.Value))return false;
+    if(filter.From.HasValue&&dueDate<DateOnly.FromDateTime(filter.From.Value))return false;
+    if(filter.To.HasValue&&dueDate>DateOnly.FromDateTime(filter.To.Value))return false;
    }
    var status=Convert.ToString(GetExportValue(row,"Status","EffectiveStatus"),CultureInfo.InvariantCulture)??"";
    if(filter.Status!="All"&&!string.Equals(status,filter.Status,StringComparison.OrdinalIgnoreCase))return false;
@@ -1089,24 +1127,23 @@ public partial class MainWindow : Window
    return true;
   }).ToList();
  }
- private void ExportRowsToExcel(IEnumerable? source,string title)
+
+ private void ExportRowsToExcel(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
  {
   var rows=source?.Cast<object>().ToList()??new List<object>();
   if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
   var filter=ShowExportOptions(title);if(filter is null)return;
   rows=ApplyExportFilters(rows,filter);
   if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var properties=rows[0].GetType().GetProperties(BindingFlags.Public|BindingFlags.Instance).Where(x=>x.CanRead&&x.Name is not ("AvailableActions" or "DueDateValue" or "HasModifiedDueDate" or "IsComplete")).ToArray();
-  if(properties.Length==0){StatusText.Text="No exportable columns were found.";return;}
   var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
   if(dialog.ShowDialog()!=true)return;
   try
   {
    using var workbook=new XLWorkbook();var sheet=workbook.Worksheets.Add("Export");
-   for(var c=0;c<properties.Length;c++){sheet.Cell(1,c+1).Value=properties[c].Name;sheet.Cell(1,c+1).Style.Font.Bold=true;sheet.Cell(1,c+1).Style.Fill.BackgroundColor=XLColor.LightBlue;}
+   for(var c=0;c<columns.Count;c++){sheet.Cell(1,c+1).Value=columns[c].Header;sheet.Cell(1,c+1).Style.Font.Bold=true;sheet.Cell(1,c+1).Style.Fill.BackgroundColor=XLColor.LightBlue;}
    for(var r=0;r<rows.Count;r++)
-    for(var c=0;c<properties.Length;c++)
-     sheet.Cell(r+2,c+1).Value=Convert.ToString(properties[c].GetValue(rows[r]),CultureInfo.InvariantCulture)??"";
+    for(var c=0;c<columns.Count;c++)
+     sheet.Cell(r+2,c+1).Value=Convert.ToString(columns[c].Value(rows[r]),CultureInfo.InvariantCulture)??"";
    sheet.SheetView.FreezeRows(1);sheet.Columns().AdjustToContents();workbook.SaveAs(dialog.FileName);
    StatusText.Text=$"Excel export created: {dialog.FileName} ({rows.Count:N0} rows).";
   }
