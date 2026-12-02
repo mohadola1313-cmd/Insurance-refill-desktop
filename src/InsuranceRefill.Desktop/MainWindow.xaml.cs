@@ -45,7 +45,7 @@ public partial class MainWindow : Window
  private string? _snapshotDueDate;
  private string? _snapshotBranch;
  private int _cardsPageIndex;
- private const int CardsPerPage=4;
+ private const int CardsPerPage=3;
  private int _milkCount;
  private bool _settingBranchScope;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
@@ -299,8 +299,8 @@ public partial class MainWindow : Window
     BorderBrush=new System.Windows.Media.SolidColorBrush(date==SelectedDueDateText.Text?System.Windows.Media.Color.FromRgb(29,78,216):isToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225)),BorderThickness=new Thickness(date==SelectedDueDateText.Text?3:isToday?2:1),
     HorizontalContentAlignment=System.Windows.HorizontalAlignment.Stretch,VerticalContentAlignment=System.Windows.VerticalAlignment.Stretch};
    var content=new System.Windows.Controls.StackPanel{VerticalAlignment=System.Windows.VerticalAlignment.Center};
-   content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture),FontSize=15,FontWeight=FontWeights.Bold});
-   content.Children.Add(new System.Windows.Controls.TextBlock{Text=(item?.CustomerCount??0).ToString("N0",CultureInfo.InvariantCulture),FontSize=12,FontWeight=FontWeights.SemiBold});
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture),FontSize=15,FontWeight=FontWeights.Bold,Foreground=System.Windows.Media.Brushes.Black});
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=(item?.CustomerCount??0).ToString("N0",CultureInfo.InvariantCulture),FontSize=12,FontWeight=FontWeights.Bold,Foreground=System.Windows.Media.Brushes.Black});
    button.Content=content;
    button.Click+=(sender,args)=>
    {
@@ -1099,7 +1099,8 @@ public partial class MainWindow : Window
   new("Sum of PreNetValue",row=>GetExportValue(row,"SumPreNetValue","InvoicePreNetSum")),
   new("EffectiveDueDate",row=>GetExportValue(row,"DueDate","EffectiveDueDate")),
   new("EffectiveStatus",row=>GetExportValue(row,"Status","EffectiveStatus")),
-  new("Action",row=>GetExportValue(row,"Action"))
+  new("Action",row=>GetExportValue(row,"Action")),
+  new("Notes",row=>GetExportValue(row,"Notes"))
  ];
 
  private static IReadOnlyList<ExportColumn> GetLineExportColumns()=>
@@ -1114,7 +1115,8 @@ public partial class MainWindow : Window
   new("Lastpurchasedate",row=>GetExportValue(row,"TrxDate","LastPurchaseDay")),
   new("EffectiveDueDate",row=>GetExportValue(row,"EffectiveDueDate","DueDate")),
   new("EffectiveStatus",row=>GetExportValue(row,"EffectiveStatus","Status")),
-  new("Action",row=>GetExportValue(row,"Action"))
+  new("Action",row=>GetExportValue(row,"Action")),
+  new("Notes",row=>GetExportValue(row,"Notes"))
  ];
 
  private ExportFilter? ShowExportOptions(string title)

@@ -354,7 +354,7 @@ public sealed class RefillCoreTests
    lines=await workspace.GetInvoiceLinesAsync(invoice);
    Assert.All(lines,x=>Assert.Equal("Complete",x.EffectiveStatus));
    calendar=await workspace.GetCalendarAsync("2026-10","B1");
-   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
+   Assert.Contains(calendar,x=>x.CustomerCount==0&&x.IncompleteCustomers==0);
 
    // A later line-level edit changes that line and the invoice becomes incomplete again.
    await workspace.SetLineStatusAsync(lines[1].PurchaseLineKey,"Incomplete","admin");
@@ -367,7 +367,7 @@ public sealed class RefillCoreTests
    lines=await workspace.GetInvoiceLinesAsync(invoice);
    Assert.All(lines,x=>Assert.Equal("Complete",x.EffectiveStatus));
    calendar=await workspace.GetCalendarAsync("2026-10","B1");
-   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
+   Assert.Contains(calendar,x=>x.CustomerCount==0&&x.IncompleteCustomers==0);
   }
   finally{DeleteDb(path);}
  }
@@ -400,7 +400,7 @@ public sealed class RefillCoreTests
    Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
 
    var calendar=await workspace.GetCalendarAsync("2027-01","B1");
-   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
+   Assert.Contains(calendar,x=>x.CustomerCount==0&&x.IncompleteCustomers==0);
    var analytics=await workspace.GetMonthlyAnalyticsAsync("2027-01","B1");
    Assert.Equal(1,analytics.Total);Assert.Equal(1,analytics.Complete);Assert.Equal(0,analytics.Incomplete);
 

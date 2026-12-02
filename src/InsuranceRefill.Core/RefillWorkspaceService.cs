@@ -48,7 +48,13 @@ public sealed class RefillWorkspaceService(Database database)
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
-    COUNT(DISTINCT COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey)) AS CustomerCount,
+    COUNT(DISTINCT CASE WHEN EXISTS (
+      SELECT 1 FROM PurchaseLines pending
+      LEFT JOIN PurchaseLineOverrides pendingOverride ON pendingOverride.PurchaseLineKey=pending.PurchaseLineKey
+      LEFT JOIN FollowUp pendingFollowUp ON pendingFollowUp.InvoiceKey=pending.InvoiceKey
+      WHERE pending.InvoiceKey=p.InvoiceKey
+       AND COALESCE(NULLIF(pendingOverride.ModifiedStatus,''),NULLIF(pendingFollowUp.ModifiedStatus,''),pending.AutoStatus)!='Complete'
+    ) THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS CustomerCount,
     COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
