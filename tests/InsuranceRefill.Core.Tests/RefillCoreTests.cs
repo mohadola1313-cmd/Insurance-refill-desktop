@@ -3,6 +3,8 @@ using ClosedXML.Excel;
 using InsuranceRefill.Core;
 using Microsoft.Data.Sqlite;
 using Xunit;
+using System.Net;
+using System.Text.Json.Nodes;
 
 namespace InsuranceRefill.Core.Tests;
 
@@ -403,6 +405,31 @@ public sealed class RefillCoreTests
    Assert.Contains(calendar,x=>x.DueDate==masterLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==0);
    Assert.Contains(calendar,x=>x.DueDate==milkLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==1);
    Assert.Equal(3,await milkManager.GetCountAsync());
+
+   // Simulate central publish, branch download, and atomic local application without live Firebase credentials.
+   using var http=new HttpClient(new InMemoryFirestoreHandler());
+   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
+   var sync=new CentralReferenceSyncService(firebase);
+   var rules=await new RefillRuleSettingsService(db).GetCurrentAsync();
+   var publishedVersion=await sync.PublishAsync(
+    await masterManager.GetCurrentAsync(),await milkManager.GetCurrentAsync(),rules,"test-id-token","admin");
+   var downloaded=await sync.DownloadCurrentAsync("test-id-token");
+   Assert.NotNull(downloaded);
+   Assert.Equal(publishedVersion,downloaded!.Version);
+   Assert.Equal(new[]{"003"},downloaded.Master.Select(x=>x.Code).ToArray());
+   Assert.Equal(new[]{"001","00888","999"},downloaded.Milk.Select(x=>x.Code).ToArray());
+   await sync.ApplyToLocalAsync(db,downloaded);
+   Assert.Equal(publishedVersion,await CentralReferenceSyncService.GetLocalVersionAsync(db));
+
+   // Applying a central reference must not erase sales, customer-card status, due-date data, or Follow Up.
+   milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
+   Assert.Equal("Incomplete",milkLine.EffectiveStatus);
+   Assert.Equal(milkLine.CalculatedDueDate,milkLine.EffectiveDueDate);
+   follow=await workspace.GetFollowUpAsync(milkInvoice);
+   Assert.Equal("Not contacted",follow?.Action);
+   Assert.Equal("Keep this note through all refreshes",follow?.Notes);
+   Assert.Equal(4,(await workspace.GetInvoiceLinesAsync(Key("2026-10-04"))).Count);
+   Assert.Equal(3,await milkManager.GetCountAsync());
   }
   finally
   {
@@ -557,6 +584,54 @@ public sealed class RefillCoreTests
    Assert.Equal(new[]{"000056","001234"},codes);
   }
   finally{try{File.Delete(path);}catch{}}
+ }
+
+ private sealed class InMemoryFirestoreHandler : HttpMessageHandler
+ {
+  private readonly Dictionary<string,JsonObject> _documents=new(StringComparer.Ordinal);
+  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+  {
+   const string marker="/documents/";
+   var absolutePath=request.RequestUri?.AbsolutePath??"";
+   var markerIndex=absolutePath.IndexOf(marker,StringComparison.Ordinal);
+   if(markerIndex<0)return new HttpResponseMessage(HttpStatusCode.BadRequest);
+   var path=Uri.UnescapeDataString(absolutePath[(markerIndex+marker.Length)..]);
+
+   if(request.Method==HttpMethod.Patch)
+   {
+    var body=await request.Content!.ReadAsStringAsync(cancellationToken);
+    var fields=JsonNode.Parse(body)?["fields"]?.AsObject()??new JsonObject();
+    _documents[path]=(JsonObject)fields.DeepClone();
+    return JsonResponse(HttpStatusCode.OK,new JsonObject{["name"]=DocumentName(path)});
+   }
+
+   if(request.Method==HttpMethod.Get)
+   {
+    if(_documents.TryGetValue(path,out var fields))
+     return JsonResponse(HttpStatusCode.OK,new JsonObject{["fields"]=fields.DeepClone()});
+    var prefix=path+"/";
+    var children=_documents.Where(x=>x.Key.StartsWith(prefix,StringComparison.Ordinal)&&
+     !x.Key[prefix.Length..].Contains('/',StringComparison.Ordinal)).ToList();
+    if(children.Count>0)
+    {
+     var docs=new JsonArray();
+     foreach(var child in children)
+      docs.Add(new JsonObject{["name"]=DocumentName(child.Key),["fields"]=child.Value.DeepClone()});
+     return JsonResponse(HttpStatusCode.OK,new JsonObject{["documents"]=docs});
+    }
+    return new HttpResponseMessage(HttpStatusCode.NotFound){Content=new StringContent("{}")};
+   }
+   return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+  }
+
+  private static string DocumentName(string path)=>
+   "projects/test-project/databases/(default)/documents/"+path;
+
+  private static HttpResponseMessage JsonResponse(HttpStatusCode status,JsonObject body)=>new()
+  {
+   StatusCode=status,
+   Content=new StringContent(body.ToJsonString(),System.Text.Encoding.UTF8,"application/json")
+  };
  }
 
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
