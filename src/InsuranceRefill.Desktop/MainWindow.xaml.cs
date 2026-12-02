@@ -39,6 +39,9 @@ public partial class MainWindow : Window
  private string? _pendingMasterPath;
  private string? _activeInvoiceKey;
  private List<InvoiceCardSummary> _allCards=[];
+ private readonly ExploreSnapshot _exploreSnapshot=new();
+ private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
+ private List<PurchaseLineView> _visibleExploreRows=[];
  private int _cardsPageIndex;
  private const int CardsPerPage=4;
  private int _milkCount;
@@ -487,6 +490,8 @@ public partial class MainWindow : Window
 
  private void BindExploreRows(IReadOnlyList<PurchaseLineView> rows)
  {
+  _exploreSnapshot.Merge(rows);
+  _visibleExploreRows=rows.ToList();
   DetailsGrid.ItemsSource=rows;
   ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
   _allCards=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
@@ -656,14 +661,21 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   _activeInvoiceKey=invoiceKey;var lines=await _workspace.GetInvoiceLinesAsync(invoiceKey,CurrentBranchScope);
-   if(lines.Count==0)throw new InvalidOperationException("Invoice not found.");
+   _activeInvoiceKey=invoiceKey;
+   if(!_snapshotCompleteInvoices.Contains(invoiceKey))
+   {
+    var loaded=await _workspace.GetInvoiceLinesAsync(invoiceKey,CurrentBranchScope);
+    if(loaded.Count==0)throw new InvalidOperationException("Invoice not found.");
+    _exploreSnapshot.Merge(loaded);
+    _snapshotCompleteInvoices.Add(invoiceKey);
+   }
+   var lines=_exploreSnapshot.GetInvoiceLines(invoiceKey);
+   if(lines.Count==0)throw new InvalidOperationException("Invoice is not present in the current Explore snapshot.");
    CardLinesGrid.ItemsSource=lines;CardLinesGrid.SelectedIndex=0;
    var first=lines[0];CardTitleText.Text=$"{first.LoyaltyName} • Membership {first.MembershipId} • {first.TrxDate} {first.TrxTime}";
    CardPhoneText.Text=$"Branch: {first.Branch} | Phone: {first.LoyaltyPhone} | Invoice net: {first.NetValueSum:N2}";
-   var follow=await _workspace.GetFollowUpAsync(invoiceKey);
-   FollowUpActionComboBox.SelectedItem=follow?.Action??"";
-   FollowUpNotesTextBox.Text=follow?.Notes??"";
+   FollowUpActionComboBox.SelectedItem=first.Action??"";
+   FollowUpNotesTextBox.Text=first.Notes??"";
    InvoiceDueDatePicker.SelectedDate=DateOnly.TryParse(first.EffectiveDueDate,out var due)?due.ToDateTime(TimeOnly.MinValue):null;
    MainTabs.SelectedIndex=4;StatusText.Text="Invoice card loaded.";
   }
@@ -684,11 +696,10 @@ public partial class MainWindow : Window
   {
    var action=FollowUpActionComboBox.SelectedItem as string??"";
    await _workspace.SaveFollowUpAsync(_activeInvoiceKey,action,FollowUpNotesTextBox.Text,CurrentUser);
-   var visibleDate=SelectedDueDateText.Text;
-   if(string.Equals(visibleDate,"Member search",StringComparison.Ordinal))
-    BindExploreRows(await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope));
-   else if(DateOnly.TryParseExact(visibleDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    BindExploreRows(await _workspace.GetDueLinesAsync(visibleDate,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope));
+   var savedNotes=FollowUpNotesTextBox.Text.Replace("\r","").Trim();
+   if(savedNotes.Length>1000)savedNotes=savedNotes[..1000];
+   _exploreSnapshot.UpdateFollowUp(_activeInvoiceKey,action,savedNotes);
+   await RefreshVisibleExploreRowsAsync();
    await LoadCardAsync(_activeInvoiceKey);
    StatusText.Text="Follow Up saved. Notes are refreshed in Conclusion, Details and the customer card.";
   }
@@ -700,7 +711,7 @@ public partial class MainWindow : Window
  private async Task SetInvoiceStatusAsync(string status)
  {
   if(_workspace is null||_activeInvoiceKey is null)return;
-  try{await _workspace.SetInvoiceStatusAsync(_activeInvoiceKey,status,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text=$"Invoice manually set to {status}. Manual status overrides Auto Status.";}
+  try{await _workspace.SetInvoiceStatusAsync(_activeInvoiceKey,status,CurrentUser);_exploreSnapshot.UpdateInvoiceStatus(_activeInvoiceKey,status);await RefreshCardAndCalendarAsync();StatusText.Text=$"Invoice manually set to {status}. Manual status overrides Auto Status.";}
   catch(Exception ex){StatusText.Text=$"Status update failed: {ex.Message}";}
  }
 
@@ -720,6 +731,7 @@ public partial class MainWindow : Window
   try
   {
    await _workspace.SetInvoiceStatusAsync(customer.InvoiceKey,status,CurrentUser);
+   _exploreSnapshot.UpdateInvoiceStatus(customer.InvoiceKey,status);
    await RefreshVisibleExploreRowsAsync();
    StatusText.Text=$"Invoice for {customer.LoyaltyName} manually set to {status}. Manual status overrides Auto Status.";
   }
@@ -730,7 +742,7 @@ public partial class MainWindow : Window
  {
   if(_workspace is null||_activeInvoiceKey is null)return;
   if(MessageBox.Show("Delete all manual Status and Due Date overrides for this invoice and return to calculated values?","Reset invoice modifications",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-  try{await _workspace.ResetInvoiceOverridesAsync(_activeInvoiceKey);await RefreshCardAndCalendarAsync();StatusText.Text="Invoice overrides reset. Auto Status and calculated Due Date are active again.";}
+  try{await _workspace.ResetInvoiceOverridesAsync(_activeInvoiceKey);_exploreSnapshot.ResetInvoiceOverrides(_activeInvoiceKey);await RefreshCardAndCalendarAsync();StatusText.Text="Invoice overrides reset. Auto Status and calculated Due Date are active again.";}
   catch(Exception ex){StatusText.Text=$"Reset failed: {ex.Message}";}
  }
 
@@ -740,7 +752,9 @@ public partial class MainWindow : Window
   try
   {
    if(InvoiceDueDatePicker.SelectedDate is null)throw new InvalidOperationException("Choose a due date first.");
-   await _workspace.SetInvoiceDueDateAsync(_activeInvoiceKey,InvoiceDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   var due=InvoiceDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   await _workspace.SetInvoiceDueDateAsync(_activeInvoiceKey,due,CurrentUser);
+   _exploreSnapshot.UpdateInvoiceDueDate(_activeInvoiceKey,due);
    await RefreshCardAndCalendarAsync();StatusText.Text="Modified Due Date applied to every line in this invoice.";
   }
   catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
@@ -751,15 +765,11 @@ public partial class MainWindow : Window
   if(_workspace is null||sender is not System.Windows.Controls.CheckBox check||check.DataContext is not PurchaseLineView line)return;
   try
   {
-   await _workspace.SetLineStatusAsync(line.PurchaseLineKey,check.IsChecked==true?"Complete":"Incomplete",CurrentUser);
-   IReadOnlyList<PurchaseLineView> refreshed;
-   if(string.Equals(SelectedDueDateText.Text,"Member search",StringComparison.Ordinal))
-    refreshed=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
-   else if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    refreshed=await _workspace.GetDueLinesAsync(SelectedDueDateText.Text,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope);
-   else refreshed=await _workspace.GetInvoiceLinesAsync(line.InvoiceKey,CurrentBranchScope);
-   BindExploreRows(refreshed);await LoadCalendarAsync();
-   var invoiceLines=refreshed.Where(x=>x.InvoiceKey==line.InvoiceKey).ToList();
+   var status=check.IsChecked==true?"Complete":"Incomplete";
+   await _workspace.SetLineStatusAsync(line.PurchaseLineKey,status,CurrentUser);
+   _exploreSnapshot.UpdateLineStatus(line.PurchaseLineKey,status);
+   await RefreshVisibleExploreRowsAsync();
+   var invoiceLines=_exploreSnapshot.GetInvoiceLines(line.InvoiceKey);
    StatusText.Text=$"Line status saved. Invoice is {(invoiceLines.Count>0&&invoiceLines.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete")} based on all its lines.";
   }
   catch(Exception ex){StatusText.Text=$"Could not update line status: {ex.Message}";}
@@ -770,14 +780,14 @@ public partial class MainWindow : Window
  private async Task SetSelectedLineStatusAsync(string status)
  {
   if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
-  try{await _workspace.SetLineStatusAsync(line.PurchaseLineKey,status,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text=$"Selected line manually set to {status}.";}
+  try{await _workspace.SetLineStatusAsync(line.PurchaseLineKey,status,CurrentUser);_exploreSnapshot.UpdateLineStatus(line.PurchaseLineKey,status);await RefreshCardAndCalendarAsync();StatusText.Text=$"Selected line manually set to {status}.";}
   catch(Exception ex){StatusText.Text=$"Line status update failed: {ex.Message}";}
  }
 
  private async void ResetLineStatus_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
-  try{await _workspace.ResetLineStatusAsync(line.PurchaseLineKey,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text="Manual status override removed; Auto Status restored.";}
+  try{await _workspace.ResetLineStatusAsync(line.PurchaseLineKey,CurrentUser);_exploreSnapshot.ResetLineStatus(line.PurchaseLineKey);await RefreshCardAndCalendarAsync();StatusText.Text="Manual status override removed; Auto Status restored.";}
   catch(Exception ex){StatusText.Text=$"Line status reset failed: {ex.Message}";}
  }
 
@@ -787,7 +797,9 @@ public partial class MainWindow : Window
   try
   {
    if(LineDueDatePicker.SelectedDate is null)throw new InvalidOperationException("Choose a due date first.");
-   await _workspace.SetLineDueDateAsync(line.PurchaseLineKey,LineDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   var due=LineDueDatePicker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   await _workspace.SetLineDueDateAsync(line.PurchaseLineKey,due,CurrentUser);
+   _exploreSnapshot.UpdateLineDueDate(line.PurchaseLineKey,due);
    await RefreshCardAndCalendarAsync();StatusText.Text="Modified Due Date applied to selected purchase line.";
   }
   catch(Exception ex){StatusText.Text=$"Line due date update failed: {ex.Message}";}
@@ -796,7 +808,7 @@ public partial class MainWindow : Window
  private async void ResetLineDue_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||CardLinesGrid.SelectedItem is not PurchaseLineView line)return;
-  try{await _workspace.ResetLineDueDateAsync(line.PurchaseLineKey,CurrentUser);await RefreshCardAndCalendarAsync();StatusText.Text="Line Modified Due Date removed; calculated Due Date restored.";}
+  try{await _workspace.ResetLineDueDateAsync(line.PurchaseLineKey,CurrentUser);_exploreSnapshot.ResetLineDueDate(line.PurchaseLineKey);await RefreshCardAndCalendarAsync();StatusText.Text="Line Modified Due Date removed; calculated Due Date restored.";}
   catch(Exception ex){StatusText.Text=$"Line due date reset failed: {ex.Message}";}
  }
 
@@ -865,6 +877,8 @@ public partial class MainWindow : Window
   try
   {
    await _workspace.SaveFollowUpAsync(customer.InvoiceKey,action,notes,CurrentUser);
+   notes=notes.Replace("\r","").Trim();if(notes.Length>1000)notes=notes[..1000];
+   _exploreSnapshot.UpdateFollowUp(customer.InvoiceKey,action,notes);
    await RefreshVisibleExploreRowsAsync();
    StatusText.Text="Customer Follow Up saved and refreshed.";
   }
@@ -872,12 +886,10 @@ public partial class MainWindow : Window
  }
  private async Task RefreshVisibleExploreRowsAsync()
  {
-  if(_workspace is null)return;
-  if(string.Equals(SelectedDueDateText.Text,"Member search",StringComparison.Ordinal))
-   BindExploreRows(await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope));
-  else if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-   BindExploreRows(await _workspace.GetDueLinesAsync(SelectedDueDateText.Text,ParseOptionalDecimal(MinValueTextBox.Text),ParseOptionalDecimal(MaxValueTextBox.Text),CurrentBranchScope));
-  await LoadCalendarAsync();
+  var visibleKeys=_visibleExploreRows.Select(row=>row.PurchaseLineKey).ToHashSet(StringComparer.Ordinal);
+  var refreshed=_exploreSnapshot.Rows.Where(row=>visibleKeys.Contains(row.PurchaseLineKey)).ToList();
+  BindExploreRows(refreshed);
+  if(_workspace is not null)await LoadCalendarAsync();
  }
  private async void OpenMemberHistoryForCard_Click(object sender,RoutedEventArgs e)
  {
@@ -905,7 +917,9 @@ public partial class MainWindow : Window
   }
   try
   {
-   await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   var due=selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,due,CurrentUser);
+   _exploreSnapshot.UpdateInvoiceDueDate(customer.InvoiceKey,due);
    await RefreshAfterCardDueDateChangeAsync(customer.InvoiceKey);
    StatusText.Text=$"Modified Due Date applied to {customer.LoyaltyName}'s invoice: {selectedDate:yyyy-MM-dd}.";
   }
@@ -914,8 +928,8 @@ public partial class MainWindow : Window
  private async Task RefreshAfterCardDueDateChangeAsync(string invoiceKey)
  {
   if(_workspace is null)return;
-  var invoiceLines=await _workspace.GetInvoiceLinesAsync(invoiceKey,CurrentBranchScope);
-  if(invoiceLines.Count==0)throw new InvalidOperationException("Invoice not found after updating its due date.");
+  var invoiceLines=_exploreSnapshot.GetInvoiceLines(invoiceKey);
+  if(invoiceLines.Count==0)throw new InvalidOperationException("Invoice is not present in the Explore snapshot.");
   var effectiveDueDate=invoiceLines[0].EffectiveDueDate;
   if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
   {
