@@ -94,11 +94,11 @@ public sealed class MedicalDocumentsService(Database database)
   var list=new List<MedicalDocument>();await using var rd=await cmd.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(ReadDocument(rd));return list;
  }
 
- public async Task<IReadOnlyList<MedicalDocument>> GetPendingUploadsAsync(CancellationToken ct=default)
+ public async Task<IReadOnlyList<MedicalDocument>> GetPendingUploadsAsync(string branch,CancellationToken ct=default)
  {
   await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
-  cmd.CommandText="SELECT d.DocumentID,d.Branch,d.MembershipID,d.DocumentType,d.OriginalFileName,d.LocalFilePath,d.DriveFileID,d.MimeType,d.FileSize,d.SHA256,d.UploadedAt,d.UploadedBy,d.Notes,d.SyncStatus FROM MedicalDocuments d JOIN MedicalDocumentSyncQueue q ON q.DocumentID=d.DocumentID WHERE q.Operation='Upload' AND q.Status IN ('Pending','Retry') AND (q.NextRetryAt IS NULL OR q.NextRetryAt<=$now) AND d.IsDeleted=0 ORDER BY q.CreatedAt;";
-  cmd.Parameters.AddWithValue("$now",DateTimeOffset.UtcNow.ToString("O"));var list=new List<MedicalDocument>();await using var rd=await cmd.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(ReadDocument(rd));return list;
+  cmd.CommandText="SELECT d.DocumentID,d.Branch,d.MembershipID,d.DocumentType,d.OriginalFileName,d.LocalFilePath,d.DriveFileID,d.MimeType,d.FileSize,d.SHA256,d.UploadedAt,d.UploadedBy,d.Notes,d.SyncStatus FROM MedicalDocuments d JOIN MedicalDocumentSyncQueue q ON q.DocumentID=d.DocumentID WHERE q.Operation='Upload' AND q.Status IN ('Pending','Retry') AND (q.NextRetryAt IS NULL OR q.NextRetryAt<=$now) AND d.IsDeleted=0 AND d.Branch=$branch COLLATE NOCASE ORDER BY q.CreatedAt;";
+  cmd.Parameters.AddWithValue("$now",DateTimeOffset.UtcNow.ToString("O"));cmd.Parameters.AddWithValue("$branch",branch);var list=new List<MedicalDocument>();await using var rd=await cmd.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(ReadDocument(rd));return list;
  }
 
  public async Task MarkUploadedAsync(string documentId,string driveFileId,CancellationToken ct=default)
