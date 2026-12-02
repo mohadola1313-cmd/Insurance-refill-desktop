@@ -13,12 +13,11 @@ public partial class MedicalDocumentsWindow : Window
  private readonly string _branch;
  private readonly string? _membershipId;
  private readonly bool _viewOnly;
- private readonly string _userRole;
- private bool CanDelete=>string.Equals(_userRole,"admin",StringComparison.OrdinalIgnoreCase);
+ private bool CanDelete=>!string.IsNullOrWhiteSpace(_user);
  private IReadOnlyList<MedicalDocument> _items=[];
- public MedicalDocumentsWindow(Database database,string user,string branch,string? membershipId=null,bool viewOnly=false,string userRole="")
+ public MedicalDocumentsWindow(Database database,string user,string branch,string? membershipId=null,bool viewOnly=false)
  {
-  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;_membershipId=string.IsNullOrWhiteSpace(membershipId)?null:membershipId.Trim();_viewOnly=viewOnly;_userRole=userRole;
+  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;_membershipId=string.IsNullOrWhiteSpace(membershipId)?null:membershipId.Trim();_viewOnly=viewOnly;
   BranchBox.Text=branch;BranchBox.IsReadOnly=true;MembershipIdBox.Text=_membershipId??"";MembershipIdBox.IsReadOnly=_membershipId is not null;
   DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
   SearchBox.Visibility=_membershipId is null?Visibility.Visible:Visibility.Collapsed;
@@ -71,7 +70,7 @@ public partial class MedicalDocumentsWindow : Window
  }
  private async void Delete_Click(object sender,RoutedEventArgs e)
  {
-  if(!CanDelete){StatusText.Text="Only an administrator can delete medical documents.";return;}
+  if(!CanDelete){StatusText.Text="Sign in before deleting a medical document.";return;}
   if(DocumentsGrid.SelectedItem is not MedicalDocument doc){StatusText.Text="Select a document first.";return;}
   var message="Permanently delete '" + "" + doc.OriginalFileName + "" + "' for Membership ID " + doc.MembershipId + " in branch " + doc.Branch + "?\n\nThe Google Drive copy (if present) and the managed local file will be deleted. This cannot be undone."; 
   var confirm=MessageBox.Show(this,message,"Confirm medical document deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
@@ -79,7 +78,7 @@ public partial class MedicalDocumentsWindow : Window
   try
   {
    StatusText.Text="Deleting the selected document from Google Drive and local storage...";
-   await _drive.DeleteAsync(doc,_userRole);
+   await _drive.DeleteAsync(doc,_user);
    await RefreshAsync(_membershipId is null?SearchBox.Text:null);
    StatusText.Text="Deleted the selected document from managed storage and Google Drive (when a cloud copy existed).";
   }
