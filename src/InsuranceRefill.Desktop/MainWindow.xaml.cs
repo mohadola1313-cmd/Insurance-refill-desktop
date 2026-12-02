@@ -373,10 +373,13 @@ public partial class MainWindow : Window
   try
   {
    var codes=_masterReader.Read(dialog.FileName);
-   if(MessageBox.Show($"Replace Milk list with {codes.Count:N0} codes from this file?\n\nMilk codes classify products only; they do not authorize sales import.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-   _milkCount=await _milkManager.ReplaceAsync(codes,dialog.FileName);
-   MilkPathText.Text=$"Milk: {dialog.FileName}";MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0}.";
-   StatusText.Text="Milk classification list updated.";
+   var preserve=PreserveMilkCodesCheckBox.IsChecked==true;
+   var mode=preserve?"merge with the saved Milk list":"replace the saved Milk list";
+   if(MessageBox.Show($"Import {codes.Count:N0} Milk codes and {mode}?\n\nMilk codes classify products only. If the invoice contains any saved Milk code, the Milk due-date rule overrides the normal non-milk rule.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+   _milkCount=await _milkManager.ReplaceAsync(codes,dialog.FileName,preserveExisting:preserve);
+   MilkPathText.Text=$"Milk: {dialog.FileName}";
+   MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0}"+(preserve?" (saved list preserved and merged).":" (saved list replaced).");
+   StatusText.Text=preserve?"Milk classification list merged; previously saved codes were preserved.":"Milk classification list replaced.";
   }
   catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
  }
