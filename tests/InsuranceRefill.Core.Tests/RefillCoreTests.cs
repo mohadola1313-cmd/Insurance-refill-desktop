@@ -856,4 +856,35 @@ public sealed class RefillCoreTests
   Assert.Equal("Saved note",changed.Notes);
   Assert.Equal("Not contacted",changed.Action);
  }
+
+ [Fact]
+ public async Task DueExploreSnapshotLoadsAllLinesForInvoicesWithAnyLineDueOnSelectedDay()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   var invoiceKey=Key("2026-10-01");
+   await importer.ImportAsync(new[]{
+    Sale("2026-10-01","002",1m,10m,"snapshot-standard"),
+    Sale("2026-10-01","001",1m,10m,"snapshot-milk")
+   },true);
+   var workspace=new RefillWorkspaceService(db);
+   var invoice=await workspace.GetInvoiceLinesAsync(invoiceKey);
+   Assert.Equal(2,invoice.Count);
+   var standard=Assert.Single(invoice.Where(line=>line.ItemCode=="002"));
+   var milk=Assert.Single(invoice.Where(line=>line.ItemCode=="001"));
+   await workspace.SetLineDueDateAsync(milk.PurchaseLineKey,"2027-01-01","admin");
+
+   var dueLines=await workspace.GetDueLinesAsync(standard.CalculatedDueDate);
+   var snapshot=await workspace.GetDueExploreSnapshotAsync(standard.CalculatedDueDate);
+   Assert.Single(dueLines);
+   Assert.Equal(2,snapshot.Count);
+   Assert.Contains(snapshot,line=>line.PurchaseLineKey==standard.PurchaseLineKey);
+   Assert.Contains(snapshot,line=>line.PurchaseLineKey==milk.PurchaseLineKey);
+   Assert.Equal("2027-01-01",snapshot.Single(line=>line.PurchaseLineKey==milk.PurchaseLineKey).EffectiveDueDate);
+  }
+  finally{DeleteDb(path);}
+ }
 }
