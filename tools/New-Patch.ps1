@@ -42,7 +42,8 @@ $manifestPath = Join-Path $work "patch.json"
 $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 $zip = Join-Path $OutputDirectory ("InsuranceRefill-Patch-" + $FromVersion + "-to-" + $ToVersion + ".zip")
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -LiteralPath (Join-Path $work "patch.json"), $payload -DestinationPath $zip -CompressionLevel Optimal
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($work, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
 Write-Host "Created incremental patch: $zip"
 Write-Host "Changed files: $($files.Count)"
 Remove-Item $work -Recurse -Force
