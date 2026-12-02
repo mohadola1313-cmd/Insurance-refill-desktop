@@ -47,7 +47,7 @@ public sealed class RefillWorkspaceService(Database database)
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
     COUNT(DISTINCT COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey)) AS CustomerCount,
-    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
+    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
@@ -136,9 +136,9 @@ public sealed class RefillWorkspaceService(Database database)
   if(status is not ("Complete" or "Incomplete"))throw new ArgumentException("Status must be Complete or Incomplete.");
   await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
   var now=DateTimeOffset.UtcNow.ToString("O");
-  // Card-level status is applied to every purchase line so it participates in the same
-  // effective-status calculation as line overrides and calendar badges. Legacy invoice
-  // status imported into FollowUp remains historical and does not become an active override.
+  // Card-level status is applied to every current line and retained on FollowUp so future
+  // lines in the same invoice inherit it. Effective status prefers a line override, then
+  // the invoice-level ModifiedStatus, then the automatically calculated line status.
   var lines=c.CreateCommand();lines.Transaction=tx;lines.CommandText="""
    INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
    SELECT PurchaseLineKey,$status,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
@@ -241,7 +241,7 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT COALESCE(NULLIF(TRIM(p.MembershipId),''),p.InvoiceKey) AS CustomerKey,
     COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
     SUM(p.PreNetValue) AS PreNetValue,
-    MAX(CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)='Complete' THEN 0 ELSE 1 END) AS IsIncomplete,
+    MAX(CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)='Complete' THEN 0 ELSE 1 END) AS IsIncomplete,
     MAX(CASE f.Action
       WHEN 'Customer ineligible for refill' THEN 1
       WHEN 'Not contacted' THEN 2
@@ -327,7 +327,7 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
-    NULLIF(o.ModifiedStatus,''),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
+    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
     SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
