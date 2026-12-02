@@ -809,6 +809,54 @@ public sealed class RefillCoreTests
   finally{try{File.Delete(path);}catch{}}
  }
 
+ [Theory]
+ [InlineData("", "empty response body")]
+ [InlineData("<html><body>Sign in</body></html>", "HTML page instead of JSON")]
+ [InlineData("{invalid-json", "not valid JSON")]
+ public async Task InvalidCentralSyncResponsePreservesExistingLocalReferences(string responseBody,string expectedError)
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();
+   await using(var c=await db.OpenAsync())
+   {
+    var seed=c.CreateCommand();
+    seed.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('LOCAL-M','Local Master','now'); INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('LOCAL-L','Local Milk','now');";
+    await seed.ExecuteNonQueryAsync();
+   }
+   using var http=new HttpClient(new StaticResponseHandler(HttpStatusCode.OK,responseBody));
+   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
+   var sync=new CentralReferenceSyncService(firebase);
+   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>sync.DownloadCurrentAsync("test-token"));
+   Assert.Contains(expectedError,error.Message,StringComparison.OrdinalIgnoreCase);
+   var repository=new ReferenceCodeRepository(db);
+   var master=await repository.GetMasterCodesAsync();
+   var milk=await repository.GetMilkCodesAsync();
+   Assert.Equal(new[]{"LOCAL-M"},master.OrderBy(x=>x).ToArray());
+   Assert.Equal(new[]{"LOCAL-L"},milk.OrderBy(x=>x).ToArray());
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Theory]
+ [InlineData("")]
+ [InlineData("<html>proxy login</html>")]
+ [InlineData("{broken")]
+ public async Task FirestoreCollectionReadRejectsEmptyOrNonJsonBodies(string responseBody)
+ {
+  using var http=new HttpClient(new StaticResponseHandler(HttpStatusCode.OK,responseBody));
+  var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
+  var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>firebase.ListDocumentsAsync("desktopPortalReleases/test/masterChunks","test-token"));
+  Assert.Contains("Firestore collection read",error.Message,StringComparison.OrdinalIgnoreCase);
+ }
+
+ private sealed class StaticResponseHandler(HttpStatusCode status,string body):HttpMessageHandler
+ {
+  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>
+   Task.FromResult(new HttpResponseMessage(status){Content=new StringContent(body,System.Text.Encoding.UTF8,"text/plain")});
+ }
+
  private sealed class InMemoryFirestoreHandler : HttpMessageHandler
  {
   private readonly Dictionary<string,JsonObject> _documents=new(StringComparer.Ordinal);
