@@ -273,6 +273,43 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task MixedOlderAndNewerRowsAreAcceptedAndOlderMatchingRowsAreOverwritten()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   var oldRow=Sale("2026-09-30","002",1m,10m,"old-row");
+   await importer.ImportAsync(new[]{
+    oldRow,
+    Sale("2026-10-01","002",1m,10m,"latest-stored-row")
+   },true);
+
+   // The file contains an older correction and a genuinely newer transaction.
+   var result=await importer.ImportAsync(new[]{
+    oldRow with { Quantity=2m,PreNetValue=25m,ReceiptNumber="old-row-correction" },
+    Sale("2026-10-02","002",1m,15m,"new-row")
+   },true);
+
+   Assert.Equal(2,result.AcceptedRows);
+   Assert.Equal(1,result.UpdatedRows);
+   Assert.Equal(1,result.InsertedRows);
+   var workspace=new RefillWorkspaceService(db);
+   var corrected=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-09-30")));
+   Assert.Equal(2m,corrected.Quantity);
+   Assert.Equal(25m,corrected.PreNetValue);
+   Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02")));
+
+   // A file containing only dates older than the stored maximum remains rejected.
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>importer.ImportAsync(new[]{
+    oldRow with { Quantity=3m,PreNetValue=30m }
+   },true));
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task CalendarCountsDistinctMembershipsEvenWhenTheyShareAPhoneNumber()
  {
   var path=TempDb();var db=new Database(path);
@@ -311,7 +348,22 @@ public sealed class RefillCoreTests
    Assert.Contains(lines,x=>x.EffectiveStatus=="Incomplete");
    var calendar=await workspace.GetCalendarAsync("2026-10","B1");
    Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==1);
-   await workspace.SetLineStatusAsync(lines[1].PurchaseLineKey,"Complete","admin");
+
+   // An explicit invoice-level choice overrides the current status of every line.
+   await workspace.SetInvoiceStatusAsync(invoice,"Complete","admin");
+   lines=await workspace.GetInvoiceLinesAsync(invoice);
+   Assert.All(lines,x=>Assert.Equal("Complete",x.EffectiveStatus));
+   calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
+
+   // A later line-level edit changes that line and the invoice becomes incomplete again.
+   await workspace.SetLineStatusAsync(lines[1].PurchaseLineKey,"Incomplete","admin");
+   lines=await workspace.GetInvoiceLinesAsync(invoice);
+   Assert.Contains(lines,x=>x.EffectiveStatus=="Incomplete");
+   calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==1);
+
+   await workspace.SetInvoiceStatusAsync(invoice,"Complete","admin");
    lines=await workspace.GetInvoiceLinesAsync(invoice);
    Assert.All(lines,x=>Assert.Equal("Complete",x.EffectiveStatus));
    calendar=await workspace.GetCalendarAsync("2026-10","B1");
