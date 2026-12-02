@@ -405,7 +405,7 @@ public sealed class RefillCoreTests
    }
 
    Assert.Equal(1,await workspace.DeletePeriodAsync("2026-10-01","2026-10-01","B1"));
-   Assert.Null(await workspace.GetInvoiceLinesAsync(invoiceKey).ContinueWith(t=>t.Result.FirstOrDefault()));
+   Assert.Empty(await workspace.GetInvoiceLinesAsync(invoiceKey));
    var preservedFollow=await workspace.GetFollowUpAsync(invoiceKey);
    Assert.Equal("Incomplete",preservedFollow?.ModifiedStatus);
    Assert.Equal("2027-01-10",preservedFollow?.ModifiedDueDate);
