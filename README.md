@@ -45,6 +45,10 @@ The local database is stored at:
 
 `%LOCALAPPDATA%\InsuranceRefill\insurance-refill.db`
 
+## Incremental application updates
+
+The initial Setup installer includes a standalone patch updater. Future releases can be distributed as changed-files-only ZIP patches; see [tools/PATCHING.md](tools/PATCHING.md) for package creation and application. Patches validate the installed version and SHA-256 hashes, back up affected files, and never modify SQLite/user-data folders. The Setup installer remains for first installation and recovery.
+
 ## Build and test locally
 
 ```powershell
