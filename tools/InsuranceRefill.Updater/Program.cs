@@ -163,6 +163,8 @@ internal static class Program
         return name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".db-wal", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".db-shm", StringComparison.OrdinalIgnoreCase)
+             || name.Equals("app-version.txt", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("InsuranceRefill.Updater.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("firebase-desktop.json", StringComparison.OrdinalIgnoreCase)
             || name.Equals("google-oauth-client.json", StringComparison.OrdinalIgnoreCase)
             || parts.Any(p => p.Equals("MedicalDocuments", StringComparison.OrdinalIgnoreCase)
