@@ -92,6 +92,9 @@ internal static class Program
         var changed = new List<(string Target, string? Backup)>();
         try
         {
+            var versionBackup = SafeCombine(backupRoot, "app-version.txt");
+            File.Copy(versionFile, versionBackup, overwrite: true);
+            changed.Add((versionFile, versionBackup));
             foreach (var item in validated)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(item.Target)!);
@@ -108,6 +111,7 @@ internal static class Program
                 File.Copy(staged, tempTarget, overwrite: true);
                 File.Move(tempTarget, item.Target, overwrite: true);
             }
+            File.WriteAllText(versionFile, manifest.ToVersion);
         }
         catch
         {
@@ -122,7 +126,6 @@ internal static class Program
             throw;
         }
 
-        File.WriteAllText(versionFile, manifest.ToVersion);
         File.WriteAllText(Path.Combine(updateRoot, "applied.txt"),
             $"Applied {manifest.FromVersion} -> {manifest.ToVersion}{Environment.NewLine}UTC: {DateTime.UtcNow:O}{Environment.NewLine}Files: {validated.Count}");
         Console.WriteLine($"Patch {manifest.ToVersion} applied successfully. Updated files: {validated.Count}.");
