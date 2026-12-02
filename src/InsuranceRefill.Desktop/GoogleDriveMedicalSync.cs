@@ -1,4 +1,5 @@
 using System.IO;
+using Google;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Drive.v3;
 using Google.Apis.Services;
@@ -54,15 +55,22 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   if(!string.IsNullOrWhiteSpace(verified.DriveFileId))
   {
    var drive=await ConnectAsync(ct);
-   var cloud=await drive.Files.Get(verified.DriveFileId).ExecuteAsync(ct);
-   var props=cloud.AppProperties;
-   if(cloud.Trashed==true||cloud.Parents?.Contains(RootFolderId)!=true||
-      props is null||
-      !props.TryGetValue("documentId",out var cloudDocumentId)||cloudDocumentId!=verified.DocumentId||
-      !props.TryGetValue("membershipId",out var cloudMember)||!string.Equals(cloudMember,verified.MembershipId,StringComparison.OrdinalIgnoreCase)||
-      !props.TryGetValue("branch",out var cloudBranch)||!string.Equals(cloudBranch,verified.Branch,StringComparison.OrdinalIgnoreCase))
-    throw new UnauthorizedAccessException("The Google Drive file identity or branch metadata does not match the selected medical document. Cloud deletion was blocked.");
-   await drive.Files.Delete(verified.DriveFileId).ExecuteAsync(ct);
+   try
+   {
+    var cloud=await drive.Files.Get(verified.DriveFileId).ExecuteAsync(ct);
+    var props=cloud.AppProperties;
+    if(cloud.Trashed==true||cloud.Parents?.Contains(RootFolderId)!=true||
+       props is null||
+       !props.TryGetValue("documentId",out var cloudDocumentId)||cloudDocumentId!=verified.DocumentId||
+       !props.TryGetValue("membershipId",out var cloudMember)||!string.Equals(cloudMember,verified.MembershipId,StringComparison.OrdinalIgnoreCase)||
+       !props.TryGetValue("branch",out var cloudBranch)||!string.Equals(cloudBranch,verified.Branch,StringComparison.OrdinalIgnoreCase))
+     throw new UnauthorizedAccessException("The Google Drive file identity or branch metadata does not match the selected medical document. Cloud deletion was blocked.");
+    await drive.Files.Delete(verified.DriveFileId).ExecuteAsync(ct);
+   }
+   catch(GoogleApiException ex) when(ex.HttpStatusCode==System.Net.HttpStatusCode.NotFound)
+   {
+    // A previous attempt may have deleted the cloud copy before local finalization.
+   }
   }
   await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,actorUser,ct);
  }
