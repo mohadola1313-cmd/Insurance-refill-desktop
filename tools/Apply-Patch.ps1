@@ -19,8 +19,8 @@ $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $Elevated) {
     $args = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -PatchPath "{1}" -Elevated' -f $PSCommandPath, $PatchPath
-    Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $args -Wait
-    exit $LASTEXITCODE
+    $elevatedProcess = Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $args -Wait -PassThru
+    exit $elevatedProcess.ExitCode
 }
 if (-not $isAdmin) { throw "Administrator permission is required to update the Program Files installation." }
 
