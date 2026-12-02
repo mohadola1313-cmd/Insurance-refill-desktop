@@ -76,7 +76,7 @@
         <TextBlock Text="Sales Files Upload" FontSize="17" FontWeight="SemiBold"/>
         <WrapPanel Margin="0,8,0,0">
          <Button Content="⬆  Upload Sales Files" Padding="14,7" Margin="0,0,12,0" Click="SelectSalesFiles_Click"/>
-         <CheckBox Name="KeepMilkCheckBox" Content="Keep Milk" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+         <CheckBox Name="KeepMilkCheckBox" Content="Include Milk sales lines" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
          <Button Name="ImportSelectedButton" Content="Save &amp; Revise • Import selected files" Padding="16,7" IsEnabled="False" Click="ImportSelected_Click"/>
         </WrapPanel>
         <TextBlock Name="Q1PathText" Margin="0,8,0,0" Text="Q1: not selected"/>
