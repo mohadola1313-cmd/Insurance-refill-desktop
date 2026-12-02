@@ -19,11 +19,11 @@ public sealed class ImportValidator(ReferenceCodeRepository references)
    {
     var old=rejected.GetValueOrDefault(code,(row.Description,0));rejected[code]=(old.Item1,old.Item2+1);continue;
    }
+   if(isMilk&&!keepMilk)continue;
    if(string.IsNullOrWhiteSpace(row.MembershipId)||string.IsNullOrWhiteSpace(row.Branch)||string.IsNullOrWhiteSpace(row.TrxDate)||string.IsNullOrWhiteSpace(row.TrxTime))
    {
     const string key="[INVALID IDENTITY]";var old=rejected.GetValueOrDefault(key,("Missing membership/branch/date/time",0));rejected[key]=(old.Item1,old.Item2+1);continue;
    }
-   if(isMilk&&!keepMilk)continue;
    if(isMilk)acceptedMilk++;accepted.Add(row with{ItemCode=code});
   }
   var rejectedCodes=rejected.Select(x=>new RejectedCode(x.Key,x.Value.Description,x.Value.Count,
