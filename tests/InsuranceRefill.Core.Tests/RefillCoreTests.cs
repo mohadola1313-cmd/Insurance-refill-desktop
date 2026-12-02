@@ -950,6 +950,7 @@ public sealed class RefillCoreTests
    await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
    await auth.CreateBranchUserAsync("B1","Branch123!","");
    await auth.CreateBranchUserAsync("B2","Branch123!","");
+   await auth.RegisterBranchAsync("B3","Branch123!","Branch123!","");
    await File.WriteAllTextAsync(source,"medical document test payload");
    var service=new MedicalDocumentsService(db);
    var doc=await service.UploadLocalAsync(source,"MEM-100","B2","Prescription","admin01",null);storedPath=doc.LocalFilePath;
@@ -958,12 +959,19 @@ public sealed class RefillCoreTests
     service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B1"));
    await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
     service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","unknown-user"));
+   await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B3"));
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","WRONG-MEMBER","admin01"));
 
    var verified=await service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","admin01");
    Assert.Equal(doc.DocumentId,verified.DocumentId);
    await service.DeleteLocalAsync(doc.DocumentId,"B2","MEM-100","admin01");
    Assert.Empty(await service.SearchForMemberAsync("MEM-100","B2"));
    Assert.False(File.Exists(doc.LocalFilePath));
+   var branchDoc=await service.UploadLocalAsync(source,"MEM-101","B1","Prescription","admin01",null);
+   await service.DeleteLocalAsync(branchDoc.DocumentId,"B1","MEM-101","B1");
+   Assert.Empty(await service.SearchForMemberAsync("MEM-101","B1"));
   }
   finally
   {
