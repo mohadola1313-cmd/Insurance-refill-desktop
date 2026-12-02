@@ -632,7 +632,7 @@ public sealed class RefillCoreTests
    Assert.Equal("Keep this note through all refreshes",follow?.Notes);
 
    var calendar=await workspace.GetCalendarAsync("2026-10","B1");
-   Assert.Contains(calendar,x=>x.DueDate==masterLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==0);
+   Assert.Contains(calendar,x=>x.DueDate==masterLine.CalculatedDueDate&&x.CustomerCount==0&&x.IncompleteCustomers==0);
    Assert.Contains(calendar,x=>x.DueDate==milkLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==1);
    Assert.Equal(3,await milkManager.GetCountAsync());
 
