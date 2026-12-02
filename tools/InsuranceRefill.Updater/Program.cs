@@ -80,10 +80,12 @@ internal static class Program
         {
             var staged = SafeCombine(stageRoot, item.Relative);
             Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
-            using var input = item.Entry.Open();
-            using var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            input.CopyTo(output);
-            output.Flush(true);
+            using (var input = item.Entry.Open())
+            using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
             var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
             if (!actual.Equals(item.Hash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Hash verification failed: " + item.Relative);
