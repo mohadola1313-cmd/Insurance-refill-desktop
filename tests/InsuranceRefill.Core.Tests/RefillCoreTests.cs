@@ -935,6 +935,4 @@ public sealed class RefillCoreTests
   }
   finally{DeleteDb(path);}
  }
-
- }
 }
