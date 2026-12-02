@@ -853,6 +853,37 @@ public sealed class RefillCoreTests
   Assert.Contains("Firestore collection read",error.Message,StringComparison.OrdinalIgnoreCase);
  }
 
+ [Fact]
+ public async Task CentralReferenceNetworkFailureKeepsLocalReferences()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();
+   await using(var c=await db.OpenAsync())
+   {
+    var seed=c.CreateCommand();
+    seed.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('LOCAL-M','Local Master','now'); INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('LOCAL-L','Local Milk','now');";
+    await seed.ExecuteNonQueryAsync();
+   }
+   using var http=new HttpClient(new ThrowingResponseHandler());
+   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
+   var sync=new CentralReferenceSyncService(firebase);
+   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>sync.DownloadCurrentAsync("test-token"));
+   Assert.Contains("could not reach Firebase",error.Message,StringComparison.OrdinalIgnoreCase);
+   var repository=new ReferenceCodeRepository(db);
+   Assert.Equal(new[]{"LOCAL-M"},(await repository.GetMasterCodesAsync()).OrderBy(x=>x).ToArray());
+   Assert.Equal(new[]{"LOCAL-L"},(await repository.GetMilkCodesAsync()).OrderBy(x=>x).ToArray());
+  }
+  finally{DeleteDb(path);}
+ }
+
+ private sealed class ThrowingResponseHandler:HttpMessageHandler
+ {
+  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>
+   Task.FromException<HttpResponseMessage>(new HttpRequestException("Simulated offline connection."));
+ }
+
  private sealed class StaticResponseHandler(HttpStatusCode status,string body):HttpMessageHandler
  {
   protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>
