@@ -24,7 +24,6 @@ public sealed class ImportEngineService(Database database)
   var master=await ReadCodesAsync(c,tx,"MasterCodes",ct);
   if(master.Count==0)throw new InvalidOperationException("Master File is empty. Load Master before importing sales.");
   var milk=await ReadCodesAsync(c,tx,"MilkCodes",ct);
-  var ruleSettings=await ReadRuleSettingsAsync(c,tx,ct);
   if(milk.Count==0)throw new InvalidOperationException("Milk reference is not loaded. Load it before importing so milk products are classified correctly.");
 
   var validation=ImportValidationRules.Validate(rows,master,milk,keepMilk,allowedBranch);
@@ -78,7 +77,7 @@ public sealed class ImportEngineService(Database database)
   }
 
   foreach(var invoiceKey in affectedInvoices)
-   await RecalculateInvoiceAsync(c,tx,invoiceKey,now,ruleSettings,ct);
+   await RecalculateInvoiceAsync(c,tx,invoiceKey,now,ct);
 
   // Automatic completion is generated on upload only. Manual Modified Status remains in the override table
   // and always takes precedence when the effective status is displayed.
@@ -108,17 +107,7 @@ public sealed class ImportEngineService(Database database)
    rejectedList.Sum(x=>x.RowCount),omittedMilk,rejectedList,DateTimeOffset.Parse(now,CultureInfo.InvariantCulture));
  }
 
- private static async Task<RefillRuleSettings> ReadRuleSettingsAsync(SqliteConnection c,SqliteTransaction tx,CancellationToken ct)
- {
-  var q=c.CreateCommand();q.Transaction=tx;
-  q.CommandText="SELECT MilkQuantityThreshold,MilkThresholdDays,MilkMultiplier,NonMilkLowMaximum,NonMilkMidMaximum,NonMilkLowDays,NonMilkMidDays,NonMilkHighDays FROM RefillRuleSettings WHERE Id=1;";
-  await using var rd=await q.ExecuteReaderAsync(ct);
-  if(!await rd.ReadAsync(ct))return RefillRuleSettings.Default;
-  return new RefillRuleSettings(Convert.ToDecimal(rd.GetDouble(0)),rd.GetInt32(1),Convert.ToDecimal(rd.GetDouble(2)),
-   Convert.ToDecimal(rd.GetDouble(3)),Convert.ToDecimal(rd.GetDouble(4)),rd.GetInt32(5),rd.GetInt32(6),rd.GetInt32(7));
- }
-
- private static async Task RecalculateInvoiceAsync(SqliteConnection c,SqliteTransaction tx,string invoiceKey,string now,RefillRuleSettings ruleSettings,CancellationToken ct)
+ private static async Task RecalculateInvoiceAsync(SqliteConnection c,SqliteTransaction tx,string invoiceKey,string now,CancellationToken ct)
  {
   var q=c.CreateCommand();q.Transaction=tx;
   q.CommandText="SELECT PurchaseLineKey,MembershipId,Branch,TrxDate,Quantity,PreNetValue,IsMilk,LoyaltyPhone FROM PurchaseLines WHERE InvoiceKey=$invoice;";
@@ -132,7 +121,7 @@ public sealed class ImportEngineService(Database database)
   var hasMilk=lines.Any(x=>x.Milk);var milkQty=lines.Where(x=>x.Milk).Sum(x=>x.Qty);
   if(!DateOnly.TryParse(lines[0].Date,CultureInfo.InvariantCulture,DateTimeStyles.None,out var trxDate))
    throw new InvalidOperationException($"Invalid transaction date for invoice {invoiceKey}.");
-  var due=lines.All(x=>string.IsNullOrWhiteSpace(x.Phone))?"":RefillRules.CalculateDueDate(trxDate,hasMilk,milkQty,average,ruleSettings).DueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var due=lines.All(x=>string.IsNullOrWhiteSpace(x.Phone))?"":RefillRules.CalculateDueDate(trxDate,hasMilk,milkQty,average).DueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
   foreach(var line in lines)
   {
    var update=c.CreateCommand();update.Transaction=tx;
