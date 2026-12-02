@@ -353,7 +353,7 @@ public sealed class RefillCoreTests
     Sale("2026-10-03","001",1m,30m,"milk retained"),
     Sale("2026-10-04","002",1m,40m,"master retained")
    },true);
-   Assert.Equal(4,imported.AcceptedRows);
+   Assert.True(imported.AcceptedRows==4,$"Accepted {imported.AcceptedRows}; rejected: {string.Join(" | ",imported.RejectedCodes.Select(x=>$"{x.Code}: {x.RowCount} ({x.Reason})"))}");
    Assert.Equal(4,imported.InsertedRows);
    Assert.Equal(0,imported.RejectedRows);
 
