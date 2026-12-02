@@ -35,14 +35,16 @@ public sealed class RefillCoreTests
    await db.InitializeAsync();await SeedReferencesAsync(db);
    var importer=new ImportEngineService(db);
    await importer.ImportAsync(new[]{Sale("2026-10-01","002",1m,10m,"first transaction")},true);
+   var overlap=Sale("2026-10-01","002",2m,20m,"overlapping row") with { Branch="b1" };
    var second=Sale("2026-10-02","002",1m,10m,"second transaction") with { Branch="b1" };
-   var result=await importer.ImportAsync(new[]{second},true);
+   var result=await importer.ImportAsync(new[]{overlap,second},true);
 
    Assert.Equal(1,result.InsertedRows);
-   Assert.Equal(0,result.UpdatedRows);
+   Assert.Equal(1,result.UpdatedRows);
    var workspace=new RefillWorkspaceService(db);
    var first=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-01"),"b1"));
    var latest=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02"),"B1"));
+   Assert.Equal(2m,first.Quantity);
    Assert.Equal("B1",first.Branch);
    Assert.Equal("B1",latest.Branch);
    Assert.Equal("Complete",first.AutoStatus);
