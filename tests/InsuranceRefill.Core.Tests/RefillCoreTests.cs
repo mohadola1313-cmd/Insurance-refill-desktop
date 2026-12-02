@@ -349,7 +349,7 @@ public sealed class RefillCoreTests
    var imported=await importer.ImportAsync(new[]
    {
     Sale("2026-10-01","003",1m,10m,"master after refresh"),
-    Sale("2026-10-02","888",1m,20m,"milk-only after refresh"),
+    Sale("2026-10-02","00888",1m,20m,"milk-only after refresh"),
     Sale("2026-10-03","001",1m,30m,"milk retained"),
     Sale("2026-10-04","002",1m,40m,"master retained")
    },true);
