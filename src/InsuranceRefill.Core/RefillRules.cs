@@ -32,10 +32,10 @@ public static class RefillRules
 
     public static string BuildPurchaseLineKey(string membershipId, string fullTrxTime, string branch, string itemCode) =>
         string.Join("|", NormalizePart(membershipId), NormalizePart(fullTrxTime),
-            NormalizePart(branch), NormalizePart(itemCode).ToUpperInvariant());
+            NormalizePart(branch).ToUpperInvariant(), NormalizePart(itemCode).ToUpperInvariant());
 
     public static string BuildInvoiceKey(string membershipId, string trxTime, string branch) =>
-        string.Join("|", NormalizePart(membershipId), NormalizePart(trxTime), NormalizePart(branch));
+        string.Join("|", NormalizePart(membershipId), NormalizePart(trxTime), NormalizePart(branch).ToUpperInvariant());
 
     private static string NormalizePart(string value) => (value ?? string.Empty).Trim();
 }
