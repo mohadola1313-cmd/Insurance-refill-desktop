@@ -21,7 +21,36 @@ public sealed class RefillCoreTests
   Assert.Equal(date.AddDays(56),RefillRules.CalculateDueDate(date,false,0m,2.5m).DueDate);
   Assert.Equal(date.AddDays(84),RefillRules.CalculateDueDate(date,false,0m,2.6m).DueDate);
   Assert.Equal("M1|2026-10-01 10:00:00|B1|002",RefillRules.BuildPurchaseLineKey(" M1 ","2026-10-01 10:00:00"," B1 ","002"));
+  Assert.Equal("M1|2026-10-01 10:00:00|B1|002",RefillRules.BuildPurchaseLineKey("M1","2026-10-01 10:00:00","b1","002"));
   Assert.Equal("M1|2026-10-01 10:00:00|B1",RefillRules.BuildInvoiceKey("M1","2026-10-01 10:00:00","B1"));
+  Assert.Equal("M1|2026-10-01 10:00:00|B1",RefillRules.BuildInvoiceKey("M1","2026-10-01 10:00:00","b1"));
+ }
+
+ [Fact]
+ public async Task ImportTreatsBranchCaseVariantsAsTheSameIdentity()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]{Sale("2026-10-01","002",1m,10m,"first transaction")},true);
+   var second=Sale("2026-10-02","002",1m,10m,"second transaction") with { Branch="b1" };
+   var result=await importer.ImportAsync(new[]{second},true);
+
+   Assert.Equal(1,result.InsertedRows);
+   Assert.Equal(0,result.UpdatedRows);
+   var workspace=new RefillWorkspaceService(db);
+   var first=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-01"),"b1"));
+   var latest=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02"),"B1"));
+   Assert.Equal("B1",first.Branch);
+   Assert.Equal("B1",latest.Branch);
+   Assert.Equal("Complete",first.AutoStatus);
+   Assert.Equal("Incomplete",latest.AutoStatus);
+   Assert.Single(await workspace.GetBranchesAsync());
+   Assert.Equal(2,(await workspace.GetSalesDataRangeAsync("b1")).LineCount);
+  }
+  finally{DeleteDb(path);}
  }
 
  [Fact]
