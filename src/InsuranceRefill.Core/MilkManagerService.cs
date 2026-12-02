@@ -20,7 +20,7 @@ public sealed class MilkManagerService(Database database)
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
 
-    public async Task<int> ReplaceAsync(IEnumerable<MasterCode> incoming,string sourceFile,CancellationToken ct=default,bool allowEmpty=false)
+    public async Task<int> ReplaceAsync(IEnumerable<MasterCode> incoming,string sourceFile,CancellationToken ct=default,bool allowEmpty=false,bool preserveExisting=false)
     {
         var codes=incoming.Select(x=>x with { Code=CodeNormalizer.Normalize(x.Code) })
             .Where(x=>x.Code.Length>0).GroupBy(x=>x.Code,StringComparer.OrdinalIgnoreCase)
@@ -29,6 +29,22 @@ public sealed class MilkManagerService(Database database)
         var now=DateTimeOffset.UtcNow.ToString("O");
         await using var c=await database.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
+
+        if(preserveExisting)
+        {
+            var existing=c.CreateCommand();existing.Transaction=(SqliteTransaction)tx;existing.CommandText="SELECT Code,Description FROM MilkCodes;";
+            await using var rd=await existing.ExecuteReaderAsync(ct);
+            var merged=new Dictionary<string,MasterCode>(StringComparer.OrdinalIgnoreCase);
+            while(await rd.ReadAsync(ct))
+            {
+                var code=CodeNormalizer.Normalize(rd.GetString(0));
+                if(code.Length>0)merged[code]=new MasterCode(code,rd.IsDBNull(1)?null:rd.GetString(1));
+            }
+            await rd.DisposeAsync();
+            foreach(var item in codes)merged[item.Code]=item;
+            codes=merged.Values.OrderBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
         var delete=c.CreateCommand();delete.Transaction=(SqliteTransaction)tx;delete.CommandText="DELETE FROM MilkCodes;";
         await delete.ExecuteNonQueryAsync(ct);
         foreach(var item in codes)
