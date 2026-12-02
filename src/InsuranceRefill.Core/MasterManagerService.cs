@@ -19,7 +19,14 @@ public sealed class MasterManagerService(Database database)
     public async Task<MasterDiff> CompareAsync(IEnumerable<MasterCode> incoming, CancellationToken ct = default)
     {
         var oldCodes = await GetCurrentAsync(ct);
-        var oldMap = oldCodes.ToDictionary(x => x.Code, StringComparer.OrdinalIgnoreCase);
+        // Normalize legacy rows before comparison. Older databases may contain
+        // values that differ only by casing or whitespace even though new imports do not.
+        var oldMap = oldCodes
+            .Select(x => x with { Code = CodeNormalizer.Normalize(x.Code) })
+            .Where(x => x.Code.Length > 0)
+            .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToDictionary(x => x.Code, StringComparer.OrdinalIgnoreCase);
         var newMap = incoming
             .Select(x => x with { Code = CodeNormalizer.Normalize(x.Code) })
             .Where(x => x.Code.Length > 0)
