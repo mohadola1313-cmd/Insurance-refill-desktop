@@ -100,8 +100,8 @@ public partial class MainWindow : Window
    if(_session.Role=="admin")
    {
     AdminReferenceAccessHint.Visibility=Visibility.Visible;
-    MasterManagerPanel.Visibility=Visibility.Collapsed;
-    MilkManagerPanel.Visibility=Visibility.Collapsed;
+    MasterManagerPanel.Visibility=Visibility.Visible;
+    MilkManagerPanel.Visibility=Visibility.Visible;
     ManageRulesButton.Visibility=Visibility.Collapsed;
     var branches=await _workspace.GetBranchesAsync();
     _settingBranchScope=true;
@@ -348,7 +348,7 @@ public partial class MainWindow : Window
 
  private async void SelectMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated)return;
+  if(_masterManager is null||_session?.Role!="admin")return;
   var dialog=ExcelDialog("Select Master workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -365,13 +365,13 @@ public partial class MainWindow : Window
 
  private async void CommitMaster_Click(object sender,RoutedEventArgs e)
  {
-  if(_masterManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated||_pendingMaster is null||_pendingMasterPath is null)return;
+  if(_masterManager is null||_session?.Role!="admin"||_pendingMaster is null||_pendingMasterPath is null)return;
   if(MessageBox.Show("Replace stored Master codes? Historical sales, Follow Up and manual overrides will NOT be deleted.","Confirm Master update",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
   try
   {
    CommitMasterButton.IsEnabled=false;var result=await _masterManager.CommitAsync(_pendingMaster,_pendingMasterPath);
    MasterSummaryText.Text=$"Master updated: {result.TotalCodes:N0} | Added: {result.Added:N0} | Removed: {result.Removed:N0}";
-   StatusText.Text="Master refresh committed. Historical sales and follow-up data preserved.";
+   StatusText.Text="Master saved locally. Historical sales and Follow Up are preserved. Use Central Reference Sync with Central Admin to publish this update.";
    _pendingMaster=null;_pendingMasterPath=null;
   }
   catch(Exception ex){StatusText.Text=$"Master update failed and was rolled back: {ex.Message}";CommitMasterButton.IsEnabled=true;}
@@ -379,7 +379,7 @@ public partial class MainWindow : Window
 
  private async void SelectMilk_Click(object sender,RoutedEventArgs e)
  {
-  if(_milkManager is null||_session?.Role!="admin"||!_cloudAdminAuthenticated)return;
+  if(_milkManager is null||_session?.Role!="admin")return;
   var dialog=ExcelDialog("Select Milk codes workbook");if(dialog.ShowDialog()!=true)return;
   try
   {
@@ -395,7 +395,7 @@ public partial class MainWindow : Window
    _milkCount=await _milkManager.ReplaceAsync(incoming,dialog.FileName,preserveExisting:preserve);
    MilkPathText.Text=$"Milk: {dialog.FileName}";
    MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0} | Codes in file: {incoming.Count:N0}"+(preserve?" (saved list merged).":" (saved list replaced).");
-   StatusText.Text=preserve?"Independent Milk reference merged with the previously saved Milk codes.":"Independent Milk reference replaced successfully.";
+   StatusText.Text=preserve?"Milk reference merged and saved locally. Use Central Reference Sync with Central Admin to publish this update.":"Milk reference replaced and saved locally. Use Central Reference Sync with Central Admin to publish this update.";
   }
   catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
  }
