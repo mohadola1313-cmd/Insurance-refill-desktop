@@ -19,7 +19,7 @@ jobs:
       - name: Build
         run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
       - name: Run automated core tests
-        run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build
+        run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 EXE
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
       - name: Build Windows installer
