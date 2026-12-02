@@ -18,7 +18,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Duplicate item rows within one invoice are merged before invoice calculations.
 - Older-only uploads are refused; overlapping rows can be upserted when the upload also contains a newer transaction date.
 - Invoice average quantity, net-value sum, milk quantity and calculated Due Date are calculated and persisted at import time.
-- Default refill due-date rules are Admin-configurable: milk quantity threshold / interval / multiplier and non-milk average-quantity thresholds / intervals. Changes are distributed with the next central reference release and affect future imports; existing due dates are not recalculated automatically.
+- Due Date rules are fixed application business logic: Milk quantity >= 10 gives 28 days; below 10 gives quantity × 2.8 rounded away from zero. Non-milk average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days. Rule changes are delivered only through a new signed application release/patch; central reference sync cannot change them.
 - Default non-milk rule: average quantity <= 1.5 gives 28 days; <= 2.5 gives 56 days; above 2.5 gives 84 days.
 - A newer transaction for the same Membership ID + Branch + Item Code automatically completes the older purchase line, regardless of quantity.
 - Line-level Modified Status takes precedence over Auto Status. Invoice completion is derived from all purchase lines: every line must be Complete for the invoice to be Complete; any Incomplete line keeps the invoice Incomplete and its calendar badge visible. Legacy invoice-level Status is retained in Follow Up for history but does not override line-derived completion.
@@ -28,7 +28,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - History searches Membership ID, Loyalty Phone or Item Code. Invoice-line snapshots remain available as legacy sales history only. Medical prescriptions and reports are handled by the separate Medical Documents module.
 - Legacy Follow Up Excel migration imports Action, Notes, old Status as Modified Status, Modified Due Date and audit fields. Unmatched rows are archived and can be reconciled after sales history is imported. Re-import will not overwrite newer local follow-up edits with older timestamps.
 - Master/Milk refreshes do not delete historical sales or follow-up data.
-- Central reference synchronization (separate Firebase project): Admin publishes versioned Master, Milk and refill-rule settings; branch devices authenticate against a centrally provisioned Firebase account and download read-only releases into local SQLite. The local Master, Milk and rules are applied in one SQLite transaction; sales history and Follow Up are not included in this sync.
+- Central reference synchronization (separate Firebase project): Admin publishes versioned Master and Milk references; branch devices authenticate against a centrally provisioned Firebase account and download read-only releases into local SQLite. Due Date business rules are not part of this sync; sales history and Follow Up are not included.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
 - Local database initialization, password change, backup and restore options. Restore automatically creates a safety backup of the current database before replacing it.
 - Windows x64 self-contained publish and Inno Setup installer. The installer creates a Start Menu shortcut and a Desktop shortcut.
@@ -62,7 +62,7 @@ GitHub Actions restores and builds the Windows solution, runs automated core tes
 
 ## Central reference distribution (separate Firebase project)
 
-See [firebase/SETUP.md](firebase/SETUP.md) before enabling this feature. Create a brand-new Firebase project; never reuse the legacy `insurance-refill-portal` project. The Admin must first authenticate with the central Firebase Admin account to unlock Master, Milk and rule editing. The Admin then publishes all three as immutable releases. Branch devices authenticate using their centrally provisioned Firebase accounts and apply a validated release to local SQLite atomically. Branches cannot write central references under the supplied Firestore security rules. Use the **Central Reference Sync** button on the Admin device to publish and on each branch device to download the latest release.
+See [firebase/SETUP.md](firebase/SETUP.md) before enabling this feature. Create a brand-new Firebase project; never reuse the legacy `insurance-refill-portal` project. The Admin must first authenticate with the central Firebase Admin account to unlock Master and Milk reference management. The Admin publishes both references as immutable releases. Branch devices authenticate using their centrally provisioned Firebase accounts and apply a validated release to local SQLite atomically. Branches cannot write central references under the supplied Firestore security rules. Use the **Central Reference Sync** button on the Admin device to publish and on each branch device to download the latest release.
 
 Each device needs `%LOCALAPPDATA%\\InsuranceRefill\\firebase-desktop.json` containing the new project's `projectId` and public Web API `apiKey`. A Firebase account must match the local app role and, for branch users, the assigned branch. The initial Admin and branch accounts/profiles are provisioned manually in Firebase Console. Rule changes affect future sales imports; existing due dates are not recalculated automatically.
 
@@ -77,7 +77,7 @@ Each device needs `%LOCALAPPDATA%\\InsuranceRefill\\firebase-desktop.json` conta
 
 ## Not yet enabled / production cautions
 
-- Central Master/Milk/refill-rule synchronization requires setup from `firebase/SETUP.md`; it is not connected to the legacy Firebase project. Medical Documents has a separate Google Drive file-sync workflow.
+- Central Master/Milk synchronization requires setup from `firebase/SETUP.md`; it is not connected to the legacy Firebase project. Due Date rule changes require a new application patch. Medical Documents has a separate Google Drive file-sync workflow.
 - Cloud accounts are provisioned in Firebase Authentication and their role/branch profiles in `desktopPortalUsers`. The desktop client does not contain a service-account private key.
 - Local SQLite is not encrypted. Protect the Windows account and database file.
 - Verify authentication, branch isolation and user approval with multiple Windows accounts and real branch data.
