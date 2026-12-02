@@ -29,7 +29,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="14">
       <Border x:Name="AdminReferenceAccessHint" Padding="12" Margin="0,0,0,12" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
-       <TextBlock Text="Admin access: select Central Reference Sync and sign in with the central Admin account to unlock Master, Milk and refill-rule updates. This extra verification protects the shared reference data." Foreground="#1E40AF" TextWrapping="Wrap"/>
+       <TextBlock Text="Local Admin can upload and save Master and Milk files on this device at any time. After the local update, select Central Reference Sync and sign in with the central Admin account to publish the updated references to all enabled branches. Central Admin verification is required for publishing shared data, not for local uploads." Foreground="#1E40AF" TextWrapping="Wrap"/>
       </Border>
       <Border x:Name="MasterManagerPanel" Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
        <StackPanel>
