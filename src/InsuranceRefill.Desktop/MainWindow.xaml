@@ -34,7 +34,7 @@
       <Border x:Name="MasterManagerPanel" Padding="14" Margin="0,0,0,12" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="8">
        <StackPanel>
         <TextBlock Text="Master Manager" FontSize="17" FontWeight="SemiBold"/>
-        <TextBlock Text="Master is the only authorization source for sales imports. Removing a code never deletes historical sales." Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,10"/>
+        <TextBlock Text="Master authorizes standard products; Milk is a separate classification and is accepted independently even when absent from Master. Removing a code never deletes historical sales." Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,10"/>
         <WrapPanel>
          <Button Content="Select Master File" Padding="14,7" Margin="0,0,8,0" Click="SelectMaster_Click"/>
          <Button Name="CommitMasterButton" Content="Confirm &amp; Update Master" Padding="14,7" IsEnabled="False" Click="CommitMaster_Click"/>
