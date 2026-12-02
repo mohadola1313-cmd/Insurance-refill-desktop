@@ -894,10 +894,20 @@ public partial class MainWindow : Window
  private async void ApplyCardDueDate_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
-  var dueDatePanel=FindVisualAncestor<System.Windows.Controls.Border>(button);
-  var picker=dueDatePanel is null?null:FindVisualChild<System.Windows.Controls.DatePicker>(dueDatePanel);
-  if(picker?.SelectedDate is null){StatusText.Text="Choose a due date first.";return;}
-  try{await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,picker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);await RefreshVisibleExploreRowsAsync();StatusText.Text="Modified Due Date applied to this customer invoice.";}
+  // Resolve the picker from this card's content grid, not from an arbitrary Border ancestor.
+  var cardGrid=FindVisualAncestor<System.Windows.Controls.Grid>(button);
+  var picker=cardGrid is null?null:FindVisualChild<System.Windows.Controls.DatePicker>(cardGrid);
+  if(picker?.SelectedDate is not DateTime selectedDate)
+  {
+   StatusText.Text="Choose a due date in this customer's card first.";
+   return;
+  }
+  try
+  {
+   await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);
+   await RefreshVisibleExploreRowsAsync();
+   StatusText.Text=$"Modified Due Date applied to {customer.LoyaltyName}'s invoice.";
+  }
   catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
  }
  private async void ResetCardDueDate_Click(object sender,RoutedEventArgs e)
