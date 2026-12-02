@@ -77,7 +77,9 @@ public sealed class Database
   var ix=c.CreateCommand();ix.CommandText="""
    CREATE INDEX IF NOT EXISTS IX_PurchaseLines_DueDate ON PurchaseLines(CalculatedDueDate);
    CREATE INDEX IF NOT EXISTS IX_PurchaseLines_InvoiceKey ON PurchaseLines(InvoiceKey);
+   CREATE INDEX IF NOT EXISTS IX_PurchaseLines_Branch_TrxDate ON PurchaseLines(Branch COLLATE NOCASE,TrxDate DESC);
    CREATE INDEX IF NOT EXISTS IX_PurchaseLines_AutoLookup ON PurchaseLines(MembershipId,Branch,ItemCode,FullTrxTime);
+   CREATE INDEX IF NOT EXISTS IX_FollowUp_InvoiceKey ON FollowUp(InvoiceKey);
    """;await ix.ExecuteNonQueryAsync(ct);
  }
  private static async Task EnsureColumnAsync(SqliteConnection c,string table,string column,string definition,CancellationToken ct)
