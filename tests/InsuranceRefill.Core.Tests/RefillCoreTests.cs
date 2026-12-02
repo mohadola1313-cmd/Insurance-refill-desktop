@@ -1,4 +1,5 @@
 using System.Globalization;
+using ClosedXML.Excel;
 using InsuranceRefill.Core;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -363,6 +364,28 @@ public sealed class RefillCoreTests
    Assert.Equal(1,await milk.GetCountAsync());
   }
   finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public void MilkWorkbookReaderPreservesLeadingZeroCodesAndReadsOnlyColumnA()
+ {
+  var path=Path.Combine(Path.GetTempPath(),$"Milk-{Guid.NewGuid():N}.xlsx");
+  try
+  {
+   using(var workbook=new XLWorkbook())
+   {
+    var sheet=workbook.AddWorksheet("Milk");
+    sheet.Cell(1,1).Value="Milk Codes";
+    sheet.Cell(2,1).Value="001234";
+    sheet.Cell(3,1).Value=" 000056 ";
+    sheet.Cell(4,1).Value="001234";
+    sheet.Cell(2,2).Value="NOT-A-MILK-CODE";
+    workbook.SaveAs(path);
+   }
+   var codes=new MasterWorkbookReader().Read(path).Select(x=>x.Code).ToArray();
+   Assert.Equal(new[]{"000056","001234"},codes);
+  }
+  finally{try{File.Delete(path);}catch{}}
  }
 
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
