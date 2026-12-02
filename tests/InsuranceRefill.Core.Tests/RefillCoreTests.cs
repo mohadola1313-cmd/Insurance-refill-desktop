@@ -372,6 +372,86 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task DeletePeriodPreservesFollowUpAndLineOverridesForExactReimportIdentityOnly()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   var workspace=new RefillWorkspaceService(db);
+   var original=Sale("2026-10-01","002",1m,10m,"delete-and-reimport");
+   await importer.ImportAsync(new[]{original},true);
+   var invoiceKey=Key("2026-10-01");
+   var line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   var lineKey=line.PurchaseLineKey;
+
+   // Invoice-level values and line-level values coexist; line-level values win.
+   await workspace.SetInvoiceStatusAsync(invoiceKey,"Incomplete","admin");
+   await workspace.SetInvoiceDueDateAsync(invoiceKey,"2027-01-10","admin");
+   await workspace.SetLineStatusAsync(lineKey,"Complete","admin");
+   await workspace.SetLineDueDateAsync(lineKey,"2027-02-03","admin");
+   await workspace.SaveFollowUpAsync(invoiceKey,"Not contacted","Preserve this note","admin");
+
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();
+    q.CommandText="INSERT INTO SavedPrescriptions(Id,InvoiceKey,MembershipId,Branch,LoyaltyPhone,LoyaltyName,DueDate,CreatedAt,CreatedBy) VALUES('rx-preserve',$invoice,'MEM001','B1','0500000001','Test Member','2027-02-03','now','admin');";
+    q.Parameters.AddWithValue("$invoice",invoiceKey);
+    await q.ExecuteNonQueryAsync();
+    var detail=c.CreateCommand();
+    detail.CommandText="INSERT INTO SavedPrescriptionLines(PrescriptionId,ItemCode,Description,Quantity,PreNetValue) VALUES('rx-preserve','002','Test product',1,10);";
+    await detail.ExecuteNonQueryAsync();
+   }
+
+   Assert.Equal(1,await workspace.DeletePeriodAsync("2026-10-01","2026-10-01","B1"));
+   Assert.Null(await workspace.GetInvoiceLinesAsync(invoiceKey).ContinueWith(t=>t.Result.FirstOrDefault()));
+   var preservedFollow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Equal("Incomplete",preservedFollow?.ModifiedStatus);
+   Assert.Equal("2027-01-10",preservedFollow?.ModifiedDueDate);
+   Assert.Equal("Not contacted",preservedFollow?.Action);
+   Assert.Equal("Preserve this note",preservedFollow?.Notes);
+   await using(var c=await db.OpenAsync())
+   {
+    var q=c.CreateCommand();q.CommandText="SELECT COUNT(*) FROM PurchaseLineOverrides WHERE PurchaseLineKey=$key;";
+    q.Parameters.AddWithValue("$key",lineKey);
+    Assert.Equal(1L,Convert.ToInt64(await q.ExecuteScalarAsync()));
+    var rx=c.CreateCommand();rx.CommandText="SELECT COUNT(*) FROM SavedPrescriptions WHERE Id='rx-preserve';";
+    Assert.Equal(1L,Convert.ToInt64(await rx.ExecuteScalarAsync()));
+    var rxLines=c.CreateCommand();rxLines.CommandText="SELECT COUNT(*) FROM SavedPrescriptionLines WHERE PrescriptionId='rx-preserve';";
+    Assert.Equal(1L,Convert.ToInt64(await rxLines.ExecuteScalarAsync()));
+   }
+
+   await importer.ImportAsync(new[]{original with { ReceiptNumber="reimport-same-identity" }},true);
+   line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal(lineKey,line.PurchaseLineKey);
+   Assert.Equal("Complete",line.EffectiveStatus);
+   Assert.Equal("2027-02-03",line.EffectiveDueDate);
+   preservedFollow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Equal("Incomplete",preservedFollow?.ModifiedStatus);
+   Assert.Equal("2027-01-10",preservedFollow?.ModifiedDueDate);
+   Assert.Equal("Not contacted",preservedFollow?.Action);
+   Assert.Equal("Preserve this note",preservedFollow?.Notes);
+
+   // A different membership identity must not inherit the orphaned line or invoice overrides.
+   Assert.Equal(1,await workspace.DeletePeriodAsync("2026-10-01","2026-10-01","B1"));
+   var differentMember=original with { MembershipId="MEM002", ReceiptNumber="different-identity" };
+   await importer.ImportAsync(new[]{differentMember},true);
+   var differentInvoice=RefillRules.BuildInvoiceKey("MEM002","2026-10-01 10:00:00","B1");
+   var differentLine=Assert.Single(await workspace.GetInvoiceLinesAsync(differentInvoice));
+   Assert.NotEqual(lineKey,differentLine.PurchaseLineKey);
+   Assert.Equal("Incomplete",differentLine.EffectiveStatus);
+   Assert.Equal(differentLine.CalculatedDueDate,differentLine.EffectiveDueDate);
+   var differentFollow=await workspace.GetFollowUpAsync(differentInvoice);
+   Assert.Null(differentFollow?.ModifiedStatus);
+   Assert.Null(differentFollow?.ModifiedDueDate);
+   Assert.Null(differentFollow?.Action);
+   Assert.Null(differentFollow?.Notes);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task AuthApprovalAndDatabaseBackupRestoreWork()
  {
   var path=TempDb();var backup=TempDb();var db=new Database(path);
