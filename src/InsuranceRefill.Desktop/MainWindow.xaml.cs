@@ -146,13 +146,6 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
- private void ManageRefillRules_Click(object sender,RoutedEventArgs e)
- {
-  if(_session?.Role!="admin"||!_cloudAdminAuthenticated||_database is null)return;
-  var window=new RefillRulesWindow(new RefillRuleSettingsService(_database),_session.UserId){Owner=this};
-  window.ShowDialog();
- }
-
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
@@ -170,10 +163,8 @@ public partial class MainWindow : Window
     AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
-    ManageRulesButton.Visibility=Visibility.Visible;
     var master=await _masterManager.GetCurrentAsync();
     var milk=await _milkManager.GetCurrentAsync();
-    var rules=await new RefillRuleSettingsService(_database).GetCurrentAsync();
     if(master.Count==0||milk.Count==0)
     {
      var missing=string.Join(" and ",new[]{master.Count==0?"Master":"",milk.Count==0?"Milk":""}.Where(x=>x.Length>0));
@@ -182,7 +173,7 @@ public partial class MainWindow : Window
     }
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
-    var version=await sync.PublishAsync(master,milk,rules,signIn.Identity.IdToken,_session.UserId);
+    var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
     CentralReferenceVersionText.Text=version;
     await CentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
     StatusText.Text=$"Central reference published successfully. Version: {version}.";
