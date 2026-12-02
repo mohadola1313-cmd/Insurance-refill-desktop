@@ -48,14 +48,15 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   return uploaded;
  }
 
- public async Task DeleteAsync(MedicalDocument document,CancellationToken ct=default)
+ public async Task DeleteAsync(MedicalDocument document,string userRole,CancellationToken ct=default)
  {
+  if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
   if(!string.IsNullOrWhiteSpace(document.DriveFileId))
   {
    var drive=await ConnectAsync(ct);
    await drive.Files.Delete(document.DriveFileId).ExecuteAsync(ct);
   }
-  await documents.DeleteLocalAsync(document.DocumentId,document.Branch,document.MembershipId,ct);
+  await documents.DeleteLocalAsync(document.DocumentId,document.Branch,document.MembershipId,userRole,ct);
  }
 
  public async Task<int> DownloadRemoteAsync(CancellationToken ct=default)
