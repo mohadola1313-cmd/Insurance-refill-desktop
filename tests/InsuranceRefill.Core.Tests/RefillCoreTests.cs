@@ -321,7 +321,7 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
- public async Task LegacyInvoiceStatusDoesNotOverrideLineDerivedCompletion()
+ public async Task LegacyInvoiceStatusMigratesToModifiedStatusAndOverridesAutoStatusUntilReset()
  {
   var path=TempDb();var db=new Database(path);
   try
@@ -329,16 +329,43 @@ public sealed class RefillCoreTests
    await db.InitializeAsync();await SeedReferencesAsync(db);
    var importer=new ImportEngineService(db);
    await importer.ImportAsync(new[]{Sale("2026-10-04","002",2m,20m,"sales")},true);
+   var invoiceKey=Key("2026-10-04");
    var row=new LegacyFollowUpRow("followup.xlsx",2,"B1","0500000001","2026-12-27","2026-10-04","10:00:00",
     "Test Member","MEM001","Not contacted","Legacy note","2026-10-05T10:00:00","old-user","Complete",
     "2026-10-05T10:00:00","2027-01-05","2026-10-05T10:00:00","");
    var migration=new LegacyFollowUpMigrationService(db);
    var result=await migration.ImportAsync(new[]{row},"followup.xlsx");
    Assert.Equal(1,result.MatchedRows);Assert.Equal(1,result.AppliedStatusOverrides);Assert.Equal(1,result.AppliedDueDateOverrides);
-   var workspace=new RefillWorkspaceService(db);var line=Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
-   Assert.Equal("Incomplete",line.AutoStatus);Assert.Equal("Incomplete",line.EffectiveStatus);Assert.Equal("2027-01-05",line.EffectiveDueDate);
-   var follow=await workspace.GetFollowUpAsync(Key("2026-10-04"));
+
+   var workspace=new RefillWorkspaceService(db);
+   var line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal("Incomplete",line.AutoStatus);
+   Assert.Equal("Complete",line.ModifiedStatus);
+   Assert.Equal("Complete",line.EffectiveStatus);
+   Assert.Equal("2027-01-05",line.EffectiveDueDate);
+   var follow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Equal("Complete",follow?.ModifiedStatus);
    Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
+
+   var calendar=await workspace.GetCalendarAsync("2027-01","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==0);
+   var analytics=await workspace.GetMonthlyAnalyticsAsync("2027-01","B1");
+   Assert.Equal(1,analytics.Total);Assert.Equal(1,analytics.Complete);Assert.Equal(0,analytics.Incomplete);
+
+   await workspace.ResetInvoiceOverridesAsync(invoiceKey);
+   line=Assert.Single(await workspace.GetInvoiceLinesAsync(invoiceKey));
+   Assert.Equal("Incomplete",line.AutoStatus);
+   Assert.Null(line.ModifiedStatus);
+   Assert.Equal("Incomplete",line.EffectiveStatus);
+   Assert.Equal(line.CalculatedDueDate,line.EffectiveDueDate);
+   follow=await workspace.GetFollowUpAsync(invoiceKey);
+   Assert.Null(follow?.ModifiedStatus);
+   Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
+
+   calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==1);
+   analytics=await workspace.GetMonthlyAnalyticsAsync("2026-10","B1");
+   Assert.Equal(1,analytics.Total);Assert.Equal(0,analytics.Complete);Assert.Equal(1,analytics.Incomplete);
   }
   finally{DeleteDb(path);}
  }
