@@ -366,15 +366,15 @@ public sealed class RefillCoreTests
    Assert.True(milkLine.IsMilk);
 
    // Exercise both card status actions, then change/reset the invoice due date.
-   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Complete","admin");
+   await workspace.SetInvoiceStatusAsync(masterInvoice,"Complete","admin");
    masterLine=Assert.Single(await workspace.GetInvoiceLinesAsync(masterInvoice));
    Assert.Equal("Complete",masterLine.EffectiveStatus);
-   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Incomplete","admin");
+   await workspace.SetInvoiceStatusAsync(masterInvoice,"Incomplete","admin");
    masterLine=Assert.Single(await workspace.GetInvoiceLinesAsync(masterInvoice));
    Assert.Equal("Incomplete",masterLine.EffectiveStatus);
-   await workspace.SetLineStatusAsync(masterLine.PurchaseLineKey,"Complete","admin");
+   await workspace.SetInvoiceStatusAsync(masterInvoice,"Complete","admin");
 
-   await workspace.SetLineStatusAsync(milkLine.PurchaseLineKey,"Incomplete","admin");
+   await workspace.SetInvoiceStatusAsync(milkInvoice,"Incomplete","admin");
    await workspace.SaveFollowUpAsync(milkInvoice,"Not contacted","Keep this note through all refreshes","admin");
    await workspace.SetInvoiceDueDateAsync(milkInvoice,"2027-01-15","admin");
    milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
