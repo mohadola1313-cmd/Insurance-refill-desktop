@@ -44,7 +44,7 @@ public partial class MedicalDocumentsWindow : Window
    StatusText.Text="Saved locally. Starting Google Drive upload...";
    try
    {
-    var uploaded=await _drive.UploadPendingAsync();
+    var uploaded=await _drive.UploadPendingAsync(_branch);
     await RefreshAsync(MembershipIdBox.Text.Trim());DocumentsGrid.SelectedItem=_items.FirstOrDefault(x=>x.DocumentId==doc.DocumentId);
     StatusText.Text=uploaded>0?"Saved locally and uploaded to Google Drive.":"Saved locally. Cloud upload is pending.";
    }
@@ -93,7 +93,7 @@ public partial class MedicalDocumentsWindow : Window
   try
   {
    StatusText.Text="Connecting to Google Drive and synchronizing...";
-   var count=await _drive.SyncAsync();await RefreshAsync(SearchBox.Text);
+   var count=await _drive.SyncAsync(_branch);await RefreshAsync(SearchBox.Text);
    StatusText.Text=$"Google Drive sync finished. {count:N0} remote downloads/uploads processed.";
   }
   catch(Exception ex){StatusText.Text="Google Drive sync is not ready: "+ex.Message;}
