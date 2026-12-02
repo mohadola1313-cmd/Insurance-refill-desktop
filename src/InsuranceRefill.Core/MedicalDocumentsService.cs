@@ -127,7 +127,12 @@ public sealed class MedicalDocumentsService(Database database)
   cmd.Parameters.AddWithValue("$id",documentId);cmd.Parameters.AddWithValue("$branch",branch.Trim());cmd.Parameters.AddWithValue("$member",membershipId.Trim());
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   if(!await rd.ReadAsync(ct))throw new InvalidOperationException("The selected document is not associated with this branch and customer, or it was already deleted.");
-  return ReadDocument(rd);
+  var document=ReadDocument(rd);
+  var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+  var fullPath=Path.GetFullPath(document.LocalFilePath);
+  if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))
+   throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
+  return document;
  }
 
  public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string userRole,CancellationToken ct=default)
@@ -147,11 +152,11 @@ public sealed class MedicalDocumentsService(Database database)
   var fullPath=Path.GetFullPath(storedPath);
   if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))
    throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
-  if(File.Exists(fullPath))File.Delete(fullPath);
   var update=c.CreateCommand();update.Transaction=(SqliteTransaction)tx;
   update.CommandText="UPDATE MedicalDocuments SET IsDeleted=1 WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0;";
   update.Parameters.AddWithValue("$id",documentId);update.Parameters.AddWithValue("$branch",branch.Trim());update.Parameters.AddWithValue("$member",membershipId.Trim());
   if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("The document changed while deletion was in progress. Refresh and try again.");
+  if(File.Exists(fullPath))File.Delete(fullPath);
   var queue=c.CreateCommand();queue.Transaction=(SqliteTransaction)tx;
   queue.CommandText="UPDATE MedicalDocumentSyncQueue SET Status='Completed',LastError=NULL WHERE DocumentID=$id AND Operation='Upload' AND Status<>'Completed';";
   queue.Parameters.AddWithValue("$id",documentId);await queue.ExecuteNonQueryAsync(ct);
