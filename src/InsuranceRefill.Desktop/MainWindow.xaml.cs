@@ -200,7 +200,7 @@ public partial class MainWindow : Window
   catch(Exception ex)
    {
     StatusText.Text=$"Central reference sync failed: {ex.Message}";
-    MessageBox.Show($"Central reference synchronization could not be completed.\\n\\n{ex.Message}\\n\\nThe local Master and Milk references are not replaced when a download or validation step fails.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
+    MessageBox.Show($"Central reference synchronization could not be completed.\n\n{ex.Message}\n\nReview the details and retry. Downloaded references are validated before applying, and local updates are committed atomically.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
    }
  }
 
