@@ -597,8 +597,8 @@ public partial class MainWindow : Window
   var chooser=new Window{Title="Medical Documents",Owner=this,Width=430,Height=235,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
   var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
   panel.Children.Add(new System.Windows.Controls.TextBlock{Text=$"Medical documents — {customer.LoyaltyName}",FontSize=18,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,14)});
-  var view=new System.Windows.Controls.Button{Content="View saved documents",Padding=new Thickness(12,10),Margin=new Thickness(0,0,0,9)};
-  var upload=new System.Windows.Controls.Button{Content="Upload & Save",Padding=new Thickness(12,10),Margin=new Thickness(0,0,0,9)};
+  var view=new System.Windows.Controls.Button{Content="View saved documents",Padding=new Thickness(12,10,12,10),Margin=new Thickness(0,0,0,9)};
+  var upload=new System.Windows.Controls.Button{Content="Upload & Save",Padding=new Thickness(12,10,12,10),Margin=new Thickness(0,0,0,9)};
   view.Click+=(_,__)=>{chooser.Close();new MedicalDocumentsWindow(_database,CurrentUser,customer.Branch,customer.MembershipId,true){Owner=this}.ShowDialog();};
   upload.Click+=(_,__)=>{chooser.Close();new MedicalDocumentsWindow(_database,CurrentUser,customer.Branch,customer.MembershipId,false){Owner=this}.ShowDialog();};
   panel.Children.Add(view);panel.Children.Add(upload);chooser.Content=panel;chooser.ShowDialog();
