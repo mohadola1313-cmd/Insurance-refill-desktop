@@ -377,22 +377,18 @@ public partial class MainWindow : Window
   try
   {
    var incoming=_masterReader.Read(dialog.FileName);
-   var master=await _masterManager.GetCurrentAsync();
-   if(master.Count==0)throw new InvalidOperationException("Load the Master File before importing Milk codes. Milk codes can only classify products already authorized by Master.");
-   var masterSet=master.Select(x=>CodeNormalizer.Normalize(x.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-   var valid=incoming.Where(x=>masterSet.Contains(CodeNormalizer.Normalize(x.Code))).ToList();
-   var notInMaster=incoming.Count-valid.Count;
-   if(valid.Count==0)throw new InvalidOperationException("None of the Milk codes in this file exist in the current Master list. No changes were made.");
+   if(incoming.Count==0)throw new InvalidOperationException("The Milk workbook contains no usable item codes.");
    var existing=await _milkManager.GetCurrentAsync();
    var preserve=PreserveMilkCodesCheckBox.IsChecked==true;
    var mode=preserve?"merge with the saved Milk list":"replace the saved Milk list";
-   var added=valid.Count(x=>!existing.Any(old=>string.Equals(CodeNormalizer.Normalize(old.Code),CodeNormalizer.Normalize(x.Code),StringComparison.OrdinalIgnoreCase)));
-   var warning=notInMaster>0?$"\nIgnored because they are not in Master: {notInMaster:N0}.":"";
-   if(MessageBox.Show($"Milk codes found: {incoming.Count:N0}\nValid against Master: {valid.Count:N0}\nNew codes: {added:N0}{warning}\n\nImport valid codes and {mode}?\nMilk codes classify products only; they never grant sales-import permission.","Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-   _milkCount=await _milkManager.ReplaceAsync(valid,dialog.FileName,preserveExisting:preserve);
+   var existingCodes=existing.Select(x=>CodeNormalizer.Normalize(x.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+   var newCodes=incoming.Select(x=>CodeNormalizer.Normalize(x.Code)).Where(x=>x.Length>0).Distinct(StringComparer.OrdinalIgnoreCase)
+    .Count(x=>!existingCodes.Contains(x));
+   if(MessageBox.Show($"Milk codes found: {incoming.Count:N0}\nNew codes not currently saved: {newCodes:N0}\n\nImport this independent Milk reference and {mode}?\nMilk codes are matched directly against sales item codes; they do not need to exist in Master.", "Confirm Milk update",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+   _milkCount=await _milkManager.ReplaceAsync(incoming,dialog.FileName,preserveExisting:preserve);
    MilkPathText.Text=$"Milk: {dialog.FileName}";
-   MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0} | Valid in file: {valid.Count:N0} | Ignored: {notInMaster:N0}"+(preserve?" (saved list merged).":" (saved list replaced).");
-   StatusText.Text=preserve?"Milk classification list merged with valid Master codes; previously saved Milk codes were preserved.":"Milk classification list replaced using valid Master codes only.";
+   MilkSummaryText.Text=$"Stored Milk codes: {_milkCount:N0} | Codes in file: {incoming.Count:N0}"+(preserve?" (saved list merged).":" (saved list replaced).");
+   StatusText.Text=preserve?"Independent Milk reference merged with the previously saved Milk codes.":"Independent Milk reference replaced successfully.";
   }
   catch(Exception ex){StatusText.Text=$"Milk update failed: {ex.Message}";}
  }
@@ -458,7 +454,7 @@ public partial class MainWindow : Window
    var validation=await _validator.ValidateAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
    var rejected=validation.RejectedCodes.Sum(x=>x.RowCount);
    var omitted=_selectedRows.Count-validation.AcceptedRows.Count-rejected;
-   var message=$"Source rows: {_selectedRows.Count:N0}\nMaster-authorized rows to import: {validation.AcceptedRows.Count:N0}\nRejected (not in Master / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nProceed with transactional import?";
+   var message=$"Source rows: {_selectedRows.Count:N0}\nAccepted by Master or Milk match: {validation.AcceptedRows.Count:N0}\nRejected (not in Master or Milk / invalid): {rejected:N0}\nMilk omitted by choice: {omitted:N0}\n\nMilk is matched independently; its codes do not need to exist in Master. Proceed with transactional import?";
    if(MessageBox.Show(message,"Review Q1/Q2 import",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
    var result=await _importEngine.ImportAsync(_selectedRows,KeepMilkCheckBox.IsChecked==true,CurrentBranchScope);
    var archiveMessage="";
