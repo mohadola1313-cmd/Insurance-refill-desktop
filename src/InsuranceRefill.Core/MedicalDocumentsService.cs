@@ -209,8 +209,13 @@ public sealed class MedicalDocumentsService(Database database)
 
  public async Task ImportDownloadedAsync(string documentId,string branch,string membershipId,string documentType,string name,string mime,long size,string hash,string driveId,string localPath,CancellationToken ct=default)
  {
+  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId)||string.IsNullOrWhiteSpace(driveId))
+   throw new ArgumentException("Remote document identity is incomplete.");
+  var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+  var fullPath=Path.GetFullPath(localPath);
+  if(!fullPath.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Remote document path is outside managed storage.");
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
-  cmd.CommandText="INSERT INTO MedicalDocuments(DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,DriveFileID,MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus,IsDeleted) VALUES($id,$branch,$member,$type,$name,$path,$drive,$mime,$size,$hash,$at,'Google Drive',NULL,'Synced',0) ON CONFLICT(DocumentID) DO UPDATE SET LocalFilePath=excluded.LocalFilePath,DriveFileID=excluded.DriveFileID,SyncStatus='Synced',IsDeleted=0;";
+  cmd.CommandText="INSERT INTO MedicalDocuments(DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,DriveFileID,MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus,IsDeleted) VALUES($id,$branch,$member,$type,$name,$path,$drive,$mime,$size,$hash,$at,'Google Drive',NULL,'Synced',0) ON CONFLICT(DocumentID) DO UPDATE SET LocalFilePath=excluded.LocalFilePath,DriveFileID=excluded.DriveFileID,SyncStatus='Synced' WHERE MedicalDocuments.IsDeleted=0;";
   cmd.Parameters.AddWithValue("$id",documentId);cmd.Parameters.AddWithValue("$branch",branch);cmd.Parameters.AddWithValue("$member",membershipId);cmd.Parameters.AddWithValue("$type",documentType);
   cmd.Parameters.AddWithValue("$name",name);cmd.Parameters.AddWithValue("$path",localPath);cmd.Parameters.AddWithValue("$drive",driveId);cmd.Parameters.AddWithValue("$mime",mime);
   cmd.Parameters.AddWithValue("$size",size);cmd.Parameters.AddWithValue("$hash",hash);cmd.Parameters.AddWithValue("$at",DateTimeOffset.UtcNow.ToString("O"));await cmd.ExecuteNonQueryAsync(ct);
