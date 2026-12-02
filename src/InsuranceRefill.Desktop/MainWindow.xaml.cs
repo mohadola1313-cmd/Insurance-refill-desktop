@@ -289,7 +289,7 @@ public partial class MainWindow : Window
    var isToday=date==DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
    var fill=item is null?System.Windows.Media.Color.FromRgb(239,246,255):
     item.IncompleteCustomers>0?System.Windows.Media.Color.FromRgb(255,213,79):System.Windows.Media.Color.FromRgb(134,239,172);
-   var button=new System.Windows.Controls.Button{Tag=date,Height=48,Margin=new Thickness(2),Padding=new Thickness(3),
+   var button=new System.Windows.Controls.Button{Tag=date,Height=40,Margin=new Thickness(2),Padding=new Thickness(2),
     Background=new System.Windows.Media.SolidColorBrush(fill),Foreground=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(20,36,58)),
     BorderBrush=new System.Windows.Media.SolidColorBrush(date==SelectedDueDateText.Text?System.Windows.Media.Color.FromRgb(29,78,216):isToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225)),BorderThickness=new Thickness(date==SelectedDueDateText.Text?3:isToday?2:1),
     HorizontalContentAlignment=System.Windows.HorizontalAlignment.Stretch,VerticalContentAlignment=System.Windows.VerticalAlignment.Stretch};
