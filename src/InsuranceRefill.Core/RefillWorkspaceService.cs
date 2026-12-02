@@ -47,7 +47,7 @@ public sealed class RefillWorkspaceService(Database database)
   cmd.CommandText="""
    SELECT COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) AS DueDate,
     COUNT(DISTINCT COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey)) AS CustomerCount,
-    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
+    COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(o.ModifiedStatus,''),p.AutoStatus)!='Complete' THEN COALESCE(NULLIF(TRIM(p.MembershipId),''),NULLIF(TRIM(p.LoyaltyPhone),''),p.InvoiceKey) END) AS IncompleteCustomers,
     COUNT(DISTINCT p.InvoiceKey) AS InvoiceCount,COUNT(*) AS LineCount
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
@@ -135,14 +135,27 @@ public sealed class RefillWorkspaceService(Database database)
  {
   if(status is not ("Complete" or "Incomplete"))throw new ArgumentException("Status must be Complete or Incomplete.");
   await using var c=await database.OpenAsync(ct);await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
-  var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
+  var now=DateTimeOffset.UtcNow.ToString("O");
+  // Card-level status is applied to every purchase line so it participates in the same
+  // effective-status calculation as line overrides and calendar badges. Legacy invoice
+  // status imported into FollowUp remains historical and does not become an active override.
+  var lines=c.CreateCommand();lines.Transaction=tx;lines.CommandText="""
+   INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
+   SELECT PurchaseLineKey,$status,$at,$by FROM PurchaseLines WHERE InvoiceKey=$invoice
+   ON CONFLICT(PurchaseLineKey) DO UPDATE SET
+    ModifiedStatus=excluded.ModifiedStatus,UpdatedAt=excluded.UpdatedAt,UpdatedBy=excluded.UpdatedBy;
+   """;
+  Add(lines,"$status",status);Add(lines,"$at",now);Add(lines,"$by",updatedBy);Add(lines,"$invoice",invoiceKey);
+  if(await lines.ExecuteNonQueryAsync(ct)==0)throw new InvalidOperationException("Invoice not found.");
+
+  var follow=c.CreateCommand();follow.Transaction=tx;follow.CommandText="""
    INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,ModifiedStatus,Updated,UpdatedBy)
    SELECT InvoiceKey,InvoiceKey,Branch,LoyaltyPhone,MembershipId,TrxDate,TrxTime,LoyaltyName,$status,$at,$by
    FROM PurchaseLines WHERE InvoiceKey=$invoice LIMIT 1
    ON CONFLICT(FollowUpKey) DO UPDATE SET ModifiedStatus=excluded.ModifiedStatus,Updated=excluded.Updated,UpdatedBy=excluded.UpdatedBy;
    """;
-  Add(cmd,"$status",status);Add(cmd,"$at",DateTimeOffset.UtcNow.ToString("O"));Add(cmd,"$by",updatedBy);Add(cmd,"$invoice",invoiceKey);
-  if(await cmd.ExecuteNonQueryAsync(ct)==0)throw new InvalidOperationException("Invoice not found.");
+  Add(follow,"$status",status);Add(follow,"$at",now);Add(follow,"$by",updatedBy);Add(follow,"$invoice",invoiceKey);
+  await follow.ExecuteNonQueryAsync(ct);
   await tx.CommitAsync(ct);
  }
 
@@ -314,7 +327,7 @@ public sealed class RefillWorkspaceService(Database database)
    SELECT p.PurchaseLineKey,p.InvoiceKey,p.MembershipId,p.Branch,p.FullTrxTime,p.TrxDate,p.TrxTime,
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
-    COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
+    NULLIF(o.ModifiedStatus,''),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
     SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
