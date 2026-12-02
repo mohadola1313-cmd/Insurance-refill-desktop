@@ -35,7 +35,7 @@ public sealed class RefillWorkspaceService(Database database)
 
  public async Task<IReadOnlyList<string>> GetBranchesAsync(CancellationToken ct=default)
  {
-  await using var c=await database.OpenAsync(ct);var q=c.CreateCommand();q.CommandText="SELECT Branch FROM (SELECT Branch FROM PurchaseLines UNION SELECT Branch FROM Users WHERE Role='user' AND Approval='approved' AND Branch<>'') WHERE Branch<>'' ORDER BY Branch;";
+  await using var c=await database.OpenAsync(ct);var q=c.CreateCommand();q.CommandText="SELECT UPPER(Branch) FROM (SELECT Branch FROM PurchaseLines UNION SELECT Branch FROM Users WHERE Role='user' AND Approval='approved' AND Branch<>'') WHERE Branch<>'' GROUP BY UPPER(Branch) ORDER BY UPPER(Branch);";
   var list=new List<string>();await using var rd=await q.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(rd.GetString(0));return list;
  }
 
