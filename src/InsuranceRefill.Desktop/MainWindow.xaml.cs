@@ -42,6 +42,8 @@ public partial class MainWindow : Window
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
  private List<PurchaseLineView> _visibleExploreRows=[];
+ private string? _snapshotDueDate;
+ private string? _snapshotBranch;
  private int _cardsPageIndex;
  private const int CardsPerPage=4;
  private int _milkCount;
@@ -324,8 +326,8 @@ public partial class MainWindow : Window
    var due=SelectedDueDateText.Text;
    if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
     throw new InvalidOperationException("Select a day in the calendar first.");
-   var dayLines=await _workspace.GetDueLinesAsync(due,null,null,CurrentBranchScope);
-   _exploreSnapshot.Replace(dayLines);_snapshotCompleteInvoices.Clear();
+   await LoadDueExploreSnapshotAsync(due);
+   var dayLines=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due).ToList();
    BindExploreRows(dayLines);
    MainTabs.SelectedIndex=2;
    StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
@@ -489,6 +491,22 @@ public partial class MainWindow : Window
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
+ private bool IsSnapshotForDueDate(string dueDate)=>
+  string.Equals(_snapshotDueDate,dueDate,StringComparison.Ordinal)&&
+  string.Equals(_snapshotBranch,CurrentBranchScope,StringComparison.OrdinalIgnoreCase);
+
+ private async Task LoadDueExploreSnapshotAsync(string dueDate)
+ {
+  if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
+  var rows=await _workspace.GetDueExploreSnapshotAsync(dueDate,CurrentBranchScope);
+  _exploreSnapshot.Replace(rows);
+  _snapshotCompleteInvoices.Clear();
+  foreach(var invoiceKey in rows.Select(row=>row.InvoiceKey).Distinct(StringComparer.Ordinal))
+   _snapshotCompleteInvoices.Add(invoiceKey);
+  _snapshotDueDate=dueDate;
+  _snapshotBranch=CurrentBranchScope;
+ }
+
  private void BindExploreRows(IReadOnlyList<PurchaseLineView> rows)
  {
   _exploreSnapshot.Merge(rows);
@@ -524,9 +542,10 @@ public partial class MainWindow : Window
    var due=SelectedDueDateText.Text;
    if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
     throw new InvalidOperationException("Select a day in the calendar first.");
+   if(!IsSnapshotForDueDate(due))await LoadDueExploreSnapshotAsync(due);
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   var rows=await _workspace.GetDueLinesAsync(due,min,max,CurrentBranchScope);
-   _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
+   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due&&
+    (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
    MainTabs.SelectedIndex=3;
    StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
@@ -541,6 +560,7 @@ public partial class MainWindow : Window
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
    _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
+   _snapshotDueDate=null;_snapshotBranch=CurrentBranchScope;
    BindExploreRows(rows);SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
