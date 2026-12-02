@@ -99,6 +99,7 @@ public partial class MainWindow : Window
    SignedInText.Text=$"Signed in: {_session.UserId} ({_session.Role})";
    if(_session.Role=="admin")
    {
+    AdminReferenceAccessHint.Visibility=Visibility.Visible;
     MasterManagerPanel.Visibility=Visibility.Collapsed;
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     ManageRulesButton.Visibility=Visibility.Collapsed;
@@ -111,6 +112,7 @@ public partial class MainWindow : Window
    }
    else
    {
+    AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
     _settingBranchScope=true;
     BranchScopeComboBox.ItemsSource=new[]{_session.Branch};
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=false;
@@ -165,6 +167,7 @@ public partial class MainWindow : Window
    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
    {
     _cloudAdminAuthenticated=true;
+    AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
     ManageRulesButton.Visibility=Visibility.Visible;
