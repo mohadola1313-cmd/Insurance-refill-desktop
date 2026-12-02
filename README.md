@@ -11,7 +11,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Sales Excel parser maps required columns by header names and accepts multiple workbooks in one selection. Imported source workbooks are archived locally under `%LOCALAPPDATA%\\InsuranceRefill\\SalesImports`; previous archived files are not removed by later imports.
 - Master workbook comparison and transactional replacement.
 - Milk workbook refresh and classification.
-- Master-only import authorization: Milk never authorizes a code absent from Master.
+- Sales item-code matching uses the independent Master and Milk references: Master authorizes standard items, while a Milk code is recognized directly even when it is absent from Master. The Keep Milk choice controls whether matched Milk sales lines are retained in the import.
 - Transactional SQLite import with audit counts for inserted, updated, rejected, duplicate-merged and omitted-milk rows.
 - Stable purchase-line key: Membership ID + full transaction timestamp + Branch + Item Code.
 - Invoice key: Membership ID + full transaction timestamp + Branch.
