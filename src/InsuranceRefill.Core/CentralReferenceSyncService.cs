@@ -52,7 +52,10 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         var version=ReadString(pointer,"version");
         var releasePath=ReadString(pointer,"releasePath");
         if(string.IsNullOrWhiteSpace(version)||string.IsNullOrWhiteSpace(releasePath))
-            throw new InvalidOperationException("Central reference pointer is incomplete.");
+            throw new InvalidOperationException("Central reference pointer is incomplete: version or releasePath is missing.");
+        var expectedReleasePath=$"desktopPortalReleases/{version}";
+        if(!string.Equals(releasePath,expectedReleasePath,StringComparison.Ordinal))
+            throw new InvalidOperationException("Central reference pointer contains a release path that does not match its version. No local references were changed.");
 
         var release=await firebase.GetDocumentAsync(releasePath,idToken,ct);
         if(release is null||!string.Equals(ReadString(release,"status"),"published",StringComparison.Ordinal))
@@ -167,6 +170,11 @@ public sealed class CentralReferenceSyncService(FirebaseRestClient firebase)
         .GroupBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).Select(g=>g.First())
         .OrderBy(x=>x.Code,StringComparer.OrdinalIgnoreCase).ToList();
 
-    private static string ReadString(JsonObject fields,string name)=>fields[name]?.GetValue<string>()??"";
+    private static string ReadString(JsonObject fields,string name)
+    {
+        if(fields[name] is not JsonValue value||!value.TryGetValue<string>(out var text))
+            throw new InvalidOperationException($"Central reference metadata is missing a valid {name} value.");
+        return text;
+    }
     private static int ReadInt(JsonObject fields,string name,int fallback=0)=>int.TryParse(fields[name]?.ToString(),out var value)?value:fallback;
 }
