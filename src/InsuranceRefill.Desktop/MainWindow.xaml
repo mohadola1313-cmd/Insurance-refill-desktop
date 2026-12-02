@@ -44,7 +44,7 @@
        <StackPanel>
         <TextBlock Text="Milk Classification" FontSize="17" FontWeight="SemiBold"/>
         <TextBlock Text="Milk codes classify authorized Master products only; they never grant import permission. When Keep saved Milk codes is checked, new codes are merged with the saved list instead of deleting it." Foreground="Gray" Margin="0,4,0,8"/>
-        <WrapPanel VerticalAlignment="Center"><Button Content="Select Milk File" Padding="14,7" Click="SelectMilk_Click"/><CheckBox Name="PreserveMilkCodesCheckBox" Content="Keep saved Milk codes" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <WrapPanel VerticalAlignment="Center"><Button Content="Select Milk File" Padding="14,7" Click="SelectMilk_Click"/><CheckBox Name="PreserveMilkCodesCheckBox" Content="Keep saved Milk codes" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0"/></WrapPanel>
         <TextBlock Name="MilkPathText" Margin="0,7,0,0" Text="Milk: not selected"/>
         <TextBlock Name="MilkSummaryText" Margin="0,4,0,0" FontWeight="SemiBold" Text="Milk list not loaded."/>
        </StackPanel>
