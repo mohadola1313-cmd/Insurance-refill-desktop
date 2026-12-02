@@ -72,6 +72,14 @@ public sealed class RefillWorkspaceService(Database database)
    .ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
+ public async Task<IReadOnlyList<PurchaseLineView>> GetDueExploreSnapshotAsync(string dueDate,string? branch=null,CancellationToken ct=default)
+ {
+  if(!DateOnly.TryParseExact(dueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+   throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(dueDate));
+  return (await ReadLinesAsync(null,dueDate,branch,ct,true))
+   .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
+ }
+
  public async Task<IReadOnlyList<PurchaseLineView>> GetInvoiceLinesAsync(string invoiceKey,string? branch=null,CancellationToken ct=default)
  {
   if(string.IsNullOrWhiteSpace(invoiceKey))throw new ArgumentException("Invoice key is required.",nameof(invoiceKey));
@@ -321,7 +329,7 @@ public sealed class RefillWorkspaceService(Database database)
   return result;
  }
 
- private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct)
+ private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct,bool includeAllInvoiceLinesForDueDate=false)
  {
   await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="""
@@ -334,10 +342,22 @@ public sealed class RefillWorkspaceService(Database database)
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
    WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice)
-    AND ($dueDate IS NULL OR COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate)
+    AND (
+     $dueDate IS NULL
+     OR ($includeAllInvoiceLinesForDueDate=0 AND COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate)
+     OR ($includeAllInvoiceLinesForDueDate=1 AND p.InvoiceKey IN (
+      SELECT p2.InvoiceKey FROM PurchaseLines p2
+      LEFT JOIN PurchaseLineOverrides o2 ON o2.PurchaseLineKey=p2.PurchaseLineKey
+      LEFT JOIN FollowUp f2 ON f2.InvoiceKey=p2.InvoiceKey
+      WHERE COALESCE(NULLIF(o2.ModifiedDueDate,''),NULLIF(f2.ModifiedDueDate,''),p2.CalculatedDueDate)=$dueDate
+       AND ($branch IS NULL OR p2.Branch=$branch COLLATE NOCASE)
+     ))
+    )
     AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE);
    """;
-  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$branch",branch);var list=new List<PurchaseLineView>();
+  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$branch",branch);
+  Add(cmd,"$includeAllInvoiceLinesForDueDate",includeAllInvoiceLinesForDueDate?1:0);
+  var list=new List<PurchaseLineView>();
   await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))
   {
