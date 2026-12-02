@@ -27,30 +27,20 @@ public sealed class ImportEngineService(Database database)
   var ruleSettings=await ReadRuleSettingsAsync(c,tx,ct);
   if(milk.Count==0)throw new InvalidOperationException("Milk reference is not loaded. Load it before importing so milk products are classified correctly.");
 
-  var rejected=new Dictionary<string,(string Description,int Count)>(StringComparer.OrdinalIgnoreCase);
-  var valid=new List<StoredPurchaseLine>();var omittedMilk=0;
-  foreach(var row in rows)
+  var validation=ImportValidationRules.Validate(rows,master,milk,keepMilk,allowedBranch);
+  var rejectedList=validation.RejectedCodes;
+  var omittedMilk=rows.Count-validation.AcceptedRows.Count-rejectedList.Sum(x=>x.RowCount);
+  var valid=validation.AcceptedRows.Select(row=>
   {
    var code=CodeNormalizer.Normalize(row.ItemCode);
-   if(!string.IsNullOrWhiteSpace(allowedBranch)&&!string.Equals(row.Branch.Trim(),allowedBranch,StringComparison.OrdinalIgnoreCase))
-   {const string key="[BRANCH MISMATCH]";var old=rejected.GetValueOrDefault(key,($"Rows outside assigned branch {allowedBranch}",0));rejected[key]=(old.Item1,old.Item2+1);continue;}
-   if(code.Length==0)
-   {const string key="[EMPTY CODE]";var old=rejected.GetValueOrDefault(key,("Missing item code",0));rejected[key]=(old.Item1,old.Item2+1);continue;}
    var isMilk=milk.Contains(code);
-   if(!master.Contains(code)&&!isMilk)
-   {var old=rejected.GetValueOrDefault(code,(row.Description,0));rejected[code]=(old.Item1,old.Item2+1);continue;}
-   if(isMilk&&!keepMilk){omittedMilk++;continue;}
-   if(string.IsNullOrWhiteSpace(row.MembershipId)||string.IsNullOrWhiteSpace(row.Branch)||
-      string.IsNullOrWhiteSpace(row.TrxDate)||string.IsNullOrWhiteSpace(row.TrxTime)||
-      !DateOnly.TryParse(row.TrxDate,CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-   {const string key="[INVALID IDENTITY]";var old=rejected.GetValueOrDefault(key,("Missing or invalid membership/branch/date/time",0));rejected[key]=(old.Item1,old.Item2+1);continue;}
    var fullTime=BuildFullTrxTime(row.TrxDate,row.TrxTime);
    var invoiceKey=RefillRules.BuildInvoiceKey(row.MembershipId,fullTime,row.Branch);
    var lineKey=RefillRules.BuildPurchaseLineKey(row.MembershipId,fullTime,row.Branch,code);
-   valid.Add(new StoredPurchaseLine(lineKey,invoiceKey,row.MembershipId.Trim(),fullTime,row.Branch.Trim().ToUpperInvariant(),code,
+   return new StoredPurchaseLine(lineKey,invoiceKey,row.MembershipId.Trim(),fullTime,row.Branch.Trim().ToUpperInvariant(),code,
     row.Description,row.Quantity,row.PreNetValue,row.ReceiptNumber,row.TrxMonth,row.TrxDate,row.TrxTime,
-    row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,isMilk));
-  }
+    row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,isMilk);
+  }).ToList();
 
   foreach(var branchGroup in valid.GroupBy(x=>x.Branch,StringComparer.OrdinalIgnoreCase))
   {
@@ -108,8 +98,6 @@ public sealed class ImportEngineService(Database database)
    """;
   await invoiceStatuses.ExecuteNonQueryAsync(ct);
 
-  var rejectedList=rejected.Select(x=>new RejectedCode(x.Key,x.Value.Description,x.Value.Count,
-   x.Key=="[BRANCH MISMATCH]"?"The transaction belongs to a different branch":x.Key=="[EMPTY CODE]"?"Missing item code":x.Key=="[INVALID IDENTITY]"?"Required transaction identity fields are missing or invalid":"Code not found in Master or Milk reference")).ToList();
   var log=c.CreateCommand();log.Transaction=tx;
   log.CommandText="INSERT INTO ImportRuns(StartedAt,SourceFiles,AcceptedRows,RejectedRows,InsertedRows,UpdatedRows,DuplicateRowsMerged,MilkRowsOmitted) VALUES($at,$files,$accepted,$rejected,$inserted,$updated,$duplicates,$milk);";
   Add(log,"$at",now);Add(log,"$files",string.Join(" | ",rows.Select(x=>x.SourceFile).Distinct()));
