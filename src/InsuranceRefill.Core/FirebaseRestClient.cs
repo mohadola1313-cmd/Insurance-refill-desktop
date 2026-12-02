@@ -99,8 +99,14 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         var docs=await ListDocumentsAsync(collectionPath,idToken,ct);var result=new List<JsonObject>();
         foreach(var doc in docs)
         {
-            if(doc.Fields["items"] is not JsonArray values)continue;
-            foreach(var value in values.OfType<JsonObject>())result.Add((JsonObject)value.DeepClone());
+            if(doc.Fields["items"] is not JsonArray values)
+                throw new InvalidOperationException("A central reference chunk is missing its items array. The downloaded release is incomplete.");
+            foreach(var value in values)
+            {
+                if(value is not JsonObject item)
+                    throw new InvalidOperationException("A central reference chunk contains an item in an invalid format. The downloaded release is incomplete.");
+                result.Add((JsonObject)item.DeepClone());
+            }
         }
         return result;
     }
