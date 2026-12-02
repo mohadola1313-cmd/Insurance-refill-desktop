@@ -886,6 +886,8 @@ public sealed class RefillCoreTests
    Assert.Equal("2027-01-01",snapshot.Single(line=>line.PurchaseLineKey==milk.PurchaseLineKey).EffectiveDueDate);
   }
   finally{DeleteDb(path);}
+  }
+
  [Fact]
  public async Task MemberSearchFiltersInsideSqliteAndPreservesAllOriginalMatchingRules()
  {
