@@ -47,7 +47,7 @@ public sealed class ImportEngineService(Database database)
    var fullTime=BuildFullTrxTime(row.TrxDate,row.TrxTime);
    var invoiceKey=RefillRules.BuildInvoiceKey(row.MembershipId,fullTime,row.Branch);
    var lineKey=RefillRules.BuildPurchaseLineKey(row.MembershipId,fullTime,row.Branch,code);
-   valid.Add(new StoredPurchaseLine(lineKey,invoiceKey,row.MembershipId.Trim(),fullTime,row.Branch.Trim(),code,
+   valid.Add(new StoredPurchaseLine(lineKey,invoiceKey,row.MembershipId.Trim(),fullTime,row.Branch.Trim().ToUpperInvariant(),code,
     row.Description,row.Quantity,row.PreNetValue,row.ReceiptNumber,row.TrxMonth,row.TrxDate,row.TrxTime,
     row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,isMilk));
   }
@@ -95,7 +95,7 @@ public sealed class ImportEngineService(Database database)
   var completion=c.CreateCommand();completion.Transaction=tx;completion.CommandText="""
    UPDATE PurchaseLines AS old SET AutoStatus='Complete'
    WHERE EXISTS(SELECT 1 FROM PurchaseLines AS newer
-    WHERE newer.MembershipId=old.MembershipId AND newer.Branch=old.Branch AND newer.ItemCode=old.ItemCode
+    WHERE newer.MembershipId=old.MembershipId AND newer.Branch=old.Branch COLLATE NOCASE AND newer.ItemCode=old.ItemCode
       AND newer.FullTrxTime>old.FullTrxTime);
    """;
   await completion.ExecuteNonQueryAsync(ct);
