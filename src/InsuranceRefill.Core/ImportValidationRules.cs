@@ -95,7 +95,9 @@ public static class ImportValidationRules
         string code,
         string description)
     {
-        var previous = rejected.GetValueOrDefault(code, (description, 0));
-        rejected[code] = (previous.Item1, previous.Item2 + 1);
+        if (rejected.TryGetValue(code, out var previous))
+            rejected[code] = (previous.Description, previous.Count + 1);
+        else
+            rejected[code] = (description, 1);
     }
 }
