@@ -117,6 +117,19 @@ public sealed class MedicalDocumentsService(Database database)
   var d=c.CreateCommand();d.CommandText="UPDATE MedicalDocuments SET SyncStatus='Sync Failed' WHERE DocumentID=$id;";d.Parameters.AddWithValue("$id",documentId);await d.ExecuteNonQueryAsync(ct);
  }
 
+ public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,string userRole,CancellationToken ct=default)
+ {
+  if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
+  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
+   throw new ArgumentException("Document, branch and Membership ID are required.");
+  await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="SELECT DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,DriveFileID,MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus FROM MedicalDocuments WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0 LIMIT 1;";
+  cmd.Parameters.AddWithValue("$id",documentId);cmd.Parameters.AddWithValue("$branch",branch.Trim());cmd.Parameters.AddWithValue("$member",membershipId.Trim());
+  await using var rd=await cmd.ExecuteReaderAsync(ct);
+  if(!await rd.ReadAsync(ct))throw new InvalidOperationException("The selected document is not associated with this branch and customer, or it was already deleted.");
+  return ReadDocument(rd);
+ }
+
  public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string userRole,CancellationToken ct=default)
  {
   if(!string.Equals(userRole,"admin",StringComparison.OrdinalIgnoreCase))throw new UnauthorizedAccessException("Only an administrator can delete medical documents.");
