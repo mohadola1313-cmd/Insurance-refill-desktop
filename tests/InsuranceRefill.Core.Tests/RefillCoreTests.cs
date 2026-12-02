@@ -362,9 +362,10 @@ public sealed class RefillCoreTests
    Assert.Null(follow?.ModifiedStatus);
    Assert.Equal("Not contacted",follow?.Action);Assert.Equal("Legacy note",follow?.Notes);
 
-   calendar=await workspace.GetCalendarAsync("2026-10","B1");
+   var resetMonth=line.CalculatedDueDate[..7];
+   calendar=await workspace.GetCalendarAsync(resetMonth,"B1");
    Assert.Contains(calendar,x=>x.CustomerCount==1&&x.IncompleteCustomers==1);
-   analytics=await workspace.GetMonthlyAnalyticsAsync("2026-10","B1");
+   analytics=await workspace.GetMonthlyAnalyticsAsync(resetMonth,"B1");
    Assert.Equal(1,analytics.Total);Assert.Equal(0,analytics.Complete);Assert.Equal(1,analytics.Incomplete);
   }
   finally{DeleteDb(path);}
