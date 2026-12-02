@@ -20,7 +20,7 @@ public partial class MainWindow : Window
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
  }
- private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action);
+ private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -487,7 +487,7 @@ public partial class MainWindow : Window
   {
    var first=g.First();
    return new ConclusionSummary(g.Key,first.MembershipId,first.LoyaltyPhone,first.LoyaltyName,first.TrxDate,
-    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"");
+    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)));
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
