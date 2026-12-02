@@ -17,7 +17,11 @@ public sealed class ReferenceCodeRepository(Database db)
         cmd.CommandText = $"SELECT Code FROM {table}";
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) result.Add(reader.GetString(0));
+        while (await reader.ReadAsync(ct))
+        {
+            var code = CodeNormalizer.Normalize(reader.GetString(0));
+            if (code.Length > 0) result.Add(code);
+        }
         return result;
     }
 
