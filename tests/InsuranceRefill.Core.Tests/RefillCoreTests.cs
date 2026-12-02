@@ -480,9 +480,8 @@ public sealed class RefillCoreTests
    using var http=new HttpClient(new InMemoryFirestoreHandler());
    var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
    var sync=new CentralReferenceSyncService(firebase);
-   var rules=await new RefillRuleSettingsService(db).GetCurrentAsync();
    var publishedVersion=await sync.PublishAsync(
-    await masterManager.GetCurrentAsync(),await milkManager.GetCurrentAsync(),rules,"test-id-token","admin");
+    await masterManager.GetCurrentAsync(),await milkManager.GetCurrentAsync(),"test-id-token","admin");
    var downloaded=await sync.DownloadCurrentAsync("test-id-token");
    Assert.NotNull(downloaded);
    Assert.Equal(publishedVersion,downloaded!.Version);
@@ -573,26 +572,20 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
- public async Task AdminRefillRuleSettingsArePersistedAndUsedForFutureImports()
+ public async Task DueDateRulesAreFixedInTheApplicationAndCannotBeChangedByReferenceSync()
  {
   var path=TempDb();var db=new Database(path);
   try
   {
    await db.InitializeAsync();await SeedReferencesAsync(db);
-   var settings=new RefillRuleSettings(5m,31,3m,1.5m,2.5m,40,60,90);
-   var settingsService=new RefillRuleSettingsService(db);
-   await settingsService.SaveAsync(settings,"admin");
-   Assert.Equal(settings,await settingsService.GetCurrentAsync());
-
-   var rows=new[]
+   await new ImportEngineService(db).ImportAsync(new[]
    {
-    Sale("2026-10-01","001",5m,50m,"milk custom rule"),
-    Sale("2026-10-02","002",1.5m,15m,"nonmilk custom rule")
-   };
-   await new ImportEngineService(db).ImportAsync(rows,true);
+    Sale("2026-10-01","001",5m,50m,"fixed milk rule"),
+    Sale("2026-10-02","002",1.5m,15m,"fixed nonmilk rule")
+   },true);
    var workspace=new RefillWorkspaceService(db);
-   Assert.Equal("2026-11-01",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-01"))).CalculatedDueDate);
-   Assert.Equal("2026-11-11",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02"))).CalculatedDueDate);
+   Assert.Equal("2026-10-15",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-01"))).CalculatedDueDate);
+   Assert.Equal("2026-10-30",Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-02"))).CalculatedDueDate);
   }
   finally{DeleteDb(path);}
  }
