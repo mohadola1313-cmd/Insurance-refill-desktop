@@ -209,7 +209,7 @@ public sealed class MedicalDocumentsService(Database database)
 
  public async Task ImportDownloadedAsync(string documentId,string branch,string membershipId,string documentType,string name,string mime,long size,string hash,string driveId,string localPath,CancellationToken ct=default)
  {
-  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId)||string.IsNullOrWhiteSpace(driveId))
+  if(!Guid.TryParseExact(documentId,"N",out _)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId)||string.IsNullOrWhiteSpace(driveId))
    throw new ArgumentException("Remote document identity is incomplete.");
   var root=Path.GetFullPath(StorageRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
   var fullPath=Path.GetFullPath(localPath);
