@@ -11,16 +11,22 @@ public partial class MedicalDocumentsWindow : Window
  private readonly GoogleDriveMedicalSync _drive;
  private readonly string _user;
  private readonly string _branch;
+ private readonly string? _membershipId;
+ private readonly bool _viewOnly;
  private IReadOnlyList<MedicalDocument> _items=[];
- public MedicalDocumentsWindow(Database database,string user,string branch)
+ public MedicalDocumentsWindow(Database database,string user,string branch,string? membershipId=null,bool viewOnly=false)
  {
-  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;
-  BranchBox.Text=branch;BranchBox.IsReadOnly=!string.IsNullOrWhiteSpace(branch);DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
+  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;_membershipId=string.IsNullOrWhiteSpace(membershipId)?null:membershipId.Trim();_viewOnly=viewOnly;
+  BranchBox.Text=branch;BranchBox.IsReadOnly=true;MembershipIdBox.Text=_membershipId??"";MembershipIdBox.IsReadOnly=_membershipId is not null;
+  DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
+  SearchBox.Visibility=_membershipId is null?Visibility.Visible:Visibility.Collapsed;
+  if(_membershipId is not null)SearchDocumentsButton.Visibility=Visibility.Collapsed;
+  if(_viewOnly){UploadDocumentButton.Visibility=Visibility.Collapsed;SyncDriveButton.Visibility=Visibility.Collapsed;DocumentTypeBox.IsEnabled=false;NotesBox.IsEnabled=false;Title="View Saved Medical Documents";}
   Loaded+=async(_,_)=>await RefreshAsync();
  }
  private async Task RefreshAsync(string? query=null)
  {
-  try{await _documents.InitializeAsync();_items=await _documents.SearchAsync(query??SearchBox.Text);DocumentsGrid.ItemsSource=_items;StatusText.Text=$"{_items.Count:N0} medical document(s) available locally. Storage: {_documents.StorageRoot}";}
+  try{await _documents.InitializeAsync();_items=_membershipId is null?await _documents.SearchAsync(query??SearchBox.Text,_branch):await _documents.SearchForMemberAsync(_membershipId,_branch);DocumentsGrid.ItemsSource=_items;StatusText.Text=$"{_items.Count:N0} medical document(s) for this branch/customer. Storage: {_documents.StorageRoot}";}
   catch(Exception ex){StatusText.Text="Could not load medical documents: "+ex.Message;}
  }
  private async void Upload_Click(object sender,RoutedEventArgs e)

@@ -38,6 +38,9 @@ public partial class MainWindow : Window
  private IReadOnlyList<MasterCode>? _pendingMaster;
  private string? _pendingMasterPath;
  private string? _activeInvoiceKey;
+ private List<InvoiceCardSummary> _allCards=[];
+ private int _cardsPageIndex;
+ private const int CardsPerPage=4;
  private int _milkCount;
  private bool _settingBranchScope;
  private bool _cloudAdminAuthenticated;
@@ -288,17 +291,21 @@ public partial class MainWindow : Window
     item.IncompleteCustomers>0?System.Windows.Media.Color.FromRgb(255,213,79):System.Windows.Media.Color.FromRgb(134,239,172);
    var button=new System.Windows.Controls.Button{Tag=date,Height=48,Margin=new Thickness(2),Padding=new Thickness(3),
     Background=new System.Windows.Media.SolidColorBrush(fill),Foreground=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(20,36,58)),
-    BorderBrush=new System.Windows.Media.SolidColorBrush(isToday?System.Windows.Media.Color.FromRgb(29,78,216):System.Windows.Media.Color.FromRgb(203,213,225)),BorderThickness=new Thickness(isToday?3:1),
+    BorderBrush=new System.Windows.Media.SolidColorBrush(date==SelectedDueDateText.Text?System.Windows.Media.Color.FromRgb(29,78,216):isToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225)),BorderThickness=new Thickness(date==SelectedDueDateText.Text?3:isToday?2:1),
     HorizontalContentAlignment=System.Windows.HorizontalAlignment.Stretch,VerticalContentAlignment=System.Windows.VerticalAlignment.Stretch};
    var content=new System.Windows.Controls.StackPanel{VerticalAlignment=System.Windows.VerticalAlignment.Center};
-   content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture)+(isToday?"  TODAY":""),FontSize=13,FontWeight=FontWeights.Bold});
-   content.Children.Add(new System.Windows.Controls.TextBlock{Text=item is null?"0 due":$"{item.CustomerCount} customers",FontSize=10,FontWeight=FontWeights.SemiBold});
-   if(item is not null)content.Children.Add(new System.Windows.Controls.TextBlock{Text=$"{item.IncompleteCustomers} incomplete • {item.InvoiceCount} invoices",FontSize=9,TextWrapping=TextWrapping.Wrap});
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=day.ToString(CultureInfo.InvariantCulture),FontSize=15,FontWeight=FontWeights.Bold});
+   content.Children.Add(new System.Windows.Controls.TextBlock{Text=(item?.CustomerCount??0).ToString("N0",CultureInfo.InvariantCulture),FontSize=12,FontWeight=FontWeights.SemiBold});
    button.Content=content;
    button.Click+=(sender,args)=>
    {
     SelectedDueDateText.Text=date;
-    foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())child.BorderThickness=new Thickness(1);
+    foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())
+    {
+     var childDate=child.Tag as string;var childToday=childDate==todayText;
+     child.BorderThickness=new Thickness(childToday?2:1);
+     child.BorderBrush=new System.Windows.Media.SolidColorBrush(childToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225));
+    }
     button.BorderThickness=new Thickness(3);
     button.BorderBrush=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37,99,235));
    };
@@ -475,12 +482,26 @@ public partial class MainWindow : Window
  {
   DetailsGrid.ItemsSource=rows;
   ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
-  CardsItemsControl.ItemsSource=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
+  _allCards=rows.GroupBy(x=>x.InvoiceKey).Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
    return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate));
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
+  _cardsPageIndex=Math.Clamp(_cardsPageIndex,0,Math.Max(0,(_allCards.Count-1)/CardsPerPage));
+  ShowCardsPage();
  }
+
+ private void ShowCardsPage()
+ {
+  var pageCount=Math.Max(1,(int)Math.Ceiling(_allCards.Count/(double)CardsPerPage));
+  _cardsPageIndex=Math.Clamp(_cardsPageIndex,0,pageCount-1);
+  CardsItemsControl.ItemsSource=_allCards.Skip(_cardsPageIndex*CardsPerPage).Take(CardsPerPage).ToList();
+  CardsPageText.Text=$"Page {_cardsPageIndex+1} of {pageCount}  •  {_allCards.Count:N0} customers";
+  CardsPreviousButton.IsEnabled=_cardsPageIndex>0;
+  CardsNextButton.IsEnabled=_cardsPageIndex<pageCount-1;
+ }
+ private void CardsPrevious_Click(object sender,RoutedEventArgs e){if(_cardsPageIndex>0){_cardsPageIndex--;ShowCardsPage();}}
+ private void CardsNext_Click(object sender,RoutedEventArgs e){if((_cardsPageIndex+1)*CardsPerPage<_allCards.Count){_cardsPageIndex++;ShowCardsPage();}}
 
  private async void OpenDetails_Click(object sender,RoutedEventArgs e)
  {
@@ -521,7 +542,7 @@ public partial class MainWindow : Window
    var query=HistorySearchTextBox.Text.Trim();
    var rows=await _workspace.SearchMemberAsync(query,CurrentBranchScope);
    HistoryResultsGrid.ItemsSource=rows;
-   SavedPrescriptionsGrid.ItemsSource=await _workspace.SearchSavedPrescriptionsAsync(query,CurrentBranchScope);
+   SavedPrescriptionsGrid.ItemsSource=null;
    SavedPrescriptionLinesGrid.ItemsSource=null;
    StatusText.Text=$"History search returned {rows.Count:N0} purchase lines and saved prescription snapshots.";
   }
@@ -561,10 +582,26 @@ public partial class MainWindow : Window
 
  private void OpenMedicalDocuments_Click(object sender,RoutedEventArgs e)
  {
+  if(HistoryResultsGrid.SelectedItem is not PurchaseLineView selected)
+  {StatusText.Text="Select a customer in History first.";return;}
+  ShowMedicalDocumentOptions(selected);
+ }
+ private void OpenMedicalDocumentsForHistory_Click(object sender,RoutedEventArgs e)
+ {
+  if(sender is System.Windows.Controls.Button button&&button.Tag is PurchaseLineView selected)
+   ShowMedicalDocumentOptions(selected);
+ }
+ private void ShowMedicalDocumentOptions(PurchaseLineView customer)
+ {
   if(_database is null||_session is null)return;
-  var branch=CurrentBranchScope??(_session.Role=="admin"?"":_session.Branch);
-  var window=new MedicalDocumentsWindow(_database,CurrentUser,branch){Owner=this};
-  window.ShowDialog();
+  var chooser=new Window{Title="Medical Documents",Owner=this,Width=430,Height=235,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
+  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+  panel.Children.Add(new System.Windows.Controls.TextBlock{Text=$"Medical documents — {customer.LoyaltyName}",FontSize=18,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,14)});
+  var view=new System.Windows.Controls.Button{Content="View saved documents",Padding=new Thickness(12,10),Margin=new Thickness(0,0,0,9)};
+  var upload=new System.Windows.Controls.Button{Content="Upload & Save",Padding=new Thickness(12,10),Margin=new Thickness(0,0,0,9)};
+  view.Click+=(_,__)=>{chooser.Close();new MedicalDocumentsWindow(_database,CurrentUser,customer.Branch,customer.MembershipId,true){Owner=this}.ShowDialog();};
+  upload.Click+=(_,__)=>{chooser.Close();new MedicalDocumentsWindow(_database,CurrentUser,customer.Branch,customer.MembershipId,false){Owner=this}.ShowDialog();};
+  panel.Children.Add(view);panel.Children.Add(upload);chooser.Content=panel;chooser.ShowDialog();
  }
 
  private async void InitializeLocalDatabase_Click(object sender,RoutedEventArgs e)
@@ -829,8 +866,8 @@ public partial class MainWindow : Window
  private async void ApplyCardDueDate_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null||sender is not System.Windows.Controls.Button button||button.Tag is not InvoiceCardSummary customer)return;
-  var card=button.Parent is DependencyObject parent?FindVisualChild<System.Windows.Controls.Border>(parent):null;
-  var picker=card is null?null:FindVisualChild<System.Windows.Controls.DatePicker>(card);
+  var dueDatePanel=FindVisualAncestor<System.Windows.Controls.Border>(button);
+  var picker=dueDatePanel is null?null:FindVisualChild<System.Windows.Controls.DatePicker>(dueDatePanel);
   if(picker?.SelectedDate is null){StatusText.Text="Choose a due date first.";return;}
   try{await _workspace.SetInvoiceDueDateAsync(customer.InvoiceKey,picker.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),CurrentUser);await RefreshVisibleExploreRowsAsync();StatusText.Text="Modified Due Date applied to this customer invoice.";}
   catch(Exception ex){StatusText.Text=$"Due date update failed: {ex.Message}";}
@@ -874,8 +911,8 @@ public partial class MainWindow : Window
  private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion");
  private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
  private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details");
- private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
- private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(CardsItemsControl.ItemsSource as IEnumerable,"Explore Customer Cards");
+ private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(_allCards,"Explore Customer Cards");
+ private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(_allCards,"Explore Customer Cards");
 
  private ExportFilter? ShowExportOptions(string title)
  {

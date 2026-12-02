@@ -49,10 +49,13 @@ public sealed class ImportEngineService(Database database)
     row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,milk.Contains(code)));
   }
 
-  var latest=await ReadLatestDateAsync(c,tx,ct);
-  var incomingLatest=valid.Select(x=>x.TrxDate).OrderByDescending(x=>x,StringComparer.Ordinal).FirstOrDefault();
-  if(latest is not null&&incomingLatest is not null&&string.CompareOrdinal(incomingLatest,latest)<=0)
-   throw new InvalidOperationException($"Upload refused: latest transaction date in the stored database is {latest}; the newest date in this upload is {incomingLatest}. Upload must contain a newer transaction date.");
+  foreach(var branchGroup in valid.GroupBy(x=>x.Branch,StringComparer.OrdinalIgnoreCase))
+  {
+   var latest=await ReadLatestDateAsync(c,tx,branchGroup.Key,ct);
+   var incomingLatest=branchGroup.Select(x=>x.TrxDate).OrderByDescending(x=>x,StringComparer.Ordinal).FirstOrDefault();
+   if(latest is not null&&incomingLatest is not null&&string.CompareOrdinal(incomingLatest,latest)<=0)
+    throw new InvalidOperationException($"Upload refused for branch {branchGroup.Key}: its latest stored transaction date is {latest}; the newest date in this upload is {incomingLatest}. Upload must contain a newer transaction date for this branch.");
+  }
 
   var merged=valid.GroupBy(x=>x.PurchaseLineKey,StringComparer.Ordinal).Select(g=>g.Aggregate((a,b)=>a with
    {Quantity=a.Quantity+b.Quantity,PreNetValue=a.PreNetValue+b.PreNetValue})).ToList();
@@ -165,10 +168,10 @@ public sealed class ImportEngineService(Database database)
   var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);await using var rd=await cmd.ExecuteReaderAsync(ct);
   while(await rd.ReadAsync(ct))result.Add(CodeNormalizer.Normalize(rd.GetString(0)));return result;
  }
- private static async Task<string?> ReadLatestDateAsync(SqliteConnection c,SqliteTransaction tx,CancellationToken ct)
+ private static async Task<string?> ReadLatestDateAsync(SqliteConnection c,SqliteTransaction tx,string branch,CancellationToken ct)
  {
-  var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="SELECT MAX(TrxDate) FROM PurchaseLines;";
-  return (await cmd.ExecuteScalarAsync(ct))?.ToString() is {Length:>0} value?value:null;
+  var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;";
+  cmd.Parameters.AddWithValue("$branch",branch);return (await cmd.ExecuteScalarAsync(ct))?.ToString() is {Length:>0} value?value:null;
  }
  private static string BuildFullTrxTime(string date,string time)
  {

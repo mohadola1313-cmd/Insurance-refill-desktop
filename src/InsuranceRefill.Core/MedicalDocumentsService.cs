@@ -75,6 +75,16 @@ public sealed class MedicalDocumentsService(Database database)
   return new MedicalDocument(id,branch??"",membershipId.Trim(),documentType,Path.GetFileName(sourcePath),destination,null,MimeFor(extension),info.Length,hash,now,uploadedBy,notes,"Pending");
  }
 
+ public async Task<IReadOnlyList<MedicalDocument>> SearchForMemberAsync(string membershipId,string branch,CancellationToken ct=default)
+ {
+  membershipId=(membershipId??"").Trim();branch=(branch??"").Trim();
+  if(membershipId.Length==0||branch.Length==0)throw new ArgumentException("Membership ID and branch are required for customer document access.");
+  await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
+  cmd.CommandText="SELECT DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,DriveFileID,MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus FROM MedicalDocuments WHERE IsDeleted=0 AND MembershipID=$member COLLATE NOCASE AND Branch=$branch COLLATE NOCASE ORDER BY UploadedAt DESC LIMIT 200;";
+  cmd.Parameters.AddWithValue("$member",membershipId);cmd.Parameters.AddWithValue("$branch",branch);
+  var list=new List<MedicalDocument>();await using var rd=await cmd.ExecuteReaderAsync(ct);while(await rd.ReadAsync(ct))list.Add(ReadDocument(rd));return list;
+ }
+
  public async Task<IReadOnlyList<MedicalDocument>> SearchAsync(string query,string? branch=null,CancellationToken ct=default)
  {
   await InitializeAsync(ct);query=(query??"").Trim();

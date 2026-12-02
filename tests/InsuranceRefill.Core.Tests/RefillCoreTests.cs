@@ -83,6 +83,23 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task UploadDateValidationIsIndependentForEachBranch()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);var importer=new ImportEngineService(db);
+   IncomingSaleRow Row(string branch,string date)=>new("r-"+branch+"-"+date,branch,"Month",date,"10:00:00","Member "+branch,"0500000001","002","Product",1m,10m,"MEM-"+branch,"upload.xlsx");
+   await importer.ImportAsync(new[]{Row("B1","2026-10-20"),Row("B2","2026-09-20")},true);
+   var accepted=await importer.ImportAsync(new[]{Row("B1","2026-10-21"),Row("B2","2026-09-21")},true);
+   Assert.Equal(2,accepted.InsertedRows);
+   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>importer.ImportAsync(new[]{Row("B2","2026-09-20")},true));
+   Assert.True(error.Message.Contains("branch B2",StringComparison.OrdinalIgnoreCase));
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
  public async Task CalendarCountsDistinctMembershipsEvenWhenTheyShareAPhoneNumber()
  {
   var path=TempDb();var db=new Database(path);

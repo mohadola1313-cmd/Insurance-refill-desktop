@@ -14,10 +14,10 @@
     <DataGrid.Columns><DataGridTextColumn Header="Membership ID" Binding="{Binding MembershipId}" Width="120"/><DataGridTextColumn Header="Type" Binding="{Binding DocumentType}" Width="120"/><DataGridTextColumn Header="File" Binding="{Binding OriginalFileName}" Width="2*"/><DataGridTextColumn Header="Uploaded" Binding="{Binding UploadedAt}" Width="150"/><DataGridTextColumn Header="Uploaded By" Binding="{Binding UploadedBy}" Width="110"/><DataGridTextColumn Header="Sync Status" Binding="{Binding SyncStatus}" Width="110"/></DataGrid.Columns>
    </DataGrid>
    <StackPanel Grid.Column="1" Margin="14,0,0,0" Width="190">
-    <Button Content="Upload Medical Document" Padding="12,9" Margin="0,0,0,8" Click="Upload_Click"/>
-    <Button Content="Search Documents" Padding="12,9" Margin="0,0,0,8" Click="Search_Click"/>
+    <Button x:Name="UploadDocumentButton" Content="Upload Medical Document" Padding="12,9" Margin="0,0,0,8" Click="Upload_Click"/>
+    <Button x:Name="SearchDocumentsButton" Content="Search Documents" Padding="12,9" Margin="0,0,0,8" Click="Search_Click"/>
     <Button Content="Open / Preview Selected" Padding="12,9" Margin="0,0,0,8" Click="Open_Click"/>
-    <Button Content="Sync with Google Drive" Padding="12,9" Margin="0,0,0,8" Click="Sync_Click"/>
+    <Button x:Name="SyncDriveButton" Content="Sync with Google Drive" Padding="12,9" Margin="0,0,0,8" Click="Sync_Click"/>
     <TextBlock Text="Search by Membership ID, file name or document type" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,5"/>
     <TextBox x:Name="SearchBox" Padding="7" TextChanged="Search_TextChanged"/>
    </StackPanel>
