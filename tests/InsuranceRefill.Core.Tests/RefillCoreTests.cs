@@ -38,10 +38,11 @@ public sealed class RefillCoreTests
    };
    var importer=new ImportEngineService(db);
    var result=await importer.ImportAsync(rows,true);
-   Assert.Equal(5,result.AcceptedRows);
-   Assert.Equal(4,result.InsertedRows);
+   Assert.Equal(6,result.AcceptedRows);
+   Assert.Equal(5,result.InsertedRows);
    Assert.Equal(1,result.DuplicateRowsMerged);
-   Assert.Equal(1,result.RejectedRows);
+   Assert.Equal(0,result.RejectedRows);
+   Assert.Equal(0,result.MilkRowsOmitted);
 
    var workspace=new RefillWorkspaceService(db);
    var milk=await workspace.GetInvoiceLinesAsync(Key("2026-10-01"));
@@ -54,6 +55,8 @@ public sealed class RefillCoreTests
    var merged=await workspace.GetInvoiceLinesAsync(Key("2026-10-04"));
    Assert.Single(merged);Assert.Equal(3m,merged[0].Quantity);Assert.Equal(30m,merged[0].PreNetValue);
    Assert.Equal("2026-12-27",merged[0].CalculatedDueDate);Assert.Equal("Incomplete",merged[0].AutoStatus);
+   var milkOnly=await workspace.GetInvoiceLinesAsync(Key("2026-10-05"));
+   Assert.Single(milkOnly);Assert.True(milkOnly[0].IsMilk);Assert.Equal("2026-10-08",milkOnly[0].CalculatedDueDate);
 
    await workspace.SetLineStatusAsync(first[0].PurchaseLineKey,"Incomplete","admin");
    await workspace.SetInvoiceDueDateAsync(Key("2026-10-02"),"2027-01-01","admin");
@@ -74,10 +77,73 @@ public sealed class RefillCoreTests
    Assert.Contains(calendar,x=>x.DueDate=="2026-10-26");
    Assert.Contains(calendar,x=>x.DueDate=="2026-10-30");
    Assert.Empty(await workspace.GetCalendarAsync("2026-10","B2"));
-   Assert.Equal(4,(await workspace.SearchMemberAsync("MEM0","B1")).Count);
+   Assert.Equal(5,(await workspace.SearchMemberAsync("MEM0","B1")).Count);
 
    await Assert.ThrowsAsync<InvalidOperationException>(()=>importer.ImportAsync(new[]{Sale("2026-10-01","002",1m,1m,"old")},true));
    var branchReject=await importer.ImportAsync(new[]{Sale("2026-10-06","002",1m,1m,"wrong branch")},true,"B2");Assert.Equal(1,branchReject.RejectedRows);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task MilkReferenceIsIndependentFromMasterDuringPreviewAndImport()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var rows=new[]
+   {
+    Sale("2026-10-10","001",1m,10m,"milk also in master"),
+    Sale("2026-10-11","999",1m,10m,"milk only"),
+    Sale("2026-10-12","002",1m,10m,"master only"),
+    Sale("2026-10-13","888",1m,10m,"unknown")
+   };
+   var validator=new ImportValidator(new ReferenceCodeRepository(db));
+   var keep=await validator.ValidateAsync(rows,true);
+   Assert.Equal(3,keep.AcceptedRows.Count);
+   Assert.Equal(1,keep.AcceptedMasterRows);
+   Assert.Equal(2,keep.AcceptedMilkRows);
+   Assert.Equal(1,keep.RejectedCodes.Sum(x=>x.RowCount));
+   var omit=await validator.ValidateAsync(rows,false);
+   Assert.Single(omit.AcceptedRows);
+   Assert.Equal(1,omit.AcceptedMasterRows);
+   Assert.Equal(0,omit.AcceptedMilkRows);
+   Assert.Equal(1,omit.RejectedCodes.Sum(x=>x.RowCount));
+
+   var result=await new ImportEngineService(db).ImportAsync(rows,true);
+   Assert.Equal(3,result.AcceptedRows);
+   Assert.Equal(1,result.RejectedRows);
+   Assert.Equal(0,result.MilkRowsOmitted);
+   var lines=await new RefillWorkspaceService(db).GetInvoiceLinesAsync(Key("2026-10-11"));
+   Assert.True(Assert.Single(lines).IsMilk);
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task DisablingKeepMilkOmitsMilkCodesWhetherOrNotTheyExistInMaster()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var rows=new[]
+   {
+    Sale("2026-10-10","001",1m,10m,"milk in master"),
+    Sale("2026-10-11","999",1m,10m,"milk only"),
+    Sale("2026-10-12","002",1m,10m,"master only"),
+    Sale("2026-10-13","888",1m,10m,"unknown")
+   };
+   var result=await new ImportEngineService(db).ImportAsync(rows,false);
+   Assert.Equal(1,result.AcceptedRows);
+   Assert.Equal(1,result.InsertedRows);
+   Assert.Equal(1,result.RejectedRows);
+   Assert.Equal(2,result.MilkRowsOmitted);
+   var workspace=new RefillWorkspaceService(db);
+   Assert.Empty(await workspace.GetInvoiceLinesAsync(Key("2026-10-10")));
+   Assert.Empty(await workspace.GetInvoiceLinesAsync(Key("2026-10-11")));
+   Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-12")));
   }
   finally{DeleteDb(path);}
  }
