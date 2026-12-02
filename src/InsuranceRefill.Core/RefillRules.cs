@@ -5,8 +5,7 @@ public sealed record RefillDueResult(DateOnly DueDate, string Basis, decimal Qua
 public static class RefillRules
 {
     public static RefillDueResult CalculateDueDate(
-        DateOnly transactionDate, bool isMilk, decimal milkInvoiceTotalQuantity, decimal nonMilkAverageQuantity,
-        )
+        DateOnly transactionDate, bool isMilk, decimal milkInvoiceTotalQuantity, decimal nonMilkAverageQuantity)
     {
         if (isMilk)
         {
