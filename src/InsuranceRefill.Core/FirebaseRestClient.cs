@@ -23,13 +23,15 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         var payload=new{email,password,returnSecureToken=true};
         using var response=await _http.PostAsync(url,Json(payload),ct);
         var body=await response.Content.ReadAsStringAsync(ct);
-        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firebase sign-in failed: {FriendlyError(body)}");
-        using var doc=JsonDocument.Parse(body);var root=doc.RootElement;
-        return new FirebaseIdentity(root.GetProperty("localId").GetString()??"",
-            root.GetProperty("email").GetString()??email,
-            root.GetProperty("idToken").GetString()??"",
-            root.GetProperty("refreshToken").GetString()??"",
-            int.TryParse(root.GetProperty("expiresIn").GetString(),out var seconds)?seconds:3600);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firebase sign-in failed: {FriendlyError(body,response.StatusCode)}");
+        var root=ParseJsonObject(body,"Firebase sign-in");
+        var userId=ReadRequiredString(root,"localId","Firebase sign-in");
+        var idToken=ReadRequiredString(root,"idToken","Firebase sign-in");
+        var refreshToken=ReadRequiredString(root,"refreshToken","Firebase sign-in");
+        var signedInEmail=ReadOptionalString(root,"email")??email;
+        var expiresText=ReadOptionalString(root,"expiresIn");
+        return new FirebaseIdentity(userId,signedInEmail,idToken,refreshToken,
+            int.TryParse(expiresText,out var seconds)?seconds:3600);
     }
 
     public async Task<FirebaseCloudUserProfile?> GetUserProfileAsync(string userId,string idToken,CancellationToken ct=default)
@@ -49,9 +51,11 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         using var response=await _http.SendAsync(request,ct);
         if(response.StatusCode==HttpStatusCode.NotFound)return null;
         var body=await response.Content.ReadAsStringAsync(ct);
-        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore read failed: {FriendlyError(body)}");
-        var fields=JsonNode.Parse(body)?["fields"]?.AsObject();
-        return fields is null?null:DecodeFields(fields);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore document read failed: {FriendlyError(body,response.StatusCode)}");
+        var root=ParseJsonObject(body,"Firestore document read");
+        if(root["fields"] is not JsonObject fields)
+            throw new InvalidOperationException("Firestore document read returned valid JSON but no fields object. The response cannot be treated as an empty document.");
+        return DecodeFields(fields);
     }
 
     public async Task<IReadOnlyList<FirestoreDocument>> ListDocumentsAsync(string collectionPath,string idToken,CancellationToken ct=default)
@@ -64,12 +68,18 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             using var request=new HttpRequestMessage(HttpMethod.Get,url);
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
             using var response=await _http.SendAsync(request,ct);var body=await response.Content.ReadAsStringAsync(ct);
-            if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore list failed: {FriendlyError(body)}");
-            var root=JsonNode.Parse(body)?.AsObject();
-            if(root?["documents"] is JsonArray docs)
+            if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore collection read failed: {FriendlyError(body,response.StatusCode)}");
+            var root=ParseJsonObject(body,"Firestore collection read");
+            if(root["documents"] is JsonArray docs)
                 foreach(var item in docs.OfType<JsonObject>())
-                    result.Add(new FirestoreDocument(item["name"]?.GetValue<string>()??"",DecodeFields(item["fields"]?.AsObject()??new JsonObject())));
-            pageToken=root?["nextPageToken"]?.GetValue<string>();
+                {
+                    if(item["fields"] is not JsonObject fields)
+                        throw new InvalidOperationException("Firestore collection read contains a document without a valid fields object.");
+                    result.Add(new FirestoreDocument(ReadOptionalString(item,"name")??"",DecodeFields(fields)));
+                }
+            else if(root.ContainsKey("documents"))
+                throw new InvalidOperationException("Firestore collection read returned an invalid documents value.");
+            pageToken=ReadOptionalString(root,"nextPageToken");
         }while(!string.IsNullOrEmpty(pageToken));
         return result;
     }
@@ -81,7 +91,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         {Content=Json(payload)};
         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
         using var response=await _http.SendAsync(request,ct);var body=await response.Content.ReadAsStringAsync(ct);
-        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore write failed: {FriendlyError(body)}");
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore write failed: {FriendlyError(body,response.StatusCode)}");
     }
 
     public async Task<IReadOnlyList<JsonObject>> ReadChunkItemsAsync(string collectionPath,string idToken,CancellationToken ct=default)
@@ -151,13 +161,52 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
 
     private static StringContent Json(object payload)=>new(JsonSerializer.Serialize(payload),Encoding.UTF8,"application/json");
     private static string CleanPath(string path)=>string.Join("/",path.Split('/',StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
-    private static string FriendlyError(string body)
+    private static JsonObject ParseJsonObject(string body,string operation)
     {
+        if(string.IsNullOrWhiteSpace(body))
+            throw new InvalidOperationException($"{operation} returned an empty response body. Check the internet connection, Firebase endpoint, and sign-in session, then try again.");
         try
         {
-            var root=JsonNode.Parse(body);var message=root?["error"]?["message"]?.GetValue<string>();
-            return message??body;
+            return JsonNode.Parse(body) as JsonObject
+                ?? throw new InvalidOperationException($"{operation} returned JSON in an unexpected format. A JSON object was expected.");
         }
-        catch{return body;}
+        catch(System.Text.Json.JsonException)
+        {
+            var looksLikeHtml=body.TrimStart().StartsWith("<",StringComparison.Ordinal);
+            var detail=looksLikeHtml?"The server returned an HTML page instead of JSON (often caused by a proxy, captive portal, or incorrect endpoint).":"The server response is not valid JSON."; 
+            throw new InvalidOperationException($"{operation} failed. {detail} Check the internet connection and Firebase configuration, then try again.");
+        }
+    }
+
+    private static string ReadRequiredString(JsonObject root,string name,string operation)
+    {
+        var value=ReadOptionalString(root,name);
+        if(string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException($"{operation} response is missing the required {name} value.");
+        return value;
+    }
+
+    private static string? ReadOptionalString(JsonObject root,string name)
+    {
+        if(root[name] is not JsonValue value||!value.TryGetValue<string>(out var text))return null;
+        return text;
+    }
+
+    private static string FriendlyError(string body,HttpStatusCode status)
+    {
+        if(string.IsNullOrWhiteSpace(body))return $"HTTP {(int)status} ({status}); the server returned an empty error response.";
+        try
+        {
+            var root=JsonNode.Parse(body);
+            var message=root?["error"]?["message"]?.GetValue<string>();
+            if(!string.IsNullOrWhiteSpace(message))return message;
+            return $"HTTP {(int)status} ({status}).";
+        }
+        catch
+        {
+            return body.TrimStart().StartsWith("<",StringComparison.Ordinal)
+                ?$"HTTP {(int)status} ({status}); the server returned an HTML page instead of a Firebase error."
+                :$"HTTP {(int)status} ({status}); the server returned a non-JSON error response.";
+        }
     }
 }
