@@ -57,7 +57,8 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
    var drive=await ConnectAsync(ct);
    try
    {
-    var get=drive.Files.Get(verified.DriveFileId);get.Fields="id,parents,appProperties,trashed";\n    var cloud=await get.ExecuteAsync(ct);
+    var get=drive.Files.Get(verified.DriveFileId);get.Fields="id,parents,appProperties,trashed";
+    var cloud=await get.ExecuteAsync(ct);
     var props=cloud.AppProperties;
     if(cloud.Trashed==true||cloud.Parents?.Contains(RootFolderId)!=true||
        props is null||
