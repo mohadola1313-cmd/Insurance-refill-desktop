@@ -10,7 +10,7 @@ Keep an extracted published output from the previous release as the baseline. Pu
 The script compares SHA-256 hashes and packages only added or changed files. It never deletes files that disappeared from a newer build. The updater executable is deliberately excluded from normal patches.
 
 ## Apply a patch
-Close Insurance Refill, place the patch ZIP beside the installed updater, and run PowerShell as needed for the protected Program Files directory:
+Close Insurance Refill, then double-click Apply-Patch.ps1 in the installation folder. It opens a file picker, requests administrator permission, applies the selected patch and restarts the application. Alternatively, run the updater directly from an elevated PowerShell session:
 
     .\InsuranceRefill.Updater.exe apply .\InsuranceRefill-Patch-1.0.0-to-1.0.1.zip "$env:ProgramFiles\Insurance Refill" --restart
 
