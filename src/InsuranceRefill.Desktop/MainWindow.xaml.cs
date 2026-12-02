@@ -484,7 +484,7 @@ public partial class MainWindow : Window
  private static IReadOnlyList<ConclusionSummary> BuildConclusionRows(IEnumerable<PurchaseLineView> rows)
  {
   var groups=rows.GroupBy(x=>x.InvoiceKey).ToList();
-  var colors=groups.Select((g,i)=>(g.Key,Color:HistoryInvoiceColor(i))).ToDictionary(x=>x.Key,x=>x.Color,StringComparer.Ordinal);
+  var colors=BuildUniqueInvoiceColors(groups.Select(g=>g.Key));
   return groups.Select(g=>
   {
    var first=g.First();
@@ -513,7 +513,7 @@ public partial class MainWindow : Window
  {
   _exploreSnapshot.Merge(rows);
   var groups=rows.GroupBy(x=>x.InvoiceKey).ToList();
-  var invoiceColors=groups.Select((g,i)=>(g.Key,Color:HistoryInvoiceColor(i))).ToDictionary(x=>x.Key,x=>x.Color,StringComparer.Ordinal);
+  var invoiceColors=BuildUniqueInvoiceColors(groups.Select(g=>g.Key));
   _visibleExploreRows=rows.Select(row=>row with { HistoryInvoiceColor=invoiceColors[row.InvoiceKey] }).ToList();
   DetailsGrid.ItemsSource=_visibleExploreRows;
   ConclusionGrid.ItemsSource=BuildConclusionRows(rows);
@@ -576,10 +576,22 @@ public partial class MainWindow : Window
  private static IReadOnlyList<PurchaseLineView> BuildMemberHistoryRows(IEnumerable<PurchaseLineView> source)
  {
   var ordered=source.OrderBy(x=>x.FullTrxTime,StringComparer.Ordinal).ThenBy(x=>x.TrxDate,StringComparer.Ordinal).ThenBy(x=>x.TrxTime,StringComparer.Ordinal).ThenBy(x=>x.ItemCode,StringComparer.OrdinalIgnoreCase).ToList();
-  var invoiceColors=new Dictionary<string,string>(StringComparer.Ordinal);
-  foreach(var invoice in ordered.Select(x=>x.InvoiceKey).Distinct(StringComparer.Ordinal))
-   invoiceColors[invoice]=HistoryInvoiceColor(invoiceColors.Count);
+  var invoiceColors=BuildUniqueInvoiceColors(ordered.Select(x=>x.InvoiceKey));
   return ordered.Select(row=>row with { HistoryInvoiceColor=invoiceColors[row.InvoiceKey] }).ToList();
+ }
+
+ private static Dictionary<string,string> BuildUniqueInvoiceColors(IEnumerable<string> invoiceKeys)
+ {
+  var result=new Dictionary<string,string>(StringComparer.Ordinal);
+  var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  var index=0;
+  foreach(var key in invoiceKeys.Distinct(StringComparer.Ordinal))
+  {
+   string color;
+   do{color=HistoryInvoiceColor(index++);}while(!used.Add(color));
+   result[key]=color;
+  }
+  return result;
  }
 
  private static string HistoryInvoiceColor(int index)
