@@ -1,0 +1,44 @@
+param([Parameter(Mandatory=$true)][string]$UpdaterPath)
+$ErrorActionPreference = "Stop"
+$root = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-PatchTest-" + [guid]::NewGuid())
+$install = Join-Path $root "install"
+$payload = Join-Path $root "payload"
+New-Item -ItemType Directory -Force -Path $install, $payload | Out-Null
+try {
+    Set-Content -LiteralPath (Join-Path $install "app-version.txt") -Value "1.0.0" -NoNewline
+    Set-Content -LiteralPath (Join-Path $install "insurance-refill.db") -Value "DO-NOT-TOUCH" -NoNewline
+    Set-Content -LiteralPath (Join-Path $install "Core.dll") -Value "old-core" -NoNewline
+    $newFile = Join-Path $payload "Core.dll"
+    [IO.File]::WriteAllText($newFile, "new-core", [Text.UTF8Encoding]::new($false))
+    $hash = (Get-FileHash -LiteralPath $newFile -Algorithm SHA256).Hash
+    $manifest = [ordered]@{ fromVersion="1.0.0"; toVersion="1.0.1"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
+    $manifestPath = Join-Path $root "patch.json"
+    [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $zip = Join-Path $root "valid.zip"
+    Compress-Archive -LiteralPath $manifestPath, $payload -DestinationPath $zip
+    & $UpdaterPath apply $zip $install
+    if ($LASTEXITCODE -ne 0) { throw "Valid patch was rejected." }
+    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Changed file was not updated." }
+    if ((Get-Content (Join-Path $install "insurance-refill.db") -Raw) -ne "DO-NOT-TOUCH") { throw "Database was modified." }
+    if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Version marker was not updated." }
+
+    $badManifest = [ordered]@{ fromVersion="1.0.1"; toVersion="1.0.2"; files=@([ordered]@{path="Core.dll";sha256=("0" * 64)}) }
+    [IO.File]::WriteAllText($manifestPath, ($badManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $badZip = Join-Path $root "bad-hash.zip"
+    Compress-Archive -LiteralPath $manifestPath, $payload -DestinationPath $badZip
+    & $UpdaterPath apply $badZip $install
+    if ($LASTEXITCODE -eq 0) { throw "Invalid hash was accepted." }
+    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Failed patch changed the installed file." }
+    if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Failed patch changed installed version." }
+
+    $wrongVersion = [ordered]@{ fromVersion="9.9.9"; toVersion="10.0.0"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
+    [IO.File]::WriteAllText($manifestPath, ($wrongVersion | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $versionZip = Join-Path $root "wrong-version.zip"
+    Compress-Archive -LiteralPath $manifestPath, $payload -DestinationPath $versionZip
+    & $UpdaterPath apply $versionZip $install
+    if ($LASTEXITCODE -eq 0) { throw "Wrong source version was accepted." }
+    Write-Host "Patch integration tests passed: apply, data protection, hash rejection, version rejection."
+}
+finally {
+    Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+}
