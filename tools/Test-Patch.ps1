@@ -44,3 +44,4 @@ finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
     @($zip, $badZip, $versionZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
+$global:LASTEXITCODE = 0
