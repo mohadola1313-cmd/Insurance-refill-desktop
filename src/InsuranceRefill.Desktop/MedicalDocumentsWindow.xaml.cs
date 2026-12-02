@@ -24,6 +24,8 @@ public partial class MedicalDocumentsWindow : Window
   SearchBox.Visibility=_membershipId is null?Visibility.Visible:Visibility.Collapsed;
   if(_membershipId is not null)SearchDocumentsButton.Visibility=Visibility.Collapsed;
   if(_viewOnly){UploadDocumentButton.Visibility=Visibility.Collapsed;SyncDriveButton.Visibility=Visibility.Collapsed;DocumentTypeBox.IsEnabled=false;NotesBox.IsEnabled=false;Title="View Saved Medical Documents";}
+  var deleteColumn=DocumentsGrid.Columns.FirstOrDefault(column=>string.Equals(column.Header?.ToString(),"Delete",StringComparison.Ordinal));
+  if(deleteColumn is not null)deleteColumn.Visibility=CanDelete?Visibility.Visible:Visibility.Collapsed;
   Loaded+=async(_,_)=>await RefreshAsync();
  }
  private async Task RefreshAsync(string? query=null)
