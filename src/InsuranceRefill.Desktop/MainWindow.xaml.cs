@@ -600,8 +600,11 @@ public partial class MainWindow : Window
   uint hash=2166136261;
   foreach(var ch in invoiceKey)
   {
-   hash^=char.ToUpperInvariant(ch);
-   hash*=16777619;
+   unchecked
+   {
+    hash^=char.ToUpperInvariant(ch);
+    hash*=16777619;
+   }
   }
   var hue=((hash%360000)/1000.0+collisionAttempt*137.50776405003785)%360.0;
   const double saturation=0.42, lightness=0.30;
