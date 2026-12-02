@@ -13,7 +13,7 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefillPatch-" + [guid]::
 $payload = Join-Path $work "payload"
 New-Item -ItemType Directory -Force -Path $payload | Out-Null
 
-$protected = @("insurance-refill.db", "firebase-desktop.json", "google-oauth-client.json")
+$protected = @("insurance-refill.db", "app-version.txt", "firebase-desktop.json", "google-oauth-client.json")
 $excludedDirectories = @("MedicalDocuments", "SalesImports", "Backups", "Updates")
 $files = @()
 Get-ChildItem -LiteralPath $current -File -Recurse | ForEach-Object {
