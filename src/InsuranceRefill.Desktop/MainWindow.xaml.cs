@@ -584,20 +584,26 @@ public partial class MainWindow : Window
  {
   var result=new Dictionary<string,string>(StringComparer.Ordinal);
   var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  var index=0;
   foreach(var key in invoiceKeys.Distinct(StringComparer.Ordinal))
   {
+   var attempt=0;
    string color;
-   do{color=HistoryInvoiceColor(index++);}while(!used.Add(color));
+   do{color=HistoryInvoiceColor(key,attempt++);}while(!used.Add(color));
    result[key]=color;
   }
   return result;
  }
 
- private static string HistoryInvoiceColor(int index)
+ private static string HistoryInvoiceColor(string invoiceKey,int collisionAttempt=0)
  {
-  // Golden-angle hue spacing keeps adjacent invoices visually distinct without cycling a fixed palette.
-  var hue=(index*137.50776405003785)%360.0;
+  // Stable FNV-1a hashing keeps the same invoice color across Details, Conclusion, Cards and History.
+  uint hash=2166136261;
+  foreach(var ch in invoiceKey)
+  {
+   hash^=char.ToUpperInvariant(ch);
+   hash*=16777619;
+  }
+  var hue=((hash%360000)/1000.0+collisionAttempt*137.50776405003785)%360.0;
   const double saturation=0.42, lightness=0.30;
   var chroma=(1-Math.Abs(2*lightness-1))*saturation;
   var h=hue/60.0;var secondary=chroma*(1-Math.Abs(h%2-1));
