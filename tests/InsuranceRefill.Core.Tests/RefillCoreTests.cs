@@ -228,6 +228,43 @@ public sealed class RefillCoreTests
   finally{DeleteDb(path);}
  }
 
+ [Fact]
+ public async Task MilkCodePresenceOverridesNormalDueDateRuleForMixedInvoice()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   await new ImportEngineService(db).ImportAsync(new[]{
+    Sale("2026-10-10","001",1m,10m,"mixed"),
+    Sale("2026-10-10","002",100m,1000m,"mixed")
+   },true);
+   var lines=await new RefillWorkspaceService(db).GetInvoiceLinesAsync(Key("2026-10-10"));
+   Assert.Equal(2,lines.Count);
+   Assert.All(lines,x=>Assert.Equal("2026-10-13",x.CalculatedDueDate));
+  }
+  finally{DeleteDb(path);}
+ }
+
+ [Fact]
+ public async Task MilkCodesCanBePreservedAndMergedWhenRequested()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();
+   var milk=new MilkManagerService(db);
+   await milk.ReplaceAsync(new[]{new MasterCode("001","Milk A")}, "milk-a.xlsx");
+   var merged=await milk.ReplaceAsync(new[]{new MasterCode("002","Milk B")}, "milk-b.xlsx", preserveExisting:true);
+   Assert.Equal(2,merged);
+   Assert.Equal(2,await milk.GetCountAsync());
+   var replaced=await milk.ReplaceAsync(new[]{new MasterCode("003","Milk C")}, "milk-c.xlsx");
+   Assert.Equal(1,replaced);
+   Assert.Equal(1,await milk.GetCountAsync());
+  }
+  finally{DeleteDb(path);}
+ }
+
  private static IncomingSaleRow Sale(string date,string code,decimal qty,decimal net,string receipt)=>
   new(receipt,"B1","Oct",date,"10:00:00","Test Member","0500000001",code,"Test product",qty,net,"MEM001","Q1.xlsx");
  private static string Key(string date)=>RefillRules.BuildInvoiceKey("MEM001",$"{date} 10:00:00","B1");
