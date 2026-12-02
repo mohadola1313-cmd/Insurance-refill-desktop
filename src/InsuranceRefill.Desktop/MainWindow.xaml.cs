@@ -302,12 +302,15 @@ public partial class MainWindow : Window
     SelectedDueDateText.Text=date;
     foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())
     {
-     var childDate=child.Tag as string;var childToday=childDate==todayText;
-     child.BorderThickness=new Thickness(childToday?2:1);
-     child.BorderBrush=new System.Windows.Media.SolidColorBrush(childToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225));
+     var childDate=child.Tag as string;var childToday=childDate==todayText;var childSelected=childDate==date;
+     byDate.TryGetValue(childDate??string.Empty,out var childItem);
+     var childFill=childSelected?System.Windows.Media.Color.FromRgb(191,219,254):
+      childItem is null?System.Windows.Media.Color.FromRgb(239,246,255):
+      childItem.IncompleteCustomers>0?System.Windows.Media.Color.FromRgb(255,213,79):System.Windows.Media.Color.FromRgb(134,239,172);
+     child.Background=new System.Windows.Media.SolidColorBrush(childFill);
+     child.BorderThickness=new Thickness(childSelected?3:childToday?2:1);
+     child.BorderBrush=new System.Windows.Media.SolidColorBrush(childSelected?System.Windows.Media.Color.FromRgb(37,99,235):childToday?System.Windows.Media.Color.FromRgb(100,116,139):System.Windows.Media.Color.FromRgb(203,213,225));
     }
-    button.BorderThickness=new Thickness(3);
-    button.BorderBrush=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37,99,235));
    };
    CalendarDaysPanel.Children.Add(button);
   }
