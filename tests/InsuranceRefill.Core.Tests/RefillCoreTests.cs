@@ -847,6 +847,8 @@ public sealed class RefillCoreTests
  {
   using var http=new HttpClient(new StaticResponseHandler(HttpStatusCode.OK,responseBody));
   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
+  var signInError=await Assert.ThrowsAsync<InvalidOperationException>(()=>firebase.SignInAsync("test@example.com","password"));
+  Assert.Contains("Firebase sign-in",signInError.Message,StringComparison.OrdinalIgnoreCase);
   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>firebase.ListDocumentsAsync("desktopPortalReleases/test/masterChunks","test-token"));
   Assert.Contains("Firestore collection read",error.Message,StringComparison.OrdinalIgnoreCase);
  }
