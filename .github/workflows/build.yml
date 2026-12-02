@@ -1,7 +1,7 @@
 name: Build Windows Desktop
 on:
   push:
-    branches: [ main, feature/master-manager ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
