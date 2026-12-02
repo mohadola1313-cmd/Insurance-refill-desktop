@@ -197,7 +197,11 @@ public partial class MainWindow : Window
     await LoadCalendarAsync();
    }
   }
-  catch(Exception ex){StatusText.Text=$"Central reference sync failed: {ex.Message}";}
+  catch(Exception ex)
+   {
+    StatusText.Text=$"Central reference sync failed: {ex.Message}";
+    MessageBox.Show($"Central reference synchronization could not be completed.\\n\\n{ex.Message}\\n\\nThe local Master and Milk references are not replaced when a download or validation step fails.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
+   }
  }
 
  private void SignOut_Click(object sender,RoutedEventArgs e)=>Close();
