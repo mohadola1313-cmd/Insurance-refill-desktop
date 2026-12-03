@@ -9,6 +9,7 @@ namespace InsuranceRefill.Updater;
 internal static class Program
 {
     private const string AppProcessName = "InsuranceRefill.Desktop";
+    private const string UpdaterVersion = "2.0.0";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static bool _showDialogs = true;
     private static string _logPath = Path.Combine(
@@ -22,12 +23,20 @@ internal static class Program
     {
         try
         {
+            if (args.Length == 1 && string.Equals(args[0], "--version", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine(UpdaterVersion);
+                return 0;
+            }
+
             for (var i = 0; i < args.Length - 1; i++)
                 if (string.Equals(args[i], "--log", StringComparison.OrdinalIgnoreCase))
                     _logPath = args[i + 1];
 
             _showDialogs = !args.Contains("--no-dialog", StringComparer.OrdinalIgnoreCase);
             WriteLog("Updater process started.");
+            WriteLog("Updater version: " + UpdaterVersion + "; assembly: " +
+                (typeof(Program).Assembly.GetName().Version?.ToString() ?? "(unknown)"));
             WriteLog("Process path: " + (Environment.ProcessPath ?? "(unknown)"));
             WriteLog("Working directory: " + Environment.CurrentDirectory);
             WriteLog("Arguments: " + string.Join(" ", args));
@@ -272,7 +281,8 @@ internal static class Program
         return full;
     }
 
-    private static bool IsSha256(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
+    private static bool IsSha256(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length == 64 && value.All(Uri.IsHexDigit);
 
     private sealed class PatchManifest
     {
