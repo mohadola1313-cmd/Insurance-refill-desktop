@@ -39,6 +39,11 @@ public partial class MainWindow : Window
  private string? _pendingMasterPath;
  private string? _activeInvoiceKey;
  private List<InvoiceCardSummary> _allCards=[];
+ private BranchCloudSnapshotService? _branchCloud;
+ private FirebaseRestClient? _firebaseClient;
+ private FirebaseIdentity? _cloudIdentity;
+ private DateTimeOffset _cloudIdentityExpiresAt;
+ private BranchCloudSnapshotInfo? _remoteBranchSnapshot;
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
  private List<PurchaseLineView> _visibleExploreRows=[];
@@ -94,6 +99,7 @@ public partial class MainWindow : Window
    _validator=new ImportValidator(new ReferenceCodeRepository(_database));
    _importEngine=new ImportEngineService(_database);
    _workspace=new RefillWorkspaceService(_database);
+   _branchCloud=new BranchCloudSnapshotService(_database);
    _legacyMigration=new LegacyFollowUpMigrationService(_database);
    var master=await _masterManager.GetCurrentAsync();
    _milkCount=await _milkManager.GetCountAsync();
@@ -124,6 +130,7 @@ public partial class MainWindow : Window
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
     DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
+    BranchCloudSnapshotPanel.Visibility=Visibility.Visible;
    }
    await RefreshSalesRangeAsync();
    await LoadCalendarAsync();
@@ -149,6 +156,150 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
+ private async Task<(FirebaseRestClient Firebase,FirebaseIdentity Identity)> GetBranchCloudConnectionAsync()
+ {
+  if(_session is null)throw new InvalidOperationException("You are not signed in.");
+  if(_session.Role!="user"&&_session.Role!="branch")throw new InvalidOperationException("Branch cloud snapshot sync is available only for a branch account.");
+  if(string.IsNullOrWhiteSpace(_session.Branch))throw new InvalidOperationException("The signed-in account has no branch.");
+  if(_firebaseClient is not null&&_cloudIdentity is not null&&DateTimeOffset.UtcNow<_cloudIdentityExpiresAt.AddMinutes(-2))
+   return (_firebaseClient,_cloudIdentity);
+
+  var options=FirebaseDesktopOptions.Load();
+  _firebaseClient=new FirebaseRestClient(options);
+  var signIn=new CloudSignInWindow(_firebaseClient,_session.Role,_session.Branch){Owner=this};
+  if(signIn.ShowDialog()!=true||signIn.Identity is null)throw new OperationCanceledException("Cloud sign-in was cancelled.");
+  _cloudIdentity=signIn.Identity;
+  _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
+  return (_firebaseClient,_cloudIdentity);
+ }
+
+ private async void SearchBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session is null||_database is null||_branchCloud is null)return;
+  try
+  {
+   if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Select a branch account to use branch cloud snapshots.";return;}
+   BranchCloudSnapshotStatusText.Text="Checking the latest cloud snapshot...";
+   var connection=await GetBranchCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   if(_remoteBranchSnapshot is null)
+   {
+    DownloadBranchCloudButton.IsEnabled=false;
+    BranchCloudSnapshotStatusText.Text="No cloud snapshot exists for this branch. You can load local sales files and then choose Sync local database to cloud.";
+    return;
+   }
+   DownloadBranchCloudButton.IsEnabled=true;
+   BranchCloudSnapshotStatusText.Text=$"Cloud snapshot found: version {_remoteBranchSnapshot.Version}, {_remoteBranchSnapshot.SizeBytes/1024d:N1} KB, updated {_remoteBranchSnapshot.UpdatedAt} by {_remoteBranchSnapshot.UpdatedBy}.";
+   var state=await _branchCloud.GetStateAsync(_session.Branch);
+   if(state is null)
+   {
+    var localRange=await _workspace!.GetSalesDataRangeAsync(_session.Branch);
+    if(localRange.LineCount==0&&MessageBox.Show(
+       "A cloud snapshot exists for this branch and this device has no local sales data. Download the cloud copy now?",
+       "Cloud snapshot found",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
+      await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+   }
+  }
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud snapshot search failed: {ex.Message}";}
+ }
+
+ private async void DownloadBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session is null||_branchCloud is null)return;
+  try
+  {
+   var connection=await GetBranchCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   if(_remoteBranchSnapshot is null){DownloadBranchCloudButton.IsEnabled=false;BranchCloudSnapshotStatusText.Text="No cloud snapshot exists.";return;}
+   var answer=MessageBox.Show(
+    "Download the cloud copy for this branch? Existing local branch sales, Follow Up, status overrides and saved prescription snapshots will be replaced by the cloud copy. A safety backup is created first.",
+    "Download cloud copy",MessageBoxButton.YesNo,MessageBoxImage.Warning);
+   if(answer!=MessageBoxResult.Yes)return;
+   await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+  }
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud download failed: {ex.Message}";}
+ }
+
+ private async Task DownloadBranchCloudSnapshotCoreAsync(FirebaseRestClient firebase,FirebaseIdentity identity)
+ {
+  if(_session is null||_branchCloud is null||_remoteBranchSnapshot is null)return;
+  BranchCloudSnapshotStatusText.Text="Downloading and validating the cloud snapshot...";
+  await _branchCloud.DownloadRemoteAsync(firebase,_remoteBranchSnapshot,identity.IdToken);
+  _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(firebase,_session.Branch,identity.IdToken);
+  await RefreshSalesRangeAsync();
+  await LoadCalendarAsync();
+  BranchCloudSnapshotStatusText.Text=$"Cloud snapshot downloaded successfully. Version {_remoteBranchSnapshot?.Version}. Local branch data is now aligned with the cloud copy.";
+  DownloadBranchCloudButton.IsEnabled=true;
+ }
+
+ private async void SyncBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session is null||_workspace is null||_branchCloud is null)return;
+  try
+  {
+   if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Branch cloud synchronization requires a branch account.";return;}
+   var connection=await GetBranchCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   var local=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
+   var state=await _branchCloud.GetStateAsync(_session.Branch);
+
+   if(_remoteBranchSnapshot is null)
+   {
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    _remoteBranchSnapshot=uploaded;
+    BranchCloudSnapshotStatusText.Text=$"Local branch database uploaded as cloud version {uploaded.Version}.";
+    DownloadBranchCloudButton.IsEnabled=true;
+    return;
+   }
+
+   if(state is not null&&string.Equals(state.BaseCloudVersion,_remoteBranchSnapshot.Version,StringComparison.Ordinal)&&
+      string.Equals(state.LastLocalHash,local.Sha256,StringComparison.OrdinalIgnoreCase))
+   {
+    BranchCloudSnapshotStatusText.Text="The local database is already synchronized with the current cloud snapshot.";
+    return;
+   }
+
+   if(state is not null&&string.Equals(state.BaseCloudVersion,_remoteBranchSnapshot.Version,StringComparison.Ordinal))
+   {
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    _remoteBranchSnapshot=uploaded;
+    BranchCloudSnapshotStatusText.Text=$"Local changes uploaded successfully as cloud version {uploaded.Version}.";
+    DownloadBranchCloudButton.IsEnabled=true;
+    return;
+   }
+
+   if(state is not null&&string.Equals(state.LastLocalHash,local.Sha256,StringComparison.OrdinalIgnoreCase))
+   {
+    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    return;
+   }
+
+   var baseVersion=state?.BaseCloudVersion??"(none)";
+   var dialog=new BranchCloudConflictDialog(_session.Branch,_remoteBranchSnapshot.Version,baseVersion){Owner=this};
+   dialog.ShowDialog();
+   if(dialog.Choice==BranchCloudConflictChoice.ReplaceCloud)
+   {
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    _remoteBranchSnapshot=uploaded;
+    BranchCloudSnapshotStatusText.Text=$"Conflict resolved by replacing the cloud copy with this device. New cloud version: {uploaded.Version}.";
+    DownloadBranchCloudButton.IsEnabled=true;
+   }
+   else if(dialog.Choice==BranchCloudConflictChoice.DownloadCloud)
+   {
+    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    BranchCloudSnapshotStatusText.Text+=" Local synchronization was cancelled after downloading the cloud version.";
+   }
+   else
+   {
+    BranchCloudSnapshotStatusText.Text="Synchronization cancelled. The local database was not changed.";
+   }
+  }
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud synchronization failed: {ex.Message}";}
+ }
+
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
