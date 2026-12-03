@@ -73,7 +73,7 @@ public sealed class ExcelImportService
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var cell in headerRow.CellsUsed())
         {
-            var header = cell.GetString().Trim();
+            var header = string.Join(" ", cell.GetString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             if (!string.IsNullOrWhiteSpace(header) && !map.ContainsKey(header)) map[header] = cell.Address.ColumnNumber;
         }
         return map;
