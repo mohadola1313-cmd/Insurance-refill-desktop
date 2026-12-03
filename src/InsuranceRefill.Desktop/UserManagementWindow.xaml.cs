@@ -48,7 +48,8 @@ public partial class UserManagementWindow:Window
   }
   catch(Exception ex){MessageBox.Show($"Branch deletion failed. No partial database deletion was committed.\n\n{ex.Message}","Delete branch",MessageBoxButton.OK,MessageBoxImage.Error);}
  }
-\n private async void Create_Click(object sender,RoutedEventArgs e)
+
+ private async void Create_Click(object sender,RoutedEventArgs e)
  {
   try{await _auth.CreateBranchUserAsync(NewBranchBox.Text,NewPasswordBox.Password,NewContactBox.Text);NewBranchBox.Clear();NewPasswordBox.Clear();NewContactBox.Clear();await ReloadAsync();MessageBox.Show("Approved branch account created.");}
   catch(Exception ex){MessageBox.Show(ex.Message,"Create branch account",MessageBoxButton.OK,MessageBoxImage.Warning);}
