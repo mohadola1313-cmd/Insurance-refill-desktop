@@ -95,6 +95,8 @@ public partial class MainWindow : Window
    var login=new LoginWindow(_authService){Owner=this};
    if(login.ShowDialog()!=true||login.Session is null){Close();return;}
    _session=login.Session;
+   // Expand the main workspace only after successful sign-in; keep the normal Windows title bar and taskbar.
+   WindowState=WindowState.Maximized;
    var localLoginPassword=login.PasswordForCloud;
    login.ClearCloudPassword();
    try
