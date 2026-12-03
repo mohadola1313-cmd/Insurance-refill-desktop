@@ -1,0 +1,212 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+
+namespace InsuranceRefill.Core;
+
+public sealed record BranchCloudSnapshotInfo(
+    string Branch,string Version,long SizeBytes,string Sha256,string UpdatedAt,string UpdatedBy,string ObjectPath);
+
+public sealed record BranchCloudSnapshotState(
+    string Branch,string BaseCloudVersion,string LastLocalHash);
+
+public sealed class BranchCloudSnapshotService(Database database)
+{
+    private readonly Database _database=database;
+    private const long MaxSnapshotBytes=10*1024*1024;
+
+    public async Task<BranchCloudSnapshotState?> GetStateAsync(string branch,CancellationToken ct=default)
+    {
+        await using var c=await _database.OpenAsync(ct);
+        var cmd=c.CreateCommand();
+        cmd.CommandText="SELECT Branch,BaseCloudVersion,LastLocalHash FROM BranchCloudSnapshotState WHERE Branch=$branch LIMIT 1;";
+        cmd.Parameters.AddWithValue("$branch",NormalizeBranch(branch));
+        await using var rd=await cmd.ExecuteReaderAsync(ct);
+        if(!await rd.ReadAsync(ct))return null;
+        return new BranchCloudSnapshotState(rd.GetString(0),rd.GetString(1),rd.GetString(2));
+    }
+
+    public async Task SaveStateAsync(string branch,string baseCloudVersion,string lastLocalHash,CancellationToken ct=default)
+    {
+        await using var c=await _database.OpenAsync(ct);
+        var cmd=c.CreateCommand();
+        cmd.CommandText="""
+        INSERT INTO BranchCloudSnapshotState(Branch,BaseCloudVersion,LastLocalHash,UpdatedAt)
+        VALUES($branch,$version,$hash,$at)
+        ON CONFLICT(Branch) DO UPDATE SET
+          BaseCloudVersion=excluded.BaseCloudVersion,
+          LastLocalHash=excluded.LastLocalHash,
+          UpdatedAt=excluded.UpdatedAt;
+        """;
+        cmd.Parameters.AddWithValue("$branch",NormalizeBranch(branch));
+        cmd.Parameters.AddWithValue("$version",baseCloudVersion);
+        cmd.Parameters.AddWithValue("$hash",lastLocalHash);
+        cmd.Parameters.AddWithValue("$at",DateTimeOffset.UtcNow.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<(byte[] Data,string Sha256,long SizeBytes)> CreateSnapshotPackageAsync(string branch,CancellationToken ct=default)
+    {
+        branch=NormalizeBranch(branch);
+        var root=Path.Combine(Path.GetTempPath(),"InsuranceRefill","CloudSnapshots",Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var dbPath=Path.Combine(root,"snapshot.db");
+        var packagePath=Path.Combine(root,"snapshot.db.gz");
+        try
+        {
+            await _database.BackupToAsync(dbPath,ct);
+            await SanitizeSnapshotDatabaseAsync(dbPath,branch,ct);
+            await using(var input=new FileStream(dbPath,FileMode.Open,FileAccess.Read,FileShare.Read))
+            await using(var output=new FileStream(packagePath,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            await using(var gzip=new GZipStream(output,CompressionLevel.Optimal))
+                await input.CopyToAsync(gzip,ct);
+            var info=new FileInfo(packagePath);
+            if(info.Length>MaxSnapshotBytes)
+                throw new InvalidOperationException($"The branch snapshot is {info.Length:N0} bytes, which exceeds the {MaxSnapshotBytes:N0}-byte safety limit.");
+            var data=await File.ReadAllBytesAsync(packagePath,ct);
+            var hash=Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+            return (data,hash,data.LongLength);
+        }
+        finally
+        {
+            try{Directory.Delete(root,true);}catch{}
+        }
+    }
+
+    public async Task ApplySnapshotPackageAsync(string branch,byte[] package,CancellationToken ct=default)
+    {
+        branch=NormalizeBranch(branch);
+        if(package.LongLength>MaxSnapshotBytes)throw new InvalidOperationException("The downloaded branch snapshot exceeds the safety limit.");
+        var root=Path.Combine(Path.GetTempPath(),"InsuranceRefill","CloudSnapshots",Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var packagePath=Path.Combine(root,"snapshot.db.gz");
+        var dbPath=Path.Combine(root,"snapshot.db");
+        try
+        {
+            await File.WriteAllBytesAsync(packagePath,package,ct);
+            await using(var input=new FileStream(packagePath,FileMode.Open,FileAccess.Read,FileShare.Read))
+            await using(var gzip=new GZipStream(input,CompressionMode.Decompress))
+            await using(var output=new FileStream(dbPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                await gzip.CopyToAsync(output,ct);
+            await ValidateSnapshotDatabaseAsync(dbPath,branch,ct);
+
+            var safety=Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "InsuranceRefill","Backups",
+                $"before-cloud-download-{SanitizeFilePart(branch)}-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+            await _database.BackupToAsync(safety,ct);
+            await ReplaceBranchDataFromSnapshotAsync(dbPath,branch,ct);
+        }
+        finally
+        {
+            try{Directory.Delete(root,true);}catch{}
+        }
+    }
+
+    public static string BuildObjectPath(string branch)=>$"branchSnapshots/{NormalizeBranch(branch)}/snapshot.db.gz";
+
+    private async Task SanitizeSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
+    {
+        await using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,ForeignKeys=true}.ToString());
+        await c.OpenAsync(ct);
+        await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+        var cmd=c.CreateCommand();cmd.Transaction=tx;
+        cmd.CommandText="""
+        DELETE FROM PurchaseLineOverrides
+         WHERE PurchaseLineKey NOT IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);
+        DELETE FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE;
+        DELETE FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE;
+        DELETE FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE;
+        DELETE FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE;
+        DELETE FROM Users;
+        DELETE FROM ImportRuns;
+        DELETE FROM MasterRefreshRuns;
+        DELETE FROM MilkRefreshRuns;
+        DELETE FROM LegacyMigrationRuns;
+        """;
+        cmd.Parameters.AddWithValue("$branch",branch);
+        await cmd.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private async Task ValidateSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
+    {
+        await using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Mode=SqliteOpenMode.ReadOnly,ForeignKeys=true}.ToString());
+        await c.OpenAsync(ct);
+        var cmd=c.CreateCommand();
+        cmd.CommandText="""
+        SELECT
+          (SELECT COUNT(*) FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE),
+          (SELECT COUNT(*) FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE),
+          (SELECT COUNT(*) FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE),
+          (SELECT COUNT(*) FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE),
+          (SELECT COUNT(*) FROM Users);
+        """;
+        cmd.Parameters.AddWithValue("$branch",branch);
+        await using var rd=await cmd.ExecuteReaderAsync(ct);
+        if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Downloaded snapshot validation returned no result.");
+        for(var i=0;i<5;i++)if(rd.GetInt64(i)!=0)
+            throw new InvalidOperationException("The downloaded cloud snapshot failed branch-isolation validation and was not applied.");
+    }
+
+    private async Task ReplaceBranchDataFromSnapshotAsync(string dbPath,string branch,CancellationToken ct)
+    {
+        await using var c=await _database.OpenAsync(ct);
+        await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+        var attach=c.CreateCommand();attach.Transaction=tx;
+        attach.CommandText="ATTACH DATABASE $snapshot AS cloud_snapshot;";
+        attach.Parameters.AddWithValue("$snapshot",dbPath);
+        await attach.ExecuteNonQueryAsync(ct);
+        try
+        {
+            var cmd=c.CreateCommand();cmd.Transaction=tx;
+            cmd.CommandText="""
+            DELETE FROM PurchaseLineOverrides
+             WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);
+            DELETE FROM FollowUp WHERE Branch=$branch COLLATE NOCASE;
+            DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;
+            DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;
+            DELETE FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;
+
+            INSERT INTO PurchaseLines SELECT * FROM cloud_snapshot.PurchaseLines;
+            INSERT INTO PurchaseLineOverrides SELECT * FROM cloud_snapshot.PurchaseLineOverrides;
+            INSERT INTO FollowUp SELECT * FROM cloud_snapshot.FollowUp;
+            INSERT INTO LegacyFollowUpRows SELECT * FROM cloud_snapshot.LegacyFollowUpRows;
+            INSERT INTO SavedPrescriptions SELECT * FROM cloud_snapshot.SavedPrescriptions;
+            INSERT INTO SavedPrescriptionLines(PrescriptionId,ItemCode,Description,Quantity,PreNetValue)
+              SELECT PrescriptionId,ItemCode,Description,Quantity,PreNetValue
+              FROM cloud_snapshot.SavedPrescriptionLines;
+            """;
+            cmd.Parameters.AddWithValue("$branch",branch);
+            await cmd.ExecuteNonQueryAsync(ct);
+            var detach=c.CreateCommand();detach.Transaction=tx;detach.CommandText="DETACH DATABASE cloud_snapshot;";
+            await detach.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            try
+            {
+                var detach=c.CreateCommand();detach.Transaction=tx;detach.CommandText="DETACH DATABASE cloud_snapshot;";
+                await detach.ExecuteNonQueryAsync(ct);
+            }catch{}
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private static string NormalizeBranch(string branch)
+    {
+        branch=(branch??"").Trim();
+        if(branch.Length==0)throw new ArgumentException("Branch is required.",nameof(branch));
+        if(branch.Any(ch=>ch=='/'||ch=='\\'))throw new ArgumentException("Branch contains an invalid path character.",nameof(branch));
+        return branch;
+    }
+
+    private static string SanitizeFilePart(string value)
+    {
+        foreach(var ch in Path.GetInvalidFileNameChars())value=value.Replace(ch,'_');
+        return value;
+    }
+}
