@@ -2,7 +2,7 @@ name: Build Windows Desktop
 # Local account federation and automatic Firebase custom-auth validation
 on:
   push:
-    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7 ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -34,21 +34,21 @@ jobs:
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
-      - name: Download version 1.0.6 baseline for incremental patch
+      - name: Download version 1.0.7 baseline for incremental patch
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
-          run-id: 47121102406
+          run-id: 47130857221
           github-token: ${{ github.token }}
-          path: artifacts/baseline-1.0.6
-      - name: Create incremental patch 1.0.6 to 1.0.7
+          path: artifacts/baseline-1.0.7
+      - name: Create incremental patch 1.0.7 to 1.0.8
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.6 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.6 -ToVersion 1.0.7 -OutputDirectory ./artifacts/patch
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.6 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.7 -ToVersion 1.0.8 -OutputDirectory ./artifacts/patch
       - name: Create SHA-256 verification file
         shell: pwsh
         run: |
-          $patch = "artifacts/patch/InsuranceRefill-Patch-1.0.6-to-1.0.7.zip"
+          $patch = "artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip"
           $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
       - name: Upload incremental patch
@@ -94,13 +94,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish public update release
-        if: github.ref == 'refs/heads/feature/admin-cloud-tools-updater-fix-1.0.7'
+        if: github.ref == 'refs/heads/fix/updater-check-feedback-1.0.8'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.7
-          name: Insurance Refill Desktop 1.0.7
+          tag_name: v1.0.8
+          name: Insurance Refill Desktop 1.0.8
           body: |
-            Incremental update for installations running version 1.0.6.
+            Incremental update for installations running version 1.0.7.
             Use the Check for updates control on the sign-in screen to download and apply this update.
             The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
           files: |
