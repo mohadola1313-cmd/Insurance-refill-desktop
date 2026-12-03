@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace InsuranceRefill.Core;
 
-public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey)
+public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey,string? StorageBucket)
 {
     public static string ConfigurationPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -22,12 +22,16 @@ public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey)
             throw new InvalidOperationException("Firebase configuration must contain projectId and apiKey.");
         if(value.ProjectId.Any(ch=>!(char.IsAsciiLetterOrDigit(ch)||ch=='-')))
             throw new InvalidOperationException("Firebase projectId contains invalid characters.");
-        return new FirebaseDesktopOptions(value.ProjectId.Trim(),value.ApiKey.Trim());
+        var bucket=string.IsNullOrWhiteSpace(value.StorageBucket)
+            ?$"{value.ProjectId.Trim()}.firebasestorage.app"
+            :value.StorageBucket.Trim();
+        return new FirebaseDesktopOptions(value.ProjectId.Trim(),value.ApiKey.Trim(),bucket);
     }
 
     private sealed class ConfigFile
     {
         public string ProjectId { get; set; }="";
         public string ApiKey { get; set; }="";
+        public string? StorageBucket { get; set; }
     }
 }
