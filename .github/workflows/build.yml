@@ -26,17 +26,17 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
-          run-id: 46994881422
+          run-id: 47006308071
           github-token: ${{ github.token }}
           path: artifacts/baseline-1.0.2
       - name: Create incremental patch 1.0.2 to 1.0.3
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.2 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.2 -ToVersion 1.0.3 -OutputDirectory ./artifacts/patch
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.2 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.3 -ToVersion 1.0.4 -OutputDirectory ./artifacts/patch
       - name: Upload incremental patch
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patch-1.0.2-to-1.0.3
+          name: InsuranceRefill-Patch-1.0.3-to-1.0.4
           path: artifacts/patch/InsuranceRefill-Patch-1.0.2-to-1.0.3.zip
           if-no-files-found: error
           retention-days: 14
