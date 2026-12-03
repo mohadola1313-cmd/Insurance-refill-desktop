@@ -75,40 +75,51 @@ internal sealed class DesktopUpdateService
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "InsuranceRefill", "Updates", "Downloads");
         Directory.CreateDirectory(downloadDirectory);
-        var patchPath = Path.Combine(downloadDirectory, patchName);
+        // Every check gets isolated filenames. A previous package may still be open by
+        // Explorer, antivirus, or another updater process; never overwrite that file.
+        var uniqueSuffix = Guid.NewGuid().ToString("N");
+        var patchPath = Path.Combine(downloadDirectory,
+            Path.GetFileNameWithoutExtension(patchName) + "-" + uniqueSuffix + ".zip");
         var temporaryPath = patchPath + ".download";
+        var stage = "preparing a unique download file";
 
-        progress?.Report($"Downloading version {tag}...");
         try
         {
+            stage = "downloading the patch";
+            progress?.Report($"Downloading version {tag}...");
             using var patchResponse = await Http.GetAsync(patchUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             patchResponse.EnsureSuccessStatusCode();
             await using (var input = await patchResponse.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var output = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 await input.CopyToAsync(output, cancellationToken);
                 await output.FlushAsync(cancellationToken);
             }
 
+            stage = "downloading the checksum";
             progress?.Report("Verifying the downloaded patch...");
             var checksumText = await Http.GetStringAsync(checksumUrl, cancellationToken);
             var expectedHash = checksumText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
             if (expectedHash is null || expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
                 throw new InvalidDataException("The release SHA-256 value is invalid.");
 
+            stage = "verifying the patch checksum";
             await using var verifyStream = File.OpenRead(temporaryPath);
             var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(verifyStream, cancellationToken));
             if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The downloaded update failed SHA-256 verification. No application files were changed.");
+            verifyStream.Close();
 
-            File.Move(temporaryPath, patchPath, overwrite: true);
+            stage = "finalizing the verified download";
+            File.Move(temporaryPath, patchPath);
             progress?.Report($"Version {tag} downloaded and verified.");
             return new DesktopUpdatePackage(tag, patchPath);
         }
-        catch
+        catch (Exception ex)
         {
-            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
-            throw;
+            try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
+            try { if (File.Exists(patchPath)) File.Delete(patchPath); } catch { }
+            throw new IOException($"Update failed while {stage}: {ex.Message}", ex);
         }
     }
 
