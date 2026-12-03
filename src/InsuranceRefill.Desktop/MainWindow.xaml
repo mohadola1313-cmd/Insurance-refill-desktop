@@ -184,8 +184,8 @@
     <Grid Margin="14">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <WrapPanel Margin="0,0,0,10">
-      <TextBlock Text="Selected due date:" VerticalAlignment="Center"/>
-      <TextBlock Name="SelectedDueDateText" Text="none" FontWeight="SemiBold" Margin="6,0,18,0" VerticalAlignment="Center"/>
+      <TextBlock Text="Calendar date:" VerticalAlignment="Center"/>
+      <TextBlock Name="SelectedDueDateText" Text="none" FontWeight="SemiBold" Margin="6,0,18,0" VerticalAlignment="Center"/><TextBlock x:Name="DetailsExplorePeriodText" Text="Period: not selected" Foreground="#94A3B8" Margin="0,0,14,0" VerticalAlignment="Center"/>
       <TextBlock Text="Min invoice net:" VerticalAlignment="Center"/>
       <TextBox Name="MinValueTextBox" Width="90" Padding="5" Margin="5,0,10,0"/>
       <TextBlock Text="Max invoice net:" VerticalAlignment="Center"/>
