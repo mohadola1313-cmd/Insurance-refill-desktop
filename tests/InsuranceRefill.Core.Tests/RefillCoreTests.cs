@@ -11,6 +11,30 @@ namespace InsuranceRefill.Core.Tests;
 public sealed class RefillCoreTests
 {
  [Fact]
+ public void ExcelImportReadsNphiesPayerCodeFromWhitespaceNormalizedSourceHeader()
+ {
+  var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".xlsx");
+  try
+  {
+   using(var workbook=new XLWorkbook())
+   {
+    var sheet=workbook.Worksheets.Add("Sales");
+    var headers=new[]{"Location","Receipt Number","Trx Month","Trx Date","Trx Time","Membership ID","Loyalty Name","Loyalty Phone","Code","Description","Quantity","Pre-Net Value","Nphies   Payer Code"};
+    for(var i=0;i<headers.Length;i++)sheet.Cell(1,i+1).Value=headers[i];
+    var values=new[]{"B1","R-1","2026-10","2026-10-01","10:00:00","MEM001","Test Member","0500000000","002","Test item","1","10.00","PAYER-123"};
+    for(var i=0;i<values.Length;i++)sheet.Cell(2,i+1).Value=values[i];
+    workbook.SaveAs(path);
+   }
+
+   var result=new ExcelImportService().ReadWorkbook(path);
+   var imported=Assert.Single(result.Rows);
+   Assert.Equal("PAYER-123",imported.NphiesPayerCode);
+   Assert.Equal("Test item",imported.Description);
+  }
+  finally{if(File.Exists(path))File.Delete(path);}
+ }
+
+ [Fact]
  public void DueDateThresholdsAndKeysMatchApprovedRules()
  {
   var date=new DateOnly(2026,10,1);
@@ -36,7 +60,7 @@ public sealed class RefillCoreTests
    await source.InitializeAsync();await target.InitializeAsync();await SeedReferencesAsync(source);
    var importer=new ImportEngineService(source);
    await importer.ImportAsync(new[]{
-    Sale("2026-10-01","002",1m,10m,"branch one") with { Branch="B1" },
+    Sale("2026-10-01","002",1m,10m,"branch one") with { Branch="B1",NphiesPayerCode="PAYER-B1" },
     Sale("2026-10-02","002",2m,20m,"branch two") with { Branch="B2" }
    },true);
 
@@ -54,10 +78,13 @@ public sealed class RefillCoreTests
 
    var targetCloud=new BranchCloudSnapshotService(target);
    await targetCloud.ApplySnapshotPackageAsync("B1",package.Data);
+   var emptyOtherBranchBackup=await targetCloud.CreateLocalBackupPackageAsync("B3");
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>targetCloud.ApplyLocalBackupPackageAsync("B2",emptyOtherBranchBackup.Data));
 
    var targetWorkspace=new RefillWorkspaceService(target);
    Assert.Equal(1,(await targetWorkspace.GetSalesDataRangeAsync("B1")).LineCount);
    Assert.Equal(0,(await targetWorkspace.GetSalesDataRangeAsync("B2")).LineCount);
+   Assert.Equal("PAYER-B1",Assert.Single(await targetWorkspace.SearchMemberAsync("MEM001","B1")).NphiesPayerCode);
 
    await using var check=await target.OpenAsync();
    var users=check.CreateCommand();users.CommandText="SELECT COUNT(*) FROM Users;";
@@ -1133,6 +1160,28 @@ public sealed class RefillCoreTests
   }
   finally{DeleteDb(path);}
   }
+
+ [Fact]
+ public async Task DueExploreSnapshotSupportsInclusiveDateRangeAndRetainsNphiesPayerCode()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]{
+    Sale("2026-10-01","002",1m,10m,"range-day-one") with { NphiesPayerCode="PAYER-01" },
+    Sale("2026-10-02","002",1m,10m,"range-day-two") with { NphiesPayerCode="PAYER-02" }
+   },true);
+   var workspace=new RefillWorkspaceService(db);
+   var period=await workspace.GetDueExplorePeriodSnapshotAsync("2026-10-29","2026-10-30");
+   Assert.Equal(2,period.Count);
+   Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-29"&&line.NphiesPayerCode=="PAYER-01");
+   Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-30"&&line.NphiesPayerCode=="PAYER-02");
+   await Assert.ThrowsAsync<ArgumentException>(()=>workspace.GetDueExplorePeriodSnapshotAsync("2026-10-30","2026-10-29"));
+  }
+  finally{DeleteDb(path);}
+ }
 
  [Fact]
  public async Task MemberSearchFiltersInsideSqliteAndPreservesAllOriginalMatchingRules()

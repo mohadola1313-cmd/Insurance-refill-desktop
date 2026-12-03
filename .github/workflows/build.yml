@@ -1,7 +1,7 @@
 name: Build Windows Desktop
 on:
   push:
-    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10 ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10, feature/explore-period-payer-local-backup-1.0.11 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -55,6 +55,20 @@ jobs:
           run-id: 47157003471
           github-token: ${{ github.token }}
           path: artifacts/baseline-1.0.9
+      - name: Download version 1.0.10 baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47190847230
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.10
+      - name: Download version 1.0.11 baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47213636203
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.11
       - name: Publish standalone patch updater 2.0.0
         shell: pwsh
         run: |
@@ -66,26 +80,34 @@ jobs:
       - name: Add versioned updater to application payload
         shell: pwsh
         run: |
-          Copy-Item -LiteralPath artifacts/updater/InsuranceRefill.Updater.exe -Destination artifacts/win-x64/InsuranceRefill.Updater-1.0.10.exe -Force
-      - name: Create incremental patch 1.0.8 to 1.0.10
+          Copy-Item -LiteralPath artifacts/updater/InsuranceRefill.Updater.exe -Destination artifacts/win-x64/InsuranceRefill.Updater-1.0.12.exe -Force
+      - name: Create incremental patch 1.0.8 to 1.0.12
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.10 -OutputDirectory ./artifacts/patch-1.0.8
-      - name: Create incremental patch 1.0.9 to 1.0.10
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.12 -OutputDirectory ./artifacts/patch-1.0.8
+      - name: Create incremental patch 1.0.9 to 1.0.12
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.9 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.9 -ToVersion 1.0.10 -OutputDirectory ./artifacts/patch-1.0.9
-      - name: Verify 1.0.8 patch bootstraps the versioned updater
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.9 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.9 -ToVersion 1.0.12 -OutputDirectory ./artifacts/patch-1.0.9
+      - name: Create incremental patch 1.0.10 to 1.0.12
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.10 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.10 -ToVersion 1.0.12 -OutputDirectory ./artifacts/patch-1.0.10
+      - name: Create incremental patch 1.0.11 to 1.0.12
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.11 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.11 -ToVersion 1.0.12 -OutputDirectory ./artifacts/patch-1.0.11
+      - name: Verify 1.0.8 patch contains the versioned updater
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip")
+          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip")
           try {
             $entry = $patch.GetEntry("patch.json")
             if ($null -eq $entry) { throw "Patch manifest is missing." }
             $reader = [IO.StreamReader]::new($entry.Open())
             try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.10.exe" })
+            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.12.exe" })
             if ($bootstrap.Count -ne 1) {
               throw "The 1.0.8 patch must contain exactly one versioned updater bootstrap executable."
             }
@@ -96,8 +118,10 @@ jobs:
         shell: pwsh
         run: |
           $patches = @(
-            "artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip",
-            "artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip"
+            "artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip",
+            "artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.12.zip",
+            "artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.12.zip",
+            "artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.12.zip"
           )
           foreach ($patch in $patches) {
             $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -106,10 +130,12 @@ jobs:
       - name: Upload incremental patch artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patches-1.0.10
+          name: InsuranceRefill-Patches-1.0.12
           path: |
             artifacts/patch-1.0.8/*
             artifacts/patch-1.0.9/*
+            artifacts/patch-1.0.10/*
+            artifacts/patch-1.0.11/*
           if-no-files-found: error
           retention-days: 14
       - name: Test incremental patch updater
@@ -152,22 +178,25 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish public update release
-        if: github.ref == 'refs/heads/fix/reliable-updater-1.0.10'
+        if: github.ref == 'refs/heads/feature/explore-period-payer-local-backup-1.0.11' && github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.10
-          name: Insurance Refill Desktop 1.0.10
+          tag_name: v1.0.12
+          name: Insurance Refill Desktop 1.0.12
           body: |
-            Includes a separate Updater 2.0.0 bootstrap installer for existing 1.0.8/1.0.9 installations.
-            Install the updater bootstrap once before applying the incremental desktop patch.
-            Incremental updates are available directly from 1.0.8 and 1.0.9.
-            The updater stages and verifies payload files before applying them, keeps rollback backups, and protects the local database and user files.
+            Adds period-based Explore, Nphies Payer Code in Conclusion/Details/Cards, and branch-isolated local backup/restore.
+            Branch restore preserves other branches, local accounts, credentials and Master/Milk reference data.
+            Incremental patches are available from 1.0.8, 1.0.9, 1.0.10 and 1.0.11.
           files: |
             artifacts/installer/InsuranceRefill-Setup-win-x64.exe
             artifacts/updater-installer/InsuranceRefill-Updater-2.0.0-Setup-win-x64.exe
-            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip
-            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip.sha256
-            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip
-            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip.sha256
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip.sha256
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.12.zip
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.12.zip.sha256
+            artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.12.zip
+            artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.12.zip.sha256
+            artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.12.zip
+            artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.12.zip.sha256
           make_latest: true
           fail_on_unmatched_files: true

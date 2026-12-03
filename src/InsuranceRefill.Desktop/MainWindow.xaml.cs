@@ -15,12 +15,12 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
- private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate,string InvoiceColor)
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate,string InvoiceColor,string NphiesPayerCode)
  {
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
  }
- private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate,string InvoiceColor);
+ private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate,string InvoiceColor,string NphiesPayerCode);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -48,8 +48,10 @@ public partial class MainWindow : Window
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
  private List<PurchaseLineView> _visibleExploreRows=[];
- private string? _snapshotDueDate;
+ private string? _snapshotFromDate;
+ private string? _snapshotToDate;
  private string? _snapshotBranch;
+ private bool _isMemberSearchView;
  private int _cardsPageIndex;
  private const int CardsPerPage=3;
  private int _milkCount;
@@ -157,7 +159,7 @@ public partial class MainWindow : Window
     MasterManagerPanel.Visibility=Visibility.Collapsed;
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
-    DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
+    DatabaseSafetyPanel.Visibility=Visibility.Visible;
     BranchCloudSnapshotPanel.Visibility=Visibility.Visible;
    }
    await RefreshSalesRangeAsync();
@@ -549,7 +551,16 @@ public partial class MainWindow : Window
   var first=DateOnly.ParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture);
   var todayText=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
   if(!DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate)||SelectedDueDateText.Text[..7]!=month)
+  {
    SelectedDueDateText.Text=month==DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture)?todayText:"none";
+  }
+  if(ExploreFromDatePicker.SelectedDate is null||ExploreToDatePicker.SelectedDate is null)
+  {
+   ExploreFromDatePicker.SelectedDate=first.ToDateTime(TimeOnly.MinValue);
+   ExploreToDatePicker.SelectedDate=first.AddDays(DateTime.DaysInMonth(first.Year,first.Month)-1).ToDateTime(TimeOnly.MinValue);
+  }
+  ExplorePeriodText.Text=$"Explore period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
+  DetailsExplorePeriodText.Text=$"Period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
   CalendarMonthTitleText.Text=first.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy",CultureInfo.CurrentCulture);
   CalendarDaysPanel.Children.Clear();
   for(var i=0;i<(int)first.DayOfWeek;i++)CalendarDaysPanel.Children.Add(new System.Windows.Controls.Border{Margin=new Thickness(3)});
@@ -576,6 +587,10 @@ public partial class MainWindow : Window
    button.Click+=(sender,args)=>
    {
     SelectedDueDateText.Text=date;
+    ExploreFromDatePicker.SelectedDate=DateOnly.ParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue);
+    ExploreToDatePicker.SelectedDate=ExploreFromDatePicker.SelectedDate;
+    ExplorePeriodText.Text=$"Explore period: {date} → {date}";
+    DetailsExplorePeriodText.Text=$"Period: {date} → {date}";
     foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())
     {
      var childDate=child.Tag as string;var childToday=childDate==todayText;var childSelected=childDate==date;
@@ -593,19 +608,31 @@ public partial class MainWindow : Window
   StatusText.Text=$"Calendar loaded for {month}.";
  }
 
+ private (string FromDate,string ToDate) GetSelectedExplorePeriod()
+ {
+  if(ExploreFromDatePicker.SelectedDate is not DateTime from||ExploreToDatePicker.SelectedDate is not DateTime to)
+   throw new InvalidOperationException("Choose both the start and end dates for the Explore period.");
+  var fromDate=from.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var toDate=to.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  if(string.CompareOrdinal(fromDate,toDate)>0)
+   throw new InvalidOperationException("The Explore period start date must be on or before its end date.");
+  return(fromDate,toDate);
+ }
+
  private async void ExploreSelectedDay_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null)return;
   try
   {
-   var due=SelectedDueDateText.Text;
-   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    throw new InvalidOperationException("Select a day in the calendar first.");
-   await LoadDueExploreSnapshotAsync(due);
-   var dayLines=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due).ToList();
-   BindExploreRows(dayLines);
+   var (fromDate,toDate)=GetSelectedExplorePeriod();
+   await LoadDueExploreSnapshotAsync(fromDate,toDate);
+   _isMemberSearchView=false;
+   var periodLines=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0).ToList();
+   BindExploreRows(periodLines);
+   ExplorePeriodText.Text=$"Explore period: {fromDate} → {toDate}";
+   DetailsExplorePeriodText.Text=$"Period: {fromDate} → {toDate}";
    MainTabs.SelectedIndex=2;
-   StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
+   StatusText.Text=$"Loaded all due purchase lines from {fromDate} through {toDate}, including completed records.";
   }
   catch(Exception ex){StatusText.Text=$"Explore failed: {ex.Message}";}
  }
@@ -764,23 +791,25 @@ public partial class MainWindow : Window
   {
    var first=g.First();
    return new ConclusionSummary(g.Key,first.MembershipId,first.LoyaltyPhone,first.LoyaltyName,first.TrxDate,
-    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)),colors[g.Key]);
+    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)),colors[g.Key],first.NphiesPayerCode);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
- private bool IsSnapshotForDueDate(string dueDate)=>
-  string.Equals(_snapshotDueDate,dueDate,StringComparison.Ordinal)&&
+ private bool IsSnapshotForPeriod(string fromDate,string toDate)=>
+  string.Equals(_snapshotFromDate,fromDate,StringComparison.Ordinal)&&
+  string.Equals(_snapshotToDate,toDate,StringComparison.Ordinal)&&
   string.Equals(_snapshotBranch,CurrentBranchScope,StringComparison.OrdinalIgnoreCase);
 
- private async Task LoadDueExploreSnapshotAsync(string dueDate)
+ private async Task LoadDueExploreSnapshotAsync(string fromDate,string toDate)
  {
   if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
-  var rows=await _workspace.GetDueExploreSnapshotAsync(dueDate,CurrentBranchScope);
+  var rows=await _workspace.GetDueExplorePeriodSnapshotAsync(fromDate,toDate,CurrentBranchScope);
   _exploreSnapshot.Replace(rows);
   _snapshotCompleteInvoices.Clear();
   foreach(var invoiceKey in rows.Select(row=>row.InvoiceKey).Distinct(StringComparer.Ordinal))
    _snapshotCompleteInvoices.Add(invoiceKey);
-  _snapshotDueDate=dueDate;
+  _snapshotFromDate=fromDate;
+  _snapshotToDate=toDate;
   _snapshotBranch=CurrentBranchScope;
  }
 
@@ -795,7 +824,7 @@ public partial class MainWindow : Window
   _allCards=groups.Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate),invoiceColors[g.Key]);
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate),invoiceColors[g.Key],first.NphiesPayerCode);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
   _cardsPageIndex=Math.Clamp(_cardsPageIndex,0,Math.Max(0,(_allCards.Count-1)/CardsPerPage));
   ShowCardsPage();
@@ -818,16 +847,16 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   var due=SelectedDueDateText.Text;
-   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    throw new InvalidOperationException("Select a day in the calendar first.");
-   if(!IsSnapshotForDueDate(due))await LoadDueExploreSnapshotAsync(due);
+   var (fromDate,toDate)=GetSelectedExplorePeriod();
+   if(!IsSnapshotForPeriod(fromDate,toDate))await LoadDueExploreSnapshotAsync(fromDate,toDate);
+   _isMemberSearchView=false;
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due&&
+   var rows=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
+   ExplorePeriodText.Text=$"Explore period: {fromDate} → {toDate}";
    MainTabs.SelectedIndex=3;
-   StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
+   StatusText.Text=$"Loaded all transactions due from {fromDate} through {toDate}, including completed lines.";
   }
   catch(Exception ex){StatusText.Text=$"Details load failed: {ex.Message}";}
  }
@@ -839,7 +868,7 @@ public partial class MainWindow : Window
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
    _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
-   _snapshotDueDate=null;_snapshotBranch=CurrentBranchScope;
+   _snapshotFromDate=null;_snapshotToDate=null;_snapshotBranch=CurrentBranchScope;_isMemberSearchView=true;
    BindExploreRows(rows);SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
@@ -1231,11 +1260,11 @@ public partial class MainWindow : Window
  private async Task RefreshVisibleExploreRowsAsync()
  {
   List<PurchaseLineView> refreshed;
-  if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate))
+  if(!_isMemberSearchView&&_snapshotFromDate is not null&&_snapshotToDate is not null)
   {
-   var due=selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   var fromDate=_snapshotFromDate;var toDate=_snapshotToDate;
    var min=ParseOptionalDecimal(MinValueTextBox.Text);var max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   refreshed=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due&&
+   refreshed=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
   }
   else
@@ -1285,13 +1314,12 @@ public partial class MainWindow : Window
   var invoiceLines=_exploreSnapshot.GetInvoiceLines(invoiceKey);
   if(invoiceLines.Count==0)throw new InvalidOperationException("Invoice is not present in the Explore snapshot.");
   var effectiveDueDate=invoiceLines[0].EffectiveDueDate;
-  if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+  if(!_isMemberSearchView&&_snapshotFromDate is not null&&_snapshotToDate is not null)
   {
    // Re-filter the already-loaded snapshot; do not reread PurchaseLines/FollowUp after a save.
-   SelectedDueDateText.Text=effectiveDueDate;
-   MonthTextBox.Text=effectiveDueDate[..7];
+   var fromDate=_snapshotFromDate;var toDate=_snapshotToDate;
    var min=ParseOptionalDecimal(MinValueTextBox.Text);var max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==effectiveDueDate&&
+   var rows=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
   }
@@ -1317,53 +1345,82 @@ public partial class MainWindow : Window
 
  private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
-  var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save database backup"};
-  if(dialog.ShowDialog()!=true)return;
-  try{await _database.BackupToAsync(dialog.FileName);StatusText.Text=$"Database backup created: {dialog.FileName}";}
+  if(_database is null||_session is null)return;
+  try
+  {
+   if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+   {
+    var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save full database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    await _database.BackupToAsync(dialog.FileName);
+    StatusText.Text=$"Full database backup created: {dialog.FileName}";
+    return;
+   }
+   if((_session.Role=="user"||_session.Role=="branch")&&_branchCloud is not null&&!string.IsNullOrWhiteSpace(_session.Branch))
+   {
+    var save=new SaveFileDialog{Filter="Insurance Refill branch backup (*.irbranch)|*.irbranch",DefaultExt=".irbranch",AddExtension=true,
+     FileName=$"InsuranceRefill-{_session.Branch}-Backup-{DateTime.Now:yyyyMMdd-HHmm}.irbranch",Title="Save branch database backup"};
+    if(save.ShowDialog()!=true)return;
+    var package=await _branchCloud.CreateLocalBackupPackageAsync(_session.Branch);
+    await File.WriteAllBytesAsync(save.FileName,package.Data);
+    StatusText.Text=$"Branch-only backup saved: {save.FileName} ({package.SizeBytes:N0} bytes, SHA-256 {package.Sha256}). Other branches and local accounts are excluded.";
+    return;
+   }
+   StatusText.Text="Database backup is unavailable for this account role.";
+  }
   catch(Exception ex){StatusText.Text=$"Backup failed: {ex.Message}";}
  }
  private async void RestoreDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
-  var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select database backup"};
-  if(dialog.ShowDialog()!=true)return;
-  if(MessageBox.Show("Restore this backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  if(_database is null||_session is null)return;
   try
   {
-   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
-   Directory.CreateDirectory(folder);
-   var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-   await _database.BackupToAsync(safety);
-   await _database.RestoreFromAsync(dialog.FileName);
-   MessageBox.Show($"Database restored. A safety copy of the previous database is saved at:\n{safety}\n\nThe application will now close. Reopen it to sign in with the restored database accounts.","Restore complete",MessageBoxButton.OK,MessageBoxImage.Information);
-   Application.Current.Shutdown();
+   if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+   {
+    var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select full database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    if(MessageBox.Show("Restore this full database backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
+    Directory.CreateDirectory(folder);
+    var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+    await _database.BackupToAsync(safety);
+    await _database.RestoreFromAsync(dialog.FileName);
+    MessageBox.Show($"Database restored. A safety copy of the previous database is saved at:\n{safety}\n\nThe application will now close. Reopen it to sign in with the restored database accounts.","Restore complete",MessageBoxButton.OK,MessageBoxImage.Information);
+    Application.Current.Shutdown();
+    return;
+   }
+   if((_session.Role=="user"||_session.Role=="branch")&&_branchCloud is not null&&!string.IsNullOrWhiteSpace(_session.Branch))
+   {
+    var dialog=new OpenFileDialog{Filter="Insurance Refill branch backup (*.irbranch)|*.irbranch",Multiselect=false,Title="Select branch database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    if(MessageBox.Show($"Restore this backup for branch {_session.Branch}? Only this branch's sales, Follow Up, overrides and saved prescriptions will be replaced. Other branches, local users, credentials and Master/Milk references will be preserved. A full safety backup is created first.",
+      "Confirm branch restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    var package=await File.ReadAllBytesAsync(dialog.FileName);
+    await _branchCloud.ApplyLocalBackupPackageAsync(_session.Branch,package);
+    await RefreshSalesRangeAsync();
+    await LoadCalendarAsync();
+    StatusText.Text=$"Branch {_session.Branch} data restored successfully. Other branches, local accounts and reference data were preserved.";
+    return;
+   }
+   StatusText.Text="Database restore is unavailable for this account role.";
   }
-  catch(Exception ex){StatusText.Text=$"Restore failed. The current database was not intentionally deleted: {ex.Message}";}
+  catch(Exception ex){StatusText.Text=$"Restore failed. Existing local data was not intentionally removed: {ex.Message}";}
  }
 
  private sealed record ExportFilter(DateTime? From,DateTime? To,string Status,string Action,decimal? MinValue,decimal? MaxValue);
  private sealed record ExportColumn(string Header,Func<object,object?> Value);
 
- private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
- private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
- private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
- private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
-
- private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)
- {
-  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
-  ExportRowsToExcel(rows,"Explore Customer Cards",GetLineExportColumns());
- }
- private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)
- {
-  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
-  ExportRowsToPdf(rows,"Explore Customer Cards",GetLineExportColumns());
- }
+ private async void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Conclusion",GetConclusionExportColumns(),true);
+ private async void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Conclusion",GetConclusionExportColumns(),true);
+ private async void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Details",GetLineExportColumns(),false);
+ private async void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Details",GetLineExportColumns(),false);
+ private async void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Customer Cards",GetLineExportColumns(),false);
+ private async void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Customer Cards",GetLineExportColumns(),false);
 
  private static IReadOnlyList<ExportColumn> GetConclusionExportColumns()=>
  [
   new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("Nphies Payer Code",row=>GetExportValue(row,"NphiesPayerCode")),
   new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
   new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
   new("Lastpurchasedate",row=>GetExportValue(row,"LastPurchaseDay","TrxDate")),
@@ -1377,6 +1434,7 @@ public partial class MainWindow : Window
  private static IReadOnlyList<ExportColumn> GetLineExportColumns()=>
  [
   new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("Nphies Payer Code",row=>GetExportValue(row,"NphiesPayerCode")),
   new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
   new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
   new("ItemCode",row=>GetExportValue(row,"ItemCode")),
@@ -1395,8 +1453,15 @@ public partial class MainWindow : Window
   var window=new Window{Title="Export options — "+title,Owner=this,Width=470,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
   var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
   panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Export options",FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,12)});
-  var from=new System.Windows.Controls.DatePicker{SelectedDate=DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var due)?due.ToDateTime(TimeOnly.MinValue):null};
-  var to=new System.Windows.Controls.DatePicker{SelectedDate=from.SelectedDate};
+  DateTime? defaultFrom=!_isMemberSearchView?ExploreFromDatePicker.SelectedDate:null;
+  DateTime? defaultTo=!_isMemberSearchView?ExploreToDatePicker.SelectedDate:null;
+  if(!defaultFrom.HasValue||!defaultTo.HasValue)
+  {
+   var selectedDay=DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var due)?due.ToDateTime(TimeOnly.MinValue):(DateTime?)null;
+   defaultFrom??=selectedDay;defaultTo??=selectedDay;
+  }
+  var from=new System.Windows.Controls.DatePicker{SelectedDate=defaultFrom};
+  var to=new System.Windows.Controls.DatePicker{SelectedDate=defaultTo};
   var status=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All","Complete","Incomplete"},SelectedIndex=0,Padding=new Thickness(5)};
   var action=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All"}.Concat(RefillWorkspaceService.Actions).ToList(),SelectedIndex=0,Padding=new Thickness(5)};
   var min=new System.Windows.Controls.TextBox{Text=MinValueTextBox.Text,Padding=new Thickness(6)};
@@ -1415,7 +1480,9 @@ public partial class MainWindow : Window
   {
    try
    {
-    if(from.SelectedDate.HasValue&&to.SelectedDate.HasValue&&from.SelectedDate.Value.Date>to.SelectedDate.Value.Date)
+    if(!from.SelectedDate.HasValue||!to.SelectedDate.HasValue)
+     throw new InvalidOperationException("Choose both Period From and Period To dates.");
+    if(from.SelectedDate.Value.Date>to.SelectedDate.Value.Date)
      throw new InvalidOperationException("Period From must not be after Period To.");
     result=new ExportFilter(from.SelectedDate,to.SelectedDate,status.SelectedItem as string??"All",action.SelectedItem as string??"All",ParseOptionalDecimal(min.Text),ParseOptionalDecimal(max.Text));
     window.DialogResult=true;
@@ -1435,11 +1502,9 @@ public partial class MainWindow : Window
   return rows.Where(row=>
   {
    var due=Convert.ToString(GetExportValue(row,"DueDate","EffectiveDueDate"),CultureInfo.InvariantCulture)??"";
-   if(DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))
-   {
-    if(filter.From.HasValue&&dueDate<DateOnly.FromDateTime(filter.From.Value))return false;
-    if(filter.To.HasValue&&dueDate>DateOnly.FromDateTime(filter.To.Value))return false;
-   }
+   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))return false;
+   if(filter.From.HasValue&&dueDate<DateOnly.FromDateTime(filter.From.Value))return false;
+   if(filter.To.HasValue&&dueDate>DateOnly.FromDateTime(filter.To.Value))return false;
    var status=Convert.ToString(GetExportValue(row,"Status","EffectiveStatus"),CultureInfo.InvariantCulture)??"";
    if(filter.Status!="All"&&!string.Equals(status,filter.Status,StringComparison.OrdinalIgnoreCase))return false;
    var action=Convert.ToString(GetExportValue(row,"Action"),CultureInfo.InvariantCulture)??"";
@@ -1452,17 +1517,28 @@ public partial class MainWindow : Window
   }).ToList();
  }
 
- private void ExportRowsToExcel(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
+ // Export must query the complete selected due-date period from SQLite. Using the visible
+ // DataGrid as the source silently truncated exports to whichever day/range was last loaded.
+ private async Task<List<object>> LoadExploreExportRowsAsync(ExportFilter filter,bool conclusion)
  {
-  var rows=source?.Cast<object>().ToList()??new List<object>();
-  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
+  if(!filter.From.HasValue||!filter.To.HasValue)
+   throw new InvalidOperationException("Choose both Period From and Period To dates.");
+  var from=filter.From.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var to=filter.To.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var lines=await _workspace.GetDueExplorePeriodSnapshotAsync(from,to,CurrentBranchScope);
+  return conclusion?BuildConclusionRows(lines).Cast<object>().ToList():lines.Cast<object>().ToList();
+ }
+
+ private async Task ExportRowsToExcelAsync(string title,IReadOnlyList<ExportColumn> columns,bool conclusion)
+ {
   var filter=ShowExportOptions(title);if(filter is null)return;
-  rows=ApplyExportFilters(rows,filter);
-  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
-  if(dialog.ShowDialog()!=true)return;
   try
   {
+   var rows=ApplyExportFilters(await LoadExploreExportRowsAsync(filter,conclusion),filter);
+   if(rows.Count==0){StatusText.Text="No rows match the selected export period and filters.";return;}
+   var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
+   if(dialog.ShowDialog()!=true)return;
    using var workbook=new XLWorkbook();var sheet=workbook.Worksheets.Add("Export");
    for(var c=0;c<columns.Count;c++){sheet.Cell(1,c+1).Value=columns[c].Header;sheet.Cell(1,c+1).Style.Font.Bold=true;sheet.Cell(1,c+1).Style.Fill.BackgroundColor=XLColor.LightBlue;}
    for(var r=0;r<rows.Count;r++)
@@ -1473,17 +1549,15 @@ public partial class MainWindow : Window
   }
   catch(Exception ex){StatusText.Text=$"Excel export failed: {ex.Message}";}
  }
- private void ExportRowsToPdf(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
+ private async Task ExportRowsToPdfAsync(string title,IReadOnlyList<ExportColumn> columns,bool conclusion)
  {
-  var rows=source?.Cast<object>().ToList()??new List<object>();
-  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
   var filter=ShowExportOptions(title);if(filter is null)return;
-  rows=ApplyExportFilters(rows,filter);
-  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
-  if(dialog.ShowDialog()!=true)return;
   try
   {
+   var rows=ApplyExportFilters(await LoadExploreExportRowsAsync(filter,conclusion),filter);
+   if(rows.Count==0){StatusText.Text="No rows match the selected export period and filters.";return;}
+   var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
+   if(dialog.ShowDialog()!=true)return;
    QuestPDF.Settings.License=LicenseType.Community;
    Document.Create(document=>document.Page(page=>
    {

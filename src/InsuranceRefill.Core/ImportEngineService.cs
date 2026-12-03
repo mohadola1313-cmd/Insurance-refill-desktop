@@ -11,7 +11,7 @@ public sealed record ImportEngineResult(int SourceRows,int AcceptedRows,int Inse
 public sealed record StoredPurchaseLine(string PurchaseLineKey,string InvoiceKey,string MembershipId,string FullTrxTime,
     string Branch,string ItemCode,string Description,decimal Quantity,decimal PreNetValue,string ReceiptNumber,
     string TrxMonth,string TrxDate,string TrxTime,string LoyaltyName,string LoyaltyPhone,string SourceFile,bool IsMilk,
-    string AutoStatus="Incomplete");
+    string AutoStatus="Incomplete",string NphiesPayerCode="");
 
 public sealed class ImportEngineService(Database database)
 {
@@ -38,7 +38,7 @@ public sealed class ImportEngineService(Database database)
    var lineKey=RefillRules.BuildPurchaseLineKey(row.MembershipId,fullTime,row.Branch,code);
    return new StoredPurchaseLine(lineKey,invoiceKey,row.MembershipId.Trim(),fullTime,row.Branch.Trim().ToUpperInvariant(),code,
     row.Description,row.Quantity,row.PreNetValue,row.ReceiptNumber,row.TrxMonth,row.TrxDate,row.TrxTime,
-    row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,isMilk);
+    row.LoyaltyName,row.LoyaltyPhone,row.SourceFile,isMilk,NphiesPayerCode:row.NphiesPayerCode);
   }).ToList();
 
   foreach(var branchGroup in valid.GroupBy(x=>x.Branch,StringComparer.OrdinalIgnoreCase))
@@ -59,20 +59,20 @@ public sealed class ImportEngineService(Database database)
    exists.Parameters.AddWithValue("$key",line.PurchaseLineKey);var isExisting=await exists.ExecuteScalarAsync(ct)is not null;
    var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="""
     INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Description,Quantity,
-     PreNetValue,ReceiptNumber,TrxMonth,TrxDate,TrxTime,LoyaltyName,LoyaltyPhone,SourceFile,IsMilk,PayloadJson,UpdatedAt,AutoStatus)
-    VALUES($key,$invoice,$member,$fulltime,$branch,$code,$description,$qty,$net,$receipt,$month,$date,$time,$name,$phone,$source,$milk,$json,$at,'Incomplete')
+     PreNetValue,ReceiptNumber,TrxMonth,TrxDate,TrxTime,LoyaltyName,LoyaltyPhone,SourceFile,IsMilk,NphiesPayerCode,PayloadJson,UpdatedAt,AutoStatus)
+    VALUES($key,$invoice,$member,$fulltime,$branch,$code,$description,$qty,$net,$receipt,$month,$date,$time,$name,$phone,$source,$milk,$payer,$json,$at,'Incomplete')
     ON CONFLICT(PurchaseLineKey) DO UPDATE SET InvoiceKey=excluded.InvoiceKey,MembershipId=excluded.MembershipId,
      FullTrxTime=excluded.FullTrxTime,Branch=excluded.Branch,ItemCode=excluded.ItemCode,Description=excluded.Description,
      Quantity=excluded.Quantity,PreNetValue=excluded.PreNetValue,ReceiptNumber=excluded.ReceiptNumber,TrxMonth=excluded.TrxMonth,
      TrxDate=excluded.TrxDate,TrxTime=excluded.TrxTime,LoyaltyName=excluded.LoyaltyName,LoyaltyPhone=excluded.LoyaltyPhone,
-     SourceFile=excluded.SourceFile,IsMilk=excluded.IsMilk,PayloadJson=excluded.PayloadJson,UpdatedAt=excluded.UpdatedAt;
+     SourceFile=excluded.SourceFile,IsMilk=excluded.IsMilk,NphiesPayerCode=excluded.NphiesPayerCode,PayloadJson=excluded.PayloadJson,UpdatedAt=excluded.UpdatedAt;
     """;
    Add(cmd,"$key",line.PurchaseLineKey);Add(cmd,"$invoice",line.InvoiceKey);Add(cmd,"$member",line.MembershipId);
    Add(cmd,"$fulltime",line.FullTrxTime);Add(cmd,"$branch",line.Branch);Add(cmd,"$code",line.ItemCode);
    Add(cmd,"$description",line.Description);Add(cmd,"$qty",(double)line.Quantity);Add(cmd,"$net",(double)line.PreNetValue);
    Add(cmd,"$receipt",line.ReceiptNumber);Add(cmd,"$month",line.TrxMonth);Add(cmd,"$date",line.TrxDate);
    Add(cmd,"$time",line.TrxTime);Add(cmd,"$name",line.LoyaltyName);Add(cmd,"$phone",line.LoyaltyPhone);
-   Add(cmd,"$source",line.SourceFile);Add(cmd,"$milk",line.IsMilk?1:0);Add(cmd,"$json",JsonSerializer.Serialize(line));Add(cmd,"$at",now);
+   Add(cmd,"$source",line.SourceFile);Add(cmd,"$milk",line.IsMilk?1:0);Add(cmd,"$payer",line.NphiesPayerCode);Add(cmd,"$json",JsonSerializer.Serialize(line));Add(cmd,"$at",now);
    await cmd.ExecuteNonQueryAsync(ct);if(isExisting)updated++;else inserted++;
   }
 
