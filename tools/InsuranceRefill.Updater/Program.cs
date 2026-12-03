@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -9,37 +10,91 @@ internal static class Program
 {
     private const string AppProcessName = "InsuranceRefill.Desktop";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static string _logPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InsuranceRefill", "Logs", "updater.log");
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
 
     private static int Main(string[] args)
     {
         try
         {
+            for (var i = 0; i < args.Length - 1; i++)
+                if (string.Equals(args[i], "--log", StringComparison.OrdinalIgnoreCase))
+                    _logPath = args[i + 1];
+
+            WriteLog("Updater process started.");
+            WriteLog("Process path: " + (Environment.ProcessPath ?? "(unknown)"));
+            WriteLog("Working directory: " + Environment.CurrentDirectory);
+            WriteLog("Arguments: " + string.Join(" ", args));
+
             if (args.Length < 3 || !string.Equals(args[0], "apply", StringComparison.OrdinalIgnoreCase))
-            {
-                Console.WriteLine("Usage: InsuranceRefill.Updater.exe apply <patch.zip> <install-directory> [--restart]");
-                return 2;
-            }
-            ApplyPatch(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args.Contains("--restart", StringComparer.OrdinalIgnoreCase));
+                throw new ArgumentException("Usage: InsuranceRefill.Updater.exe apply <patch.zip> <install-directory> [--restart] [--log <path>]");
+
+            var archivePath = Path.GetFullPath(args[1]);
+            var installDirectory = Path.GetFullPath(args[2]);
+            var restart = args.Contains("--restart", StringComparer.OrdinalIgnoreCase);
+            ApplyPatch(archivePath, installDirectory, restart);
+            WriteLog("Updater completed successfully.");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("PATCH FAILED: " + ex.Message);
+            WriteLog("FATAL UPDATE ERROR: " + ex);
+            try
+            {
+                MessageBoxW(IntPtr.Zero,
+                    "Insurance Refill could not complete the update." + Environment.NewLine + Environment.NewLine +
+                    ex.Message + Environment.NewLine + Environment.NewLine +
+                    "Diagnostic log:" + Environment.NewLine + _logPath,
+                    "Insurance Refill update failed", 0x10);
+            }
+            catch { }
             return 1;
+        }
+    }
+
+    private static void WriteLog(string message)
+    {
+        var line = "[" + DateTimeOffset.Now.ToString("O") + "] " + message;
+        try
+        {
+            var directory = Path.GetDirectoryName(_logPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+            File.AppendAllText(_logPath, line + Environment.NewLine);
+        }
+        catch (Exception logError)
+        {
+            try
+            {
+                var fallback = Path.Combine(Path.GetTempPath(), "InsuranceRefill-updater-fallback.log");
+                File.AppendAllText(fallback, line + Environment.NewLine +
+                    "LOG WRITE ERROR: " + logError + Environment.NewLine);
+                _logPath = fallback;
+            }
+            catch { }
         }
     }
 
     private static void ApplyPatch(string archivePath, string installDirectory, bool restart)
     {
+        WriteLog("Stage: validating patch arguments.");
         if (!File.Exists(archivePath)) throw new FileNotFoundException("Patch archive was not found.", archivePath);
         if (!Directory.Exists(installDirectory)) throw new DirectoryNotFoundException("Installation directory was not found.");
         installDirectory = Path.GetFullPath(installDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        WriteLog("Patch archive: " + archivePath);
+        WriteLog("Installation directory: " + installDirectory);
 
+        WriteLog("Stage: opening patch archive and reading manifest.");
         using var archive = ZipFile.OpenRead(archivePath);
         var manifestEntry = archive.GetEntry("patch.json") ?? throw new InvalidDataException("patch.json is missing.");
         PatchManifest manifest;
         using (var stream = manifestEntry.Open())
-            manifest = JsonSerializer.Deserialize<PatchManifest>(stream, JsonOptions) ?? throw new InvalidDataException("Patch manifest is invalid.");
+            manifest = JsonSerializer.Deserialize<PatchManifest>(stream, JsonOptions)
+                ?? throw new InvalidDataException("Patch manifest is invalid.");
 
         if (string.IsNullOrWhiteSpace(manifest.ToVersion) || string.IsNullOrWhiteSpace(manifest.FromVersion))
             throw new InvalidDataException("Patch versions are required.");
@@ -47,16 +102,21 @@ internal static class Program
         if (!File.Exists(versionFile))
             throw new InvalidDataException("Installed version marker is missing; install the current full setup before applying a patch.");
         var installedVersion = File.ReadAllText(versionFile).Trim();
+        WriteLog("Manifest version: " + manifest.FromVersion + " -> " + manifest.ToVersion +
+            "; installed version: " + installedVersion);
         if (!installedVersion.Equals(manifest.FromVersion, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"Patch expects version {manifest.FromVersion}, but installed version is {installedVersion}.");
+            throw new InvalidDataException("Patch expects version " + manifest.FromVersion +
+                ", but installed version is " + installedVersion + ".");
         if (manifest.Files.Count == 0) throw new InvalidDataException("Patch contains no file changes.");
 
+        WriteLog("Stage: validating " + manifest.Files.Count + " payload entries.");
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var validated = new List<(string Relative, string Target, ZipArchiveEntry Entry, string Hash)>();
         foreach (var item in manifest.Files)
         {
             var relative = NormalizeRelativePath(item.Path);
-            if (IsProtected(relative)) throw new InvalidDataException("Patch attempts to modify protected user data: " + relative);
+            if (IsProtected(relative))
+                throw new InvalidDataException("Patch attempts to modify protected application or user data: " + relative);
             if (!targets.Add(relative)) throw new InvalidDataException("Duplicate patch path: " + relative);
             if (!IsSha256(item.Sha256)) throw new InvalidDataException("Invalid SHA-256 for " + relative);
             var target = Path.GetFullPath(Path.Combine(installDirectory, relative));
@@ -67,15 +127,18 @@ internal static class Program
             validated.Add((relative, target, entry, item.Sha256));
         }
 
+        WriteLog("Stage: waiting for the desktop application to exit.");
         WaitForApplicationToExit();
+
         var updateRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "InsuranceRefill", "Updates", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
         var stageRoot = Path.Combine(updateRoot, "staged");
         var backupRoot = Path.Combine(updateRoot, "backup");
         Directory.CreateDirectory(stageRoot);
         Directory.CreateDirectory(backupRoot);
+        WriteLog("Update workspace: " + updateRoot);
 
-        // Extract and verify all files before modifying the installed application.
+        WriteLog("Stage: extracting and verifying all payload files before changing the installation.");
         foreach (var item in validated)
         {
             var staged = SafeCombine(stageRoot, item.Relative);
@@ -89,14 +152,17 @@ internal static class Program
             var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
             if (!actual.Equals(item.Hash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Hash verification failed: " + item.Relative);
+            WriteLog("Verified payload: " + item.Relative);
         }
 
         var changed = new List<(string Target, string? Backup)>();
         try
         {
+            WriteLog("Stage: backing up current version marker and applying files.");
             var versionBackup = SafeCombine(backupRoot, "app-version.txt");
             File.Copy(versionFile, versionBackup, overwrite: true);
             changed.Add((versionFile, versionBackup));
+
             foreach (var item in validated)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(item.Target)!);
@@ -112,11 +178,15 @@ internal static class Program
                 var tempTarget = item.Target + ".patch-new";
                 File.Copy(staged, tempTarget, overwrite: true);
                 File.Move(tempTarget, item.Target, overwrite: true);
+                WriteLog("Installed: " + item.Relative);
             }
+
             File.WriteAllText(versionFile, manifest.ToVersion);
+            WriteLog("Version marker updated to " + manifest.ToVersion + ".");
         }
-        catch
+        catch (Exception applyError)
         {
+            WriteLog("Apply failed. Starting rollback: " + applyError);
             for (var i = changed.Count - 1; i >= 0; i--)
             {
                 var item = changed[i];
@@ -125,26 +195,40 @@ internal static class Program
                 else if (File.Exists(item.Target))
                     File.Delete(item.Target);
             }
+            WriteLog("Rollback completed.");
             throw;
         }
 
         File.WriteAllText(Path.Combine(updateRoot, "applied.txt"),
-            $"Applied {manifest.FromVersion} -> {manifest.ToVersion}{Environment.NewLine}UTC: {DateTime.UtcNow:O}{Environment.NewLine}Files: {validated.Count}");
-        Console.WriteLine($"Patch {manifest.ToVersion} applied successfully. Updated files: {validated.Count}.");
+            "Applied " + manifest.FromVersion + " -> " + manifest.ToVersion + Environment.NewLine +
+            "UTC: " + DateTime.UtcNow.ToString("O") + Environment.NewLine +
+            "Files: " + validated.Count);
+        WriteLog("SUCCESS: patch " + manifest.ToVersion + " applied. Updated files: " + validated.Count + ".");
+
         if (restart)
         {
             var exe = Path.Combine(installDirectory, "InsuranceRefill.Desktop.exe");
-            if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            if (!File.Exists(exe))
+                throw new FileNotFoundException("Patch was applied, but the desktop executable is missing.", exe);
+            WriteLog("Stage: restarting application: " + exe);
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = installDirectory });
+            WriteLog("Restart process launched.");
         }
     }
 
     private static void WaitForApplicationToExit()
     {
-        foreach (var process in Process.GetProcessesByName(AppProcessName))
+        var processes = Process.GetProcessesByName(AppProcessName);
+        WriteLog("Desktop processes detected: " + processes.Length + ".");
+        foreach (var process in processes)
         {
             using (process)
-                if (!process.WaitForExit(30_000))
-                    throw new TimeoutException("Close Insurance Refill before applying the patch.");
+            {
+                WriteLog("Waiting for desktop process id " + process.Id + ".");
+                if (!process.WaitForExit(60_000))
+                    throw new TimeoutException("Insurance Refill is still running. Close the application and retry the update.");
+                WriteLog("Desktop process " + process.Id + " has exited.");
+            }
         }
     }
 
@@ -162,11 +246,13 @@ internal static class Program
     {
         var parts = relative.Split(Path.DirectorySeparatorChar);
         var name = parts[^1];
+        var runningUpdater = Path.GetFileName(Environment.ProcessPath ?? "");
         return name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".db-wal", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".db-shm", StringComparison.OrdinalIgnoreCase)
-             || name.Equals("app-version.txt", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("app-version.txt", StringComparison.OrdinalIgnoreCase)
             || name.Equals("InsuranceRefill.Updater.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(runningUpdater, StringComparison.OrdinalIgnoreCase)
             || name.Equals("firebase-desktop.json", StringComparison.OrdinalIgnoreCase)
             || name.Equals("google-oauth-client.json", StringComparison.OrdinalIgnoreCase)
             || parts.Any(p => p.Equals("MedicalDocuments", StringComparison.OrdinalIgnoreCase)
