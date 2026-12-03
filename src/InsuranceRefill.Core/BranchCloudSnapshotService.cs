@@ -193,6 +193,9 @@ public sealed class BranchCloudSnapshotService(Database database)
           await cmd.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
+        var checkpoint=c.CreateCommand();
+        checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;";
+        await checkpoint.ExecuteNonQueryAsync(ct);
     }
 
     private async Task ValidateSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
