@@ -8,7 +8,7 @@ public partial class LoginWindow:Window
  public FirebaseIdentity? CloudIdentity{get;private set;}
  public string PasswordForCloud{get;private set;}="";
  public void ClearCloudPassword(){PasswordForCloud="";PasswordBox.Clear();}
- public LoginWindow(AuthService auth){InitializeComponent();_auth=auth;UserIdBox.Focus();}
+ public LoginWindow(AuthService auth){InitializeComponent();_auth=auth;LoginAppVersionText.Text=$"Version {DesktopUpdateService.GetInstalledVersion()}";UserIdBox.Focus();}
  private async void Login_Click(object sender,RoutedEventArgs e)
  {
   var password=PasswordBox.Password;

@@ -42,7 +42,10 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Margin="0,0,0,12">
    <TextBlock Text="INSURANCE REFILL" FontSize="27" FontWeight="Bold" Foreground="#F1F5F9"/>
-   <TextBlock Text="Developed by Mohamed Adel  •  Standalone workspace  •  Local SQLite database" Foreground="#94A3B8" Margin="0,4,0,0"/>
+   <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+    <TextBlock Text="Developed by Mohamed Adel  •  Standalone workspace  •  Local SQLite database" Foreground="#94A3B8"/>
+    <TextBlock x:Name="AppVersionText" Text="Version" Foreground="#93C5FD" FontWeight="SemiBold" Margin="12,0,0,0"/>
+   </StackPanel>
   </StackPanel>
   <Border Grid.Row="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="7" Padding="8" Margin="0,0,0,10">
    <WrapPanel VerticalAlignment="Center">
@@ -134,7 +137,7 @@
       <Border x:Name="BranchCloudSnapshotPanel" Padding="14" Margin="0,0,0,12" Background="#0F2A43" BorderBrush="#2563EB" BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
        <StackPanel>
         <TextBlock Text="Branch Cloud Snapshot" FontSize="17" FontWeight="SemiBold"/>
-        <TextBlock Text="Search the latest cloud copy before loading new local sales files. The cloud copy contains branch operational data only; local accounts and credentials are never uploaded." Foreground="#BFDBFE" TextWrapping="Wrap" Margin="0,4,0,10"/>
+        <TextBlock Text="Search the latest cloud copy for the selected branch before loading new local sales files. Admin must select one branch in Data scope; the cloud copy contains branch operational data only, never local accounts or credentials." Foreground="#BFDBFE" TextWrapping="Wrap" Margin="0,4,0,10"/>
         <WrapPanel>
          <Button Content="Search cloud snapshot" Padding="14,7" Margin="0,0,8,0" Click="SearchBranchCloudSnapshot_Click"/>
          <Button x:Name="DownloadBranchCloudButton" Content="Download cloud copy" Padding="14,7" Margin="0,0,8,0" IsEnabled="False" Click="DownloadBranchCloudSnapshot_Click"/>

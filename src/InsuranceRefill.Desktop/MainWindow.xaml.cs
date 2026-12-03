@@ -68,6 +68,7 @@ public partial class MainWindow : Window
  public MainWindow()
  {
   InitializeComponent();
+  AppVersionText.Text=$"Version {DesktopUpdateService.GetInstalledVersion()}";
   Loaded+=MainWindow_Loaded;
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
@@ -139,6 +140,8 @@ public partial class MainWindow : Window
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
     _settingBranchScope=false;
     ManageUsersButton.Visibility=Visibility.Visible;
+    BranchCloudSnapshotPanel.Visibility=Visibility.Visible;
+    BranchCloudSnapshotStatusText.Text="Select one branch in Data scope, then search for its cloud snapshot.";
    }
    else
    {
@@ -150,7 +153,7 @@ public partial class MainWindow : Window
     MasterManagerPanel.Visibility=Visibility.Collapsed;
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
-    DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
+    DatabaseSafetyPanel.Visibility=Visibility.Visible;
     BranchCloudSnapshotPanel.Visibility=Visibility.Visible;
    }
    await RefreshSalesRangeAsync();
@@ -165,6 +168,12 @@ public partial class MainWindow : Window
  private async void BranchScope_SelectionChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
  {
   if(_settingBranchScope||_workspace is null||string.IsNullOrWhiteSpace(MonthTextBox.Text))return;
+  _remoteBranchSnapshot=null;
+  DownloadBranchCloudButton.IsEnabled=false;
+  if(_session?.Role=="admin")
+   BranchCloudSnapshotStatusText.Text=string.IsNullOrWhiteSpace(CurrentBranchScope)
+    ?"Select one branch (not All Branches) to manage its cloud snapshot."
+    :$"Selected branch: {CurrentBranchScope}. Search to check its cloud snapshot.";
   try{await LoadCalendarAsync();await RefreshSalesRangeAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
  }
  private async void ManageUsers_Click(object sender,RoutedEventArgs e)
@@ -205,15 +214,34 @@ public partial class MainWindow : Window
   return (_firebaseClient,_cloudIdentity);
  }
 
+ private string GetCloudSnapshotBranch()
+ {
+  if(_session is null)throw new InvalidOperationException("You are not signed in.");
+  if(_session.Role=="admin")
+  {
+   var selected=CurrentBranchScope;
+   if(string.IsNullOrWhiteSpace(selected))
+    throw new InvalidOperationException("Select one branch in Data scope. Cloud snapshot operations cannot target All Branches.");
+   return selected.Trim();
+  }
+  if(_session.Role=="user"||_session.Role=="branch")
+  {
+   if(string.IsNullOrWhiteSpace(_session.Branch))
+    throw new InvalidOperationException("The signed-in branch account has no assigned branch.");
+   return _session.Branch.Trim();
+  }
+  throw new UnauthorizedAccessException("This account cannot manage branch cloud snapshots.");
+ }
+
  private async void SearchBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_branchCloud is null)return;
   try
   {
-   if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Select a branch account to use branch cloud snapshots.";return;}
+   var branch=GetCloudSnapshotBranch();
    BranchCloudSnapshotStatusText.Text="Checking the latest cloud snapshot...";
    var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
    if(_remoteBranchSnapshot is null)
    {
     DownloadBranchCloudButton.IsEnabled=false;
@@ -222,14 +250,14 @@ public partial class MainWindow : Window
    }
    DownloadBranchCloudButton.IsEnabled=true;
    BranchCloudSnapshotStatusText.Text=$"Cloud snapshot found: version {_remoteBranchSnapshot.Version}, {_remoteBranchSnapshot.SizeBytes/1024d:N1} KB, updated {_remoteBranchSnapshot.UpdatedAt} by {_remoteBranchSnapshot.UpdatedBy}.";
-   var state=await _branchCloud.GetStateAsync(_session.Branch);
+   var state=await _branchCloud.GetStateAsync(branch);
    if(state is null)
    {
-    var localRange=await _workspace!.GetSalesDataRangeAsync(_session.Branch);
+    var localRange=await _workspace!.GetSalesDataRangeAsync(branch);
     if(localRange.LineCount==0&&MessageBox.Show(
        "A cloud snapshot exists for this branch and this device has no local sales data. Download the cloud copy now?",
        "Cloud snapshot found",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
-      await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+      await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity,branch);
    }
   }
   catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
@@ -241,25 +269,26 @@ public partial class MainWindow : Window
   if(_session is null||_branchCloud is null)return;
   try
   {
+   var branch=GetCloudSnapshotBranch();
    var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
    if(_remoteBranchSnapshot is null){DownloadBranchCloudButton.IsEnabled=false;BranchCloudSnapshotStatusText.Text="No cloud snapshot exists.";return;}
    var answer=MessageBox.Show(
     "Download the cloud copy for this branch? Existing local branch sales, Follow Up, status overrides and saved prescription snapshots will be replaced by the cloud copy. A safety backup is created first.",
     "Download cloud copy",MessageBoxButton.YesNo,MessageBoxImage.Warning);
    if(answer!=MessageBoxResult.Yes)return;
-   await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+   await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity,branch);
   }
   catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
   catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud download failed: {ex.Message}";}
  }
 
- private async Task DownloadBranchCloudSnapshotCoreAsync(FirebaseRestClient firebase,FirebaseIdentity identity)
+ private async Task DownloadBranchCloudSnapshotCoreAsync(FirebaseRestClient firebase,FirebaseIdentity identity,string branch)
  {
-  if(_session is null||_branchCloud is null||_remoteBranchSnapshot is null)return;
+  if(_branchCloud is null||_remoteBranchSnapshot is null)return;
   BranchCloudSnapshotStatusText.Text="Downloading and validating the cloud snapshot...";
   await _branchCloud.DownloadRemoteAsync(firebase,_remoteBranchSnapshot,identity.IdToken);
-  _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(firebase,_session.Branch,identity.IdToken);
+  _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(firebase,branch,identity.IdToken);
   await RefreshSalesRangeAsync();
   await LoadCalendarAsync();
   BranchCloudSnapshotStatusText.Text=$"Cloud snapshot downloaded successfully. Version {_remoteBranchSnapshot?.Version}. Local branch data is now aligned with the cloud copy.";
@@ -271,15 +300,15 @@ public partial class MainWindow : Window
   if(_session is null||_workspace is null||_branchCloud is null)return;
   try
   {
-   if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Branch cloud synchronization requires a branch account.";return;}
+   var branch=GetCloudSnapshotBranch();
    var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
-   var local=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
-   var state=await _branchCloud.GetStateAsync(_session.Branch);
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   var local=await _branchCloud.CreateSnapshotPackageAsync(branch);
+   var state=await _branchCloud.GetStateAsync(branch);
 
    if(_remoteBranchSnapshot is null)
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,branch,connection.Identity.IdToken,CurrentUser);
     _remoteBranchSnapshot=uploaded;
     BranchCloudSnapshotStatusText.Text=$"Local branch database uploaded as cloud version {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
@@ -295,7 +324,7 @@ public partial class MainWindow : Window
 
    if(state is not null&&string.Equals(state.BaseCloudVersion,_remoteBranchSnapshot.Version,StringComparison.Ordinal))
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,branch,connection.Identity.IdToken,CurrentUser);
     _remoteBranchSnapshot=uploaded;
     BranchCloudSnapshotStatusText.Text=$"Local changes uploaded successfully as cloud version {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
@@ -304,23 +333,23 @@ public partial class MainWindow : Window
 
    if(state is not null&&string.Equals(state.LastLocalHash,local.Sha256,StringComparison.OrdinalIgnoreCase))
    {
-    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity,branch);
     return;
    }
 
    var baseVersion=state?.BaseCloudVersion??"(none)";
-   var dialog=new BranchCloudConflictDialog(_session.Branch,_remoteBranchSnapshot.Version,baseVersion){Owner=this};
+   var dialog=new BranchCloudConflictDialog(branch,_remoteBranchSnapshot.Version,baseVersion){Owner=this};
    dialog.ShowDialog();
    if(dialog.Choice==BranchCloudConflictChoice.ReplaceCloud)
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,branch,connection.Identity.IdToken,CurrentUser);
     _remoteBranchSnapshot=uploaded;
     BranchCloudSnapshotStatusText.Text=$"Conflict resolved by replacing the cloud copy with this device. New cloud version: {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
    }
    else if(dialog.Choice==BranchCloudConflictChoice.DownloadCloud)
    {
-    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity,branch);
     BranchCloudSnapshotStatusText.Text+=" Local synchronization was cancelled after downloading the cloud version.";
    }
    else
@@ -1236,7 +1265,7 @@ public partial class MainWindow : Window
 
  private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
+  if(_database is null||_session is null)return;
   var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save database backup"};
   if(dialog.ShowDialog()!=true)return;
   try{await _database.BackupToAsync(dialog.FileName);StatusText.Text=$"Database backup created: {dialog.FileName}";}
@@ -1244,7 +1273,7 @@ public partial class MainWindow : Window
  }
  private async void RestoreDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
+  if(_database is null||_session is null)return;
   var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select database backup"};
   if(dialog.ShowDialog()!=true)return;
   if(MessageBox.Show("Restore this backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;

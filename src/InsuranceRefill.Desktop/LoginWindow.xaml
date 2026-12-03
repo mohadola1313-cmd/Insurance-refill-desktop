@@ -14,7 +14,10 @@
      <TextBlock Text="Secure local access" Foreground="White" FontSize="17" FontWeight="SemiBold"/>
      <TextBlock Text="Your data stays in your local database and access is controlled by your account role." Foreground="#B8C7D9" FontSize="13" Margin="0,8,0,0" TextWrapping="Wrap"/>
     </StackPanel>
-    <TextBlock Grid.Row="1" Text="Developed by Mohamed Adel" Foreground="#9FB1C8" FontSize="12"/>
+    <StackPanel Grid.Row="1" Orientation="Horizontal">
+     <TextBlock Text="Developed by Mohamed Adel" Foreground="#9FB1C8" FontSize="12"/>
+     <TextBlock x:Name="LoginAppVersionText" Text="Version" Foreground="#93C5FD" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0"/>
+    </StackPanel>
    </Grid>
   </Border>
   <Grid Grid.Column="1" Margin="48">
