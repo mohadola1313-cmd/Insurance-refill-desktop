@@ -19,7 +19,7 @@ public sealed class Database
   CREATE TABLE IF NOT EXISTS MilkCodes(Code TEXT PRIMARY KEY,Description TEXT NULL,UpdatedAt TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS PurchaseLines(
    PurchaseLineKey TEXT PRIMARY KEY,InvoiceKey TEXT NOT NULL DEFAULT '',MembershipId TEXT NOT NULL,FullTrxTime TEXT NOT NULL,
-   Branch TEXT NOT NULL,ItemCode TEXT NOT NULL,Description TEXT NOT NULL DEFAULT '',Quantity REAL NOT NULL,
+   Branch TEXT NOT NULL,ItemCode TEXT NOT NULL,Description TEXT NOT NULL DEFAULT '',NphiesPayerCode TEXT NOT NULL DEFAULT '',Quantity REAL NOT NULL,
    PreNetValue REAL NOT NULL DEFAULT 0,ReceiptNumber TEXT NOT NULL DEFAULT '',TrxMonth TEXT NOT NULL DEFAULT '',
    TrxDate TEXT NOT NULL DEFAULT '',TrxTime TEXT NOT NULL DEFAULT '',LoyaltyName TEXT NOT NULL DEFAULT '',
    LoyaltyPhone TEXT NOT NULL DEFAULT '',SourceFile TEXT NOT NULL DEFAULT '',IsMilk INTEGER NOT NULL DEFAULT 0,
@@ -61,6 +61,7 @@ public sealed class Database
   await cmd.ExecuteNonQueryAsync(ct);
   string[][] columns=[
    ["PurchaseLines","InvoiceKey","TEXT NOT NULL DEFAULT ''"],["PurchaseLines","Description","TEXT NOT NULL DEFAULT ''"],
+   ["PurchaseLines","NphiesPayerCode","TEXT NOT NULL DEFAULT ''"],
    ["PurchaseLines","PreNetValue","REAL NOT NULL DEFAULT 0"],["PurchaseLines","ReceiptNumber","TEXT NOT NULL DEFAULT ''"],
    ["PurchaseLines","TrxMonth","TEXT NOT NULL DEFAULT ''"],["PurchaseLines","TrxDate","TEXT NOT NULL DEFAULT ''"],
    ["PurchaseLines","TrxTime","TEXT NOT NULL DEFAULT ''"],["PurchaseLines","LoyaltyName","TEXT NOT NULL DEFAULT ''"],
