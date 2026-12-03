@@ -141,7 +141,7 @@ public partial class MainWindow : Window
  {
   if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
-  var window=new UserManagementWindow(_authService){Owner=this};window.ShowDialog();
+  var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
   var branches=await _workspace.GetBranchesAsync();
   _settingBranchScope=true;
   BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
