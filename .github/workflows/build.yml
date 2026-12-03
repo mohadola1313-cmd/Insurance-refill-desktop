@@ -19,8 +19,16 @@ jobs:
       - name: Install and test Firebase authentication backend
         shell: pwsh
         run: |
-          npm install --prefix functions --no-audit --no-fund
-          npm test --prefix functions
+          Push-Location functions
+          try {
+            npm install --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Firebase backend npm install failed with exit code $LASTEXITCODE." }
+            npm test
+            if ($LASTEXITCODE -ne 0) { throw "Firebase backend tests failed with exit code $LASTEXITCODE." }
+          }
+          finally {
+            Pop-Location
+          }
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
