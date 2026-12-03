@@ -91,7 +91,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             {
                 if(attempt<3){await Task.Delay(TimeSpan.FromMilliseconds(250*attempt),ct);continue;}
                 var contentType=response.Content.Headers.ContentType?.ToString()??"(missing)";
-                throw new InvalidOperationException($"{operation} returned HTTP {(int)response.StatusCode} with an empty body after 3 attempts. Content-Type: {contentType}. Endpoint: {url}. Check Firebase project configuration, proxy/firewall inspection, and retry.");
+                throw new InvalidOperationException($"{operation} returned HTTP {(int)response.StatusCode} with an empty response body after 3 attempts. Content-Type: {contentType}. Endpoint: {url}. Check Firebase project configuration, proxy/firewall inspection, and retry.");
             }
             return ParseJsonObject(body,operation);
         }
