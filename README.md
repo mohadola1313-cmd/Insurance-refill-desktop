@@ -48,6 +48,12 @@ The local database is stored at:
 
 `%LOCALAPPDATA%\InsuranceRefill\insurance-refill.db`
 
+## Version 1.0.13 updater reliability
+
+- Fixes safe patch replacement when Windows temporarily locks an application file.
+- Adds a locked-file retry integration test and verifies direct incremental patches from 1.0.8 through 1.0.12.
+- Existing user data, SQLite databases and local files remain outside the patch payload.
+
 ## Version 1.0.7 test changes
 
 - Update downloads use unique per-attempt temporary and final filenames to avoid collisions with a previously opened or locked patch file.

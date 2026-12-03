@@ -1,5 +1,5 @@
 #define MyAppName "Insurance Refill"
-#define MyAppVersion "1.0.12"
+#define MyAppVersion "1.0.13"
 #define MyAppPublisher "Mohamed Adel"
 #define MyAppExeName "InsuranceRefill.Desktop.exe"
 
@@ -43,5 +43,5 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Insurance Refill"; Flags
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '1.0.12', False);
+    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '1.0.13', False);
 end;
