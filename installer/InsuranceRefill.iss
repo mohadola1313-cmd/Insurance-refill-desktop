@@ -43,5 +43,5 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Insurance Refill"; Flags
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '1.0.8', False);
+    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '1.0.9', False);
 end;
