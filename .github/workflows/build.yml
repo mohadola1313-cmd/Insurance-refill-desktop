@@ -1,5 +1,5 @@
 name: Build Windows Desktop
-# Branch cloud snapshot validation build - individual SQL statements
+# Branch cloud snapshot validation build - WAL checkpoint fix
 on:
   push:
     branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot ]
