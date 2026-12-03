@@ -1150,11 +1150,11 @@ public sealed class RefillCoreTests
     Sale("2026-10-02","002",1m,10m,"range-day-two") with { NphiesPayerCode="PAYER-02" }
    },true);
    var workspace=new RefillWorkspaceService(db);
-   var period=await workspace.GetDueExploreSnapshotAsync("2026-10-29","2026-10-30");
+   var period=await workspace.GetDueExplorePeriodSnapshotAsync("2026-10-29","2026-10-30");
    Assert.Equal(2,period.Count);
    Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-29"&&line.NphiesPayerCode=="PAYER-01");
    Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-30"&&line.NphiesPayerCode=="PAYER-02");
-   await Assert.ThrowsAsync<ArgumentException>(()=>workspace.GetDueExploreSnapshotAsync("2026-10-30","2026-10-29"));
+   await Assert.ThrowsAsync<ArgumentException>(()=>workspace.GetDueExplorePeriodSnapshotAsync("2026-10-30","2026-10-29"));
   }
   finally{DeleteDb(path);}
  }
