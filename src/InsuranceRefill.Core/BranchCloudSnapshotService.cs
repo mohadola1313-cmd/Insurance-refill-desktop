@@ -57,7 +57,7 @@ public sealed class BranchCloudSnapshotService(Database database)
         {
             await _database.BackupToAsync(dbPath,ct);
             await SanitizeSnapshotDatabaseAsync(dbPath,branch,ct);
-            await using(var input=new FileStream(dbPath,FileMode.Open,FileAccess.Read,FileShare.Read))
+            await using(var input=new FileStream(dbPath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
             await using(var output=new FileStream(packagePath,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             await using(var gzip=new GZipStream(output,CompressionLevel.Optimal))
                 await input.CopyToAsync(gzip,ct);
