@@ -67,6 +67,23 @@ jobs:
         shell: pwsh
         run: |
           ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.9 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.9 -ToVersion 1.0.10 -OutputDirectory ./artifacts/patch-1.0.9
+      - name: Verify 1.0.8 patch bootstraps the versioned updater
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip")
+          try {
+            $entry = $patch.GetEntry("patch.json")
+            if ($null -eq $entry) { throw "Patch manifest is missing." }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.10.exe" })
+            if ($bootstrap.Count -ne 1) {
+              throw "The 1.0.8 patch must contain exactly one versioned updater bootstrap executable."
+            }
+            Write-Host "Verified patch contains $($bootstrap[0].path)."
+          }
+          finally { $patch.Dispose() }
       - name: Create SHA-256 verification files
         shell: pwsh
         run: |
