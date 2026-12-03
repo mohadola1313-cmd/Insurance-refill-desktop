@@ -1,0 +1,9 @@
+name: Build Windows Desktop
+on:
+  workflow_dispatch:
+jobs:
+  dispatch-placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Manual dispatch entry point
+        run: echo "Select the feature branch to run its full build and publish workflow."
