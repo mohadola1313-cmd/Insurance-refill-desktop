@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -130,6 +131,8 @@ internal sealed class DesktopUpdateService
             UseShellExecute = true,
             Verb = "runas"
         };
-        Process.Start(start) ?? throw new InvalidOperationException("Windows could not start the patch updater.");
+        var process = Process.Start(start);
+        if (process is null)
+            throw new InvalidOperationException("Windows could not start the patch updater.");
     }
 }
