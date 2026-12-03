@@ -89,6 +89,7 @@ public sealed class BranchCloudSnapshotService(Database database)
             await using(var gzip=new GZipStream(input,CompressionMode.Decompress))
             await using(var output=new FileStream(dbPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 await gzip.CopyToAsync(output,ct);
+            await EnsureSnapshotSchemaAsync(dbPath,ct);
             await ValidateSnapshotDatabaseAsync(dbPath,branch,ct);
 
             var safety=Path.Combine(
@@ -198,6 +199,24 @@ public sealed class BranchCloudSnapshotService(Database database)
         await checkpoint.ExecuteNonQueryAsync(ct);
         checkpoint.CommandText="PRAGMA journal_mode=DELETE;";
         await checkpoint.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task EnsureSnapshotSchemaAsync(string dbPath,CancellationToken ct)
+    {
+        await using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,ForeignKeys=true}.ToString());
+        await c.OpenAsync(ct);
+        var check=c.CreateCommand();
+        check.CommandText="PRAGMA table_info(PurchaseLines);";
+        var hasPayerCode=false;
+        await using(var rd=await check.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))
+                if(string.Equals(rd.GetString(1),"NphiesPayerCode",StringComparison.OrdinalIgnoreCase)){hasPayerCode=true;break;}
+        if(!hasPayerCode)
+        {
+            var alter=c.CreateCommand();
+            alter.CommandText="ALTER TABLE PurchaseLines ADD COLUMN NphiesPayerCode TEXT NOT NULL DEFAULT '';"; 
+            await alter.ExecuteNonQueryAsync(ct);
+        }
     }
 
     private async Task ValidateSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
