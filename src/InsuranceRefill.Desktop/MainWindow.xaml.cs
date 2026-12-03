@@ -152,12 +152,15 @@ public partial class MainWindow : Window
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
+  var syncStage="Loading Firebase configuration";
   try
   {
    var options=FirebaseDesktopOptions.Load();
    var firebase=new FirebaseRestClient(options);
+   syncStage="Opening Firebase Admin/branch sign-in";
    var signIn=new CloudSignInWindow(firebase,_session.Role,_session.Branch){Owner=this};
    if(signIn.ShowDialog()!=true||signIn.Identity is null)return;
+   syncStage="Preparing central reference service";
    var sync=new CentralReferenceSyncService(firebase);
 
    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
@@ -165,6 +168,7 @@ public partial class MainWindow : Window
     AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
+    syncStage="Reading local Master and Milk references";
     var master=await _masterManager.GetCurrentAsync();
     var milk=await _milkManager.GetCurrentAsync();
     if(master.Count==0||milk.Count==0)
@@ -175,6 +179,7 @@ public partial class MainWindow : Window
     }
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
+    syncStage="Uploading central Master/Milk chunks and publishing release";
     var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
     CentralReferenceVersionText.Text=version;
     await CentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
@@ -184,10 +189,12 @@ public partial class MainWindow : Window
    else
    {
     StatusText.Text="Checking for the latest central reference release...";
+    syncStage="Downloading current Firestore release metadata and chunks";
     var snapshot=await sync.DownloadCurrentAsync(signIn.Identity.IdToken);
     if(snapshot is null)throw new InvalidOperationException("No central reference has been published yet. Ask the Admin to publish Master and Milk.");
     if(string.Equals(snapshot.Version,CentralReferenceVersionText.Text,StringComparison.Ordinal))return;
     if(MessageBox.Show($"Apply central reference version {snapshot.Version}?\nMaster: {snapshot.Master.Count:N0} codes\nMilk: {snapshot.Milk.Count:N0} codes\n\nBoth local reference tables will be replaced together. Sales history and Follow Up will remain untouched.","Download central reference",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    syncStage="Applying validated references to local SQLite";
     await sync.ApplyToLocalAsync(_database,snapshot);
     _milkCount=snapshot.Milk.Count;
     MasterSummaryText.Text=$"Central Master: {snapshot.Master.Count:N0} codes.";
@@ -199,8 +206,8 @@ public partial class MainWindow : Window
   }
   catch(Exception ex)
    {
-    StatusText.Text=$"Central reference sync failed: {ex.Message}";
-    MessageBox.Show($"Central reference synchronization could not be completed.\n\n{ex.Message}\n\nReview the details and retry. Downloaded references are validated before applying, and local updates are committed atomically.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
+    StatusText.Text=$"Central reference sync failed during: {syncStage}. {ex.Message}";
+    MessageBox.Show($"Central reference synchronization could not be completed.\n\nStage: {syncStage}\n\n{ex.Message}\n\nReview the details and retry. Downloaded references are validated before applying, and local updates are committed atomically.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
    }
  }
 
