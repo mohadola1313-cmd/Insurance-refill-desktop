@@ -786,23 +786,25 @@ public partial class MainWindow : Window
   {
    var first=g.First();
    return new ConclusionSummary(g.Key,first.MembershipId,first.LoyaltyPhone,first.LoyaltyName,first.TrxDate,
-    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)),colors[g.Key]);
+    first.EffectiveDueDate,first.InvoicePreNetSum,g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete",first.Notes??"",first.Action??"",g.Any(x=>!string.IsNullOrWhiteSpace(x.ModifiedDueDate)||!string.IsNullOrWhiteSpace(x.InvoiceModifiedDueDate)),colors[g.Key],first.NphiesPayerCode);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
  }
 
- private bool IsSnapshotForDueDate(string dueDate)=>
-  string.Equals(_snapshotDueDate,dueDate,StringComparison.Ordinal)&&
+ private bool IsSnapshotForPeriod(string fromDate,string toDate)=>
+  string.Equals(_snapshotFromDate,fromDate,StringComparison.Ordinal)&&
+  string.Equals(_snapshotToDate,toDate,StringComparison.Ordinal)&&
   string.Equals(_snapshotBranch,CurrentBranchScope,StringComparison.OrdinalIgnoreCase);
 
- private async Task LoadDueExploreSnapshotAsync(string dueDate)
+ private async Task LoadDueExploreSnapshotAsync(string fromDate,string toDate)
  {
   if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
-  var rows=await _workspace.GetDueExploreSnapshotAsync(dueDate,CurrentBranchScope);
+  var rows=await _workspace.GetDueExploreSnapshotAsync(fromDate,toDate,CurrentBranchScope);
   _exploreSnapshot.Replace(rows);
   _snapshotCompleteInvoices.Clear();
   foreach(var invoiceKey in rows.Select(row=>row.InvoiceKey).Distinct(StringComparer.Ordinal))
    _snapshotCompleteInvoices.Add(invoiceKey);
-  _snapshotDueDate=dueDate;
+  _snapshotFromDate=fromDate;
+  _snapshotToDate=toDate;
   _snapshotBranch=CurrentBranchScope;
  }
 
@@ -817,7 +819,7 @@ public partial class MainWindow : Window
   _allCards=groups.Select(g=>
   {
    var first=g.First();var status=g.All(x=>x.EffectiveStatus=="Complete")?"Complete":"Incomplete";
-   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate),invoiceColors[g.Key]);
+   return new InvoiceCardSummary(g.Key,first.MembershipId,first.LoyaltyName,first.LoyaltyPhone,first.EffectiveDueDate,status,first.Action??"",first.Notes??"",first.InvoicePreNetSum,!string.IsNullOrWhiteSpace(first.ModifiedDueDate)||!string.IsNullOrWhiteSpace(first.InvoiceModifiedDueDate),invoiceColors[g.Key],first.NphiesPayerCode);
   }).OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ToList();
   _cardsPageIndex=Math.Clamp(_cardsPageIndex,0,Math.Max(0,(_allCards.Count-1)/CardsPerPage));
   ShowCardsPage();
@@ -840,16 +842,16 @@ public partial class MainWindow : Window
   if(_workspace is null)return;
   try
   {
-   var due=SelectedDueDateText.Text;
-   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    throw new InvalidOperationException("Select a day in the calendar first.");
-   if(!IsSnapshotForDueDate(due))await LoadDueExploreSnapshotAsync(due);
+   var (fromDate,toDate)=GetSelectedExplorePeriod();
+   if(!IsSnapshotForPeriod(fromDate,toDate))await LoadDueExploreSnapshotAsync(fromDate,toDate);
+   _isMemberSearchView=false;
    decimal? min=ParseOptionalDecimal(MinValueTextBox.Text);decimal? max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due&&
+   var rows=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
+   ExplorePeriodText.Text=$"Explore period: {fromDate} → {toDate}";
    MainTabs.SelectedIndex=3;
-   StatusText.Text=$"Loaded all transactions due {due}, including completed lines.";
+   StatusText.Text=$"Loaded all transactions due from {fromDate} through {toDate}, including completed lines.";
   }
   catch(Exception ex){StatusText.Text=$"Details load failed: {ex.Message}";}
  }
@@ -861,7 +863,7 @@ public partial class MainWindow : Window
   {
    var rows=await _workspace.SearchMemberAsync(MemberSearchTextBox.Text,CurrentBranchScope);
    _exploreSnapshot.Replace(rows);_snapshotCompleteInvoices.Clear();
-   _snapshotDueDate=null;_snapshotBranch=CurrentBranchScope;
+   _snapshotFromDate=null;_snapshotToDate=null;_snapshotBranch=CurrentBranchScope;_isMemberSearchView=true;
    BindExploreRows(rows);SelectedDueDateText.Text="Member search";
    MainTabs.SelectedIndex=3;StatusText.Text=$"Search returned {rows.Count:N0} purchase lines.";
   }
