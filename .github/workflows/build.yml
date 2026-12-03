@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish public update release
-        if: github.ref == 'refs/heads/feature/explore-period-payer-local-backup-1.0.11'
+        if: github.ref == 'refs/heads/feature/explore-period-payer-local-backup-1.0.11' && github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.11
