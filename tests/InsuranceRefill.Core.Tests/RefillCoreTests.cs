@@ -36,7 +36,7 @@ public sealed class RefillCoreTests
    await source.InitializeAsync();await target.InitializeAsync();await SeedReferencesAsync(source);
    var importer=new ImportEngineService(source);
    await importer.ImportAsync(new[]{
-    Sale("2026-10-01","002",1m,10m,"branch one") with { Branch="B1" },
+    Sale("2026-10-01","002",1m,10m,"branch one") with { Branch="B1",NphiesPayerCode="PAYER-B1" },
     Sale("2026-10-02","002",2m,20m,"branch two") with { Branch="B2" }
    },true);
 
@@ -58,6 +58,7 @@ public sealed class RefillCoreTests
    var targetWorkspace=new RefillWorkspaceService(target);
    Assert.Equal(1,(await targetWorkspace.GetSalesDataRangeAsync("B1")).LineCount);
    Assert.Equal(0,(await targetWorkspace.GetSalesDataRangeAsync("B2")).LineCount);
+   Assert.Equal("PAYER-B1",Assert.Single(await targetWorkspace.SearchMemberAsync("MEM001","B1")).NphiesPayerCode);
 
    await using var check=await target.OpenAsync();
    var users=check.CreateCommand();users.CommandText="SELECT COUNT(*) FROM Users;";
@@ -1133,6 +1134,28 @@ public sealed class RefillCoreTests
   }
   finally{DeleteDb(path);}
   }
+
+ [Fact]
+ public async Task DueExploreSnapshotSupportsInclusiveDateRangeAndRetainsNphiesPayerCode()
+ {
+  var path=TempDb();var db=new Database(path);
+  try
+  {
+   await db.InitializeAsync();await SeedReferencesAsync(db);
+   var importer=new ImportEngineService(db);
+   await importer.ImportAsync(new[]{
+    Sale("2026-10-01","002",1m,10m,"range-day-one") with { NphiesPayerCode="PAYER-01" },
+    Sale("2026-10-02","002",1m,10m,"range-day-two") with { NphiesPayerCode="PAYER-02" }
+   },true);
+   var workspace=new RefillWorkspaceService(db);
+   var period=await workspace.GetDueExploreSnapshotAsync("2026-10-29","2026-10-30");
+   Assert.Equal(2,period.Count);
+   Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-29"&&line.NphiesPayerCode=="PAYER-01");
+   Assert.Contains(period,line=>line.EffectiveDueDate=="2026-10-30"&&line.NphiesPayerCode=="PAYER-02");
+   await Assert.ThrowsAsync<ArgumentException>(()=>workspace.GetDueExploreSnapshotAsync("2026-10-30","2026-10-29"));
+  }
+  finally{DeleteDb(path);}
+ }
 
  [Fact]
  public async Task MemberSearchFiltersInsideSqliteAndPreservesAllOriginalMatchingRules()
