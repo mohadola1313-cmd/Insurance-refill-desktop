@@ -10,6 +10,7 @@ internal static class Program
 {
     private const string AppProcessName = "InsuranceRefill.Desktop";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static bool _showDialogs = true;
     private static string _logPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InsuranceRefill", "Logs", "updater.log");
@@ -25,6 +26,7 @@ internal static class Program
                 if (string.Equals(args[i], "--log", StringComparison.OrdinalIgnoreCase))
                     _logPath = args[i + 1];
 
+            _showDialogs = !args.Contains("--no-dialog", StringComparer.OrdinalIgnoreCase);
             WriteLog("Updater process started.");
             WriteLog("Process path: " + (Environment.ProcessPath ?? "(unknown)"));
             WriteLog("Working directory: " + Environment.CurrentDirectory);
@@ -45,7 +47,7 @@ internal static class Program
             WriteLog("FATAL UPDATE ERROR: " + ex);
             try
             {
-                MessageBoxW(IntPtr.Zero,
+                if (_showDialogs) MessageBoxW(IntPtr.Zero,
                     "Insurance Refill could not complete the update." + Environment.NewLine + Environment.NewLine +
                     ex.Message + Environment.NewLine + Environment.NewLine +
                     "Diagnostic log:" + Environment.NewLine + _logPath,
