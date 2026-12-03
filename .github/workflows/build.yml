@@ -1,5 +1,5 @@
 name: Build Windows Desktop
-# Branch cloud snapshot validation build - detach transaction fix
+# Local account federation and automatic Firebase custom-auth validation
 on:
   push:
     branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot ]
@@ -11,6 +11,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Setup Node.js for Firebase authentication backend tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install and test Firebase authentication backend
+        shell: pwsh
+        run: |
+          npm install --prefix functions --no-audit --no-fund
+          npm test --prefix functions
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -23,22 +32,22 @@ jobs:
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
-      - name: Download version 1.0.3 baseline for incremental patch
+      - name: Download version 1.0.4 baseline for incremental patch
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
-          run-id: 47006308071
+          run-id: 47085755397
           github-token: ${{ github.token }}
-          path: artifacts/baseline-1.0.2
-      - name: Create incremental patch 1.0.3 to 1.0.4
+          path: artifacts/baseline-1.0.4
+      - name: Create incremental patch 1.0.4 to 1.0.5
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.4 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.3 -ToVersion 1.0.4 -OutputDirectory ./artifacts/patch
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.4 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.4 -ToVersion 1.0.5 -OutputDirectory ./artifacts/patch
       - name: Upload incremental patch
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patch-1.0.3-to-1.0.4
-          path: artifacts/patch/InsuranceRefill-Patch-1.0.3-to-1.0.4.zip
+          name: InsuranceRefill-Patch-1.0.4-to-1.0.5
+          path: artifacts/patch/InsuranceRefill-Patch-1.0.4-to-1.0.5.zip
           if-no-files-found: error
           retention-days: 14
       - name: Publish standalone patch updater
