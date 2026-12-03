@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace InsuranceRefill.Core;
 
-public sealed record FirebaseIdentity(string UserId,string Email,string IdToken,string RefreshToken,int ExpiresIn);
+public sealed record FirebaseIdentity(string UserId,string Email,string IdToken,string RefreshToken,int ExpiresIn,string Role="",string Branch="");
 public sealed record FirebaseCloudUserProfile(string Role,string Branch,bool Enabled);
 public sealed record FirestoreDocument(string Name,JsonObject Fields);
 
@@ -211,6 +211,104 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         }
         if(body.LongLength>10*1024*1024)throw new InvalidOperationException("The downloaded cloud snapshot exceeds the 10 MB safety limit.");
         return body;
+    }
+
+    public async Task<FirebaseIdentity> AuthenticateLocalUserAsync(
+        string userId,string password,string? bootstrapKey=null,CloudCredentialRecord? bootstrapAdmin=null,CancellationToken ct=default)
+    {
+        if(string.IsNullOrWhiteSpace(userId)||string.IsNullOrEmpty(password))
+            throw new ArgumentException("The local username and password are required for cloud authentication.");
+        var response=await PostAuthFunctionAsync("/login",new {userId,password},null,ct);
+        if(response.Status==HttpStatusCode.NotFound&&!string.IsNullOrWhiteSpace(bootstrapKey)&&bootstrapAdmin is not null)
+        {
+            response=await PostAuthFunctionAsync("/bootstrap-admin",new
+            {
+                bootstrapKey,userId=bootstrapAdmin.UserId,passwordHash=bootstrapAdmin.PasswordHash,
+                passwordSalt=bootstrapAdmin.PasswordSalt
+            },null,ct);
+            if(response.Status==HttpStatusCode.Conflict)
+                response=await PostAuthFunctionAsync("/login",new {userId,password},null,ct);
+            else if((int)response.Status is >=200 and <300)
+                FirebaseDesktopOptions.ClearBootstrapKey();
+        }
+        EnsureAuthSuccess(response.Status,response.Body,"Central account authentication");
+        var authResponse=ParseJsonObject(response.Body,"Central account authentication");
+        var customToken=ReadRequiredString(authResponse,"customToken","Central account authentication");
+        var user=authResponse["user"] as JsonObject;
+        var role=user?["role"]?.GetValue<string>()??"";
+        var branch=user?["branch"]?.GetValue<string>()??"";
+        return await SignInWithCustomTokenAsync(customToken,userId,role,branch,ct);
+    }
+
+    public async Task SyncLocalUsersAsync(string idToken,IReadOnlyList<CloudCredentialRecord> users,CancellationToken ct=default)
+    {
+        if(users.Count==0)throw new InvalidOperationException("The local account directory is empty; refusing to publish an empty user directory.");
+        var payload=new
+        {
+            users=users.Select(x=>new
+            {
+                userId=x.UserId,passwordHash=x.PasswordHash,passwordSalt=x.PasswordSalt,
+                role=x.Role,approval=x.Approval,branch=x.Branch
+            }).ToArray()
+        };
+        var response=await PostAuthFunctionAsync("/sync-users",payload,idToken,ct);
+        EnsureAuthSuccess(response.Status,response.Body,"Central account directory synchronization");
+    }
+
+    public async Task<FirebaseIdentity> RefreshIdentityAsync(FirebaseIdentity current,CancellationToken ct=default)
+    {
+        if(string.IsNullOrWhiteSpace(current.RefreshToken))
+            throw new InvalidOperationException("The cloud session has no refresh token. Sign out and sign in again.");
+        var url=$"https://securetoken.googleapis.com/v1/token?key={Uri.EscapeDataString(options.ApiKey)}";
+        using var request=new HttpRequestMessage(HttpMethod.Post,url)
+        {
+            Content=new FormUrlEncodedContent(new Dictionary<string,string>
+            {
+                ["grant_type"]="refresh_token",["refresh_token"]=current.RefreshToken
+            })
+        };
+        using var response=await SendRequestAsync(request,ct,"Firebase session refresh");
+        var body=await response.Content.ReadAsStringAsync(ct);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firebase session refresh failed: {FriendlyError(body,response.StatusCode)}");
+        var root=ParseJsonObject(body,"Firebase session refresh");
+        var idToken=ReadRequiredString(root,"id_token","Firebase session refresh");
+        var refreshToken=ReadRequiredString(root,"refresh_token","Firebase session refresh");
+        var expires=ReadOptionalString(root,"expires_in");
+        return new FirebaseIdentity(ReadRequiredString(root,"user_id","Firebase session refresh"),current.Email,idToken,refreshToken,
+            int.TryParse(expires,out var seconds)?seconds:3600,current.Role,current.Branch);
+    }
+
+    private async Task<FirebaseIdentity> SignInWithCustomTokenAsync(string customToken,string localUserId,string role,string branch,CancellationToken ct)
+    {
+        var url=$"https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key={Uri.EscapeDataString(options.ApiKey)}";
+        using var request=new HttpRequestMessage(HttpMethod.Post,url){Content=Json(new {token=customToken,returnSecureToken=true})};
+        using var response=await SendRequestAsync(request,ct,"Firebase custom-token sign-in");
+        var body=await response.Content.ReadAsStringAsync(ct);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firebase custom-token sign-in failed: {FriendlyError(body,response.StatusCode)}");
+        var root=ParseJsonObject(body,"Firebase custom-token sign-in");
+        var uid=ReadRequiredString(root,"localId","Firebase custom-token sign-in");
+        return new FirebaseIdentity(uid,localUserId,ReadRequiredString(root,"idToken","Firebase custom-token sign-in"),
+            ReadRequiredString(root,"refreshToken","Firebase custom-token sign-in"),
+            int.TryParse(ReadOptionalString(root,"expiresIn"),out var seconds)?seconds:3600,role,branch);
+    }
+
+    private async Task<(HttpStatusCode Status,string Body)> PostAuthFunctionAsync(string path,object payload,string? idToken,CancellationToken ct)
+    {
+        var baseUrl=options.AuthFunctionUrl;
+        if(string.IsNullOrWhiteSpace(baseUrl))throw new InvalidOperationException("Central authentication endpoint is not configured.");
+        using var request=new HttpRequestMessage(HttpMethod.Post,baseUrl.TrimEnd('/')+path){Content=Json(payload)};
+        if(!string.IsNullOrWhiteSpace(idToken))request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
+        using var response=await SendRequestAsync(request,ct,"Central authentication service");
+        return(response.StatusCode,await response.Content.ReadAsStringAsync(ct));
+    }
+
+    private static void EnsureAuthSuccess(HttpStatusCode status,string body,string operation)
+    {
+        if((int)status is >=200 and <300)return;
+        string message;
+        try{message=JsonNode.Parse(body)?["error"]?.GetValue<string>()??$"HTTP {(int)status} ({status}).";}
+        catch{message=FriendlyError(body,status);}
+        throw new InvalidOperationException($"{operation} failed: {message}");
     }
 
     private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request,CancellationToken ct,string operation)

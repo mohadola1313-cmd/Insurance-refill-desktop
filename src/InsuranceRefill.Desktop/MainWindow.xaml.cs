@@ -43,6 +43,7 @@ public partial class MainWindow : Window
  private FirebaseRestClient? _firebaseClient;
  private FirebaseIdentity? _cloudIdentity;
  private DateTimeOffset _cloudIdentityExpiresAt;
+ private string? _cloudAuthError;
  private BranchCloudSnapshotInfo? _remoteBranchSnapshot;
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
@@ -93,6 +94,25 @@ public partial class MainWindow : Window
    var login=new LoginWindow(_authService){Owner=this};
    if(login.ShowDialog()!=true||login.Session is null){Close();return;}
    _session=login.Session;
+   var localLoginPassword=login.PasswordForCloud;
+   login.ClearCloudPassword();
+   try
+   {
+    var firebaseOptions=FirebaseDesktopOptions.Load();
+    _firebaseClient=new FirebaseRestClient(firebaseOptions);
+    var localCredentials=await _authService.GetCloudCredentialsAsync();
+    var bootstrapAdmin=string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase)
+      ?localCredentials.FirstOrDefault(x=>string.Equals(x.UserId,_session.UserId,StringComparison.OrdinalIgnoreCase)&&string.Equals(x.Role,"admin",StringComparison.OrdinalIgnoreCase))
+      :null;
+    _cloudIdentity=login.CloudIdentity??await _firebaseClient.AuthenticateLocalUserAsync(
+      _session.UserId,localLoginPassword,firebaseOptions.BootstrapKey,bootstrapAdmin);
+    _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
+    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+      await _firebaseClient.SyncLocalUsersAsync(_cloudIdentity.IdToken,localCredentials);
+    _cloudAuthError=null;
+   }
+   catch(Exception cloudEx){_cloudAuthError=cloudEx.Message;}
+   finally{localLoginPassword=string.Empty;}
 
    _masterManager=new MasterManagerService(_database);
    _milkManager=new MilkManagerService(_database);
@@ -134,7 +154,9 @@ public partial class MainWindow : Window
    }
    await RefreshSalesRangeAsync();
    await LoadCalendarAsync();
-   StatusText.Text="Database ready. Data access is restricted to the signed-in account's authorized scope.";
+   StatusText.Text=_cloudAuthError is null
+    ?"Database ready. Local sign-in is connected to the central cloud identity."
+    :$"Local database ready. Cloud authentication is unavailable: {_cloudAuthError}";
   }
   catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}
  }
@@ -149,6 +171,16 @@ public partial class MainWindow : Window
   if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
   var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
+  if(_firebaseClient is not null&&_cloudIdentity is not null)
+  {
+   try
+   {
+    var cloud=await GetCloudConnectionAsync();
+    await cloud.Firebase.SyncLocalUsersAsync(cloud.Identity.IdToken,await _authService.GetCloudCredentialsAsync());
+    _cloudAuthError=null;
+   }
+   catch(Exception ex){_cloudAuthError=ex.Message;StatusText.Text=$"User changes were saved locally, but cloud account synchronization failed: {ex.Message}";}
+  }
   var branches=await _workspace.GetBranchesAsync();
   _settingBranchScope=true;
   BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -156,20 +188,19 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
- private async Task<(FirebaseRestClient Firebase,FirebaseIdentity Identity)> GetBranchCloudConnectionAsync()
+ private async Task<(FirebaseRestClient Firebase,FirebaseIdentity Identity)> GetCloudConnectionAsync()
  {
   if(_session is null)throw new InvalidOperationException("You are not signed in.");
-  if(_session.Role!="user"&&_session.Role!="branch")throw new InvalidOperationException("Branch cloud snapshot sync is available only for a branch account.");
-  if(string.IsNullOrWhiteSpace(_session.Branch))throw new InvalidOperationException("The signed-in account has no branch.");
-  if(_firebaseClient is not null&&_cloudIdentity is not null&&DateTimeOffset.UtcNow<_cloudIdentityExpiresAt.AddMinutes(-2))
-   return (_firebaseClient,_cloudIdentity);
-
-  var options=FirebaseDesktopOptions.Load();
-  _firebaseClient=new FirebaseRestClient(options);
-  var signIn=new CloudSignInWindow(_firebaseClient,_session.Role,_session.Branch){Owner=this};
-  if(signIn.ShowDialog()!=true||signIn.Identity is null)throw new OperationCanceledException("Cloud sign-in was cancelled.");
-  _cloudIdentity=signIn.Identity;
-  _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
+  if((_session.Role=="user"||_session.Role=="branch")&&string.IsNullOrWhiteSpace(_session.Branch))
+   throw new InvalidOperationException("The signed-in account has no branch.");
+  if(_firebaseClient is null)_firebaseClient=new FirebaseRestClient(FirebaseDesktopOptions.Load());
+  if(_cloudIdentity is null)
+   throw new InvalidOperationException("Automatic cloud authentication did not complete after local sign-in. "+(_cloudAuthError??"Sign out and sign in again."));
+  if(DateTimeOffset.UtcNow>=_cloudIdentityExpiresAt.AddMinutes(-2))
+  {
+   _cloudIdentity=await _firebaseClient.RefreshIdentityAsync(_cloudIdentity);
+   _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
+  }
   return (_firebaseClient,_cloudIdentity);
  }
 
@@ -180,7 +211,7 @@ public partial class MainWindow : Window
   {
    if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Select a branch account to use branch cloud snapshots.";return;}
    BranchCloudSnapshotStatusText.Text="Checking the latest cloud snapshot...";
-   var connection=await GetBranchCloudConnectionAsync();
+   var connection=await GetCloudConnectionAsync();
    _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
    if(_remoteBranchSnapshot is null)
    {
@@ -209,7 +240,7 @@ public partial class MainWindow : Window
   if(_session is null||_branchCloud is null)return;
   try
   {
-   var connection=await GetBranchCloudConnectionAsync();
+   var connection=await GetCloudConnectionAsync();
    _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
    if(_remoteBranchSnapshot is null){DownloadBranchCloudButton.IsEnabled=false;BranchCloudSnapshotStatusText.Text="No cloud snapshot exists.";return;}
    var answer=MessageBox.Show(
@@ -240,7 +271,7 @@ public partial class MainWindow : Window
   try
   {
    if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Branch cloud synchronization requires a branch account.";return;}
-   var connection=await GetBranchCloudConnectionAsync();
+   var connection=await GetCloudConnectionAsync();
    _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
    var local=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
    var state=await _branchCloud.GetStateAsync(_session.Branch);
@@ -308,9 +339,9 @@ public partial class MainWindow : Window
   {
    var options=FirebaseDesktopOptions.Load();
    var firebase=new FirebaseRestClient(options);
-   syncStage="Opening Firebase Admin/branch sign-in";
-   var signIn=new CloudSignInWindow(firebase,_session.Role,_session.Branch){Owner=this};
-   if(signIn.ShowDialog()!=true||signIn.Identity is null)return;
+   syncStage="Using the authenticated local account's central cloud session";
+   var connection=await GetCloudConnectionAsync();
+   firebase=connection.Firebase;
    syncStage="Preparing central reference service";
    var sync=new CentralReferenceSyncService(firebase);
 
@@ -331,7 +362,7 @@ public partial class MainWindow : Window
     if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     StatusText.Text="Publishing versioned Master and Milk reference data...";
     syncStage="Uploading central Master/Milk chunks and publishing release";
-    var version=await sync.PublishAsync(master,milk,signIn.Identity.IdToken,_session.UserId);
+    var version=await sync.PublishAsync(master,milk,connection.Identity.IdToken,_session.UserId);
     CentralReferenceVersionText.Text=version;
     await CentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
     StatusText.Text=$"Central reference published successfully. Version: {version}.";
@@ -341,7 +372,7 @@ public partial class MainWindow : Window
    {
     StatusText.Text="Checking for the latest central reference release...";
     syncStage="Downloading current Firestore release metadata and chunks";
-    var snapshot=await sync.DownloadCurrentAsync(signIn.Identity.IdToken);
+    var snapshot=await sync.DownloadCurrentAsync(connection.Identity.IdToken);
     if(snapshot is null)throw new InvalidOperationException("No central reference has been published yet. Ask the Admin to publish Master and Milk.");
     if(string.Equals(snapshot.Version,CentralReferenceVersionText.Text,StringComparison.Ordinal))return;
     if(MessageBox.Show($"Apply central reference version {snapshot.Version}?\nMaster: {snapshot.Master.Count:N0} codes\nMilk: {snapshot.Milk.Count:N0} codes\n\nBoth local reference tables will be replaced together. Sales history and Follow Up will remain untouched.","Download central reference",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;

@@ -10,7 +10,7 @@ service cloud.firestore {
     }
 
     function enabledUser() {
-      return signedIn()
+      return customSignedIn()
         && exists(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid))
         && userProfile().enabled == true;
     }

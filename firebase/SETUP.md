@@ -1,78 +1,96 @@
-# Central Firebase project for Insurance Refill Desktop
+# Insurance Refill Desktop — Firebase setup
 
-This Firebase project is intentionally separate from the legacy Apps Script portal. Do not reuse the legacy project's project ID, API key, service account, Firestore database, or security rules.
+This project uses the dedicated Firebase project insurance-refill-desktop-a6c63. Do not reuse the legacy Apps Script project's Firebase configuration.
 
-## 1. Create the new project
+## 1. Required Firebase services and billing
 
-1. Open https://console.firebase.google.com/ and create a new project, for example `insurance-refill-desktop-central`.
-2. Add a Web app to the project. The Web app registration is used only to obtain the Firebase project's public Web API key; it does not create a website.
-3. In **Authentication → Sign-in method**, enable **Email/Password**.
-4. In **Firestore Database**, create the default database in a region appropriate for the organization. The desktop client uses the default database.
-5. In **Firestore → Rules**, deploy the contents of `firestore.rules` from this folder. Do not leave test mode enabled.
-6. In **Storage → Rules**, deploy `storage.rules` from this folder. Cloud snapshots are limited to 10 MB and are isolated by branch.
+Enable Firebase Authentication, the default Firestore database, and Firebase Storage in this project.
 
-## 2. Provision the first Admin safely
+The new central local-account authentication endpoint is deployed as a Firebase Cloud Function. Firebase Cloud Functions deployment and Firebase Storage require the Blaze pay-as-you-go plan. Do not deploy or upgrade billing without the project owner's approval. The desktop app remains usable locally if cloud services are not yet deployed, but cloud login and snapshots will not work.
 
-1. In **Authentication → Users**, create the Admin's email/password account.
-2. Copy the Admin user's Firebase UID.
-3. In **Firestore → Data**, create collection `desktopPortalUsers`, document ID equal to that UID, with fields:
-   - `role` (string): `admin`
-   - `enabled` (boolean): `true`
-   - `branch` (string): `ALL`
-4. Create each branch user's Email/Password account in Authentication and a matching `desktopPortalUsers/{uid}` document:
-   - `role` (string): `branch`
-   - `enabled` (boolean): `true`
-   - `branch` (string): exact branch code/name used by the desktop application.
-5. Never allow branch users to create or edit their own profile. The rules deliberately deny this.
+## 2. Deploy the trusted authentication backend and rules
 
-The first Admin profile is provisioned in the Firebase Console because no client can safely grant itself Admin rights. Additional account administration can later be moved to a trusted server/Cloud Function.
+Install Node.js 20+ and Firebase CLI, then sign in with an account that has Firebase project deployment permissions.
 
-On each Windows installation, complete the app's existing first-run local Admin setup using credentials controlled by the central Admin. The local Admin must also pass Firebase Admin sign-in before the Master and Milk reference-management panels unlock. Branch staff should use their local branch account and their matching Firebase branch account. The Firebase profile is the authority for central reference permissions.
+From the repository root:
 
-## 3. Configure each Windows device
+\`\`\`powershell
+npm install --prefix functions
+npm test --prefix functions
+firebase use insurance-refill-desktop-a6c63
+firebase functions:secrets:set DESKTOP_AUTH_BOOTSTRAP_SECRET
+firebase deploy --only functions,firestore:rules,storage
+\`\`\`
 
-Create this file on each device:
+When prompted for DESKTOP_AUTH_BOOTSTRAP_SECRET, provide a randomly generated one-time secret. Keep it private. The same value is entered in the Admin device's firebase-desktop.json as bootstrapKey for the first Admin enrollment only. The application removes bootstrapKey from that file automatically after successful enrollment.
 
-`%LOCALAPPDATA%\InsuranceRefill\firebase-desktop.json`
+The Cloud Function is deployed as desktopAuth in us-central1, with these routes:
+- POST /login: verifies the existing local username/password against the centrally synchronized PBKDF2 verifier and returns a Firebase custom token.
+- POST /bootstrap-admin: enrolls the first local Admin exactly once, protected by the one-time bootstrap secret.
+- POST /sync-users: accepts the Admin's local account directory after verifying the Admin custom-auth token.
 
-with this shape (replace the placeholders with values from **Project settings → General → Your apps**):
+The backend never stores plaintext passwords. It stores the existing PBKDF2 hash and salt in desktopPortalLocalUsers, a collection that client security rules deny access to. Password verification and custom-token creation happen only in the trusted Cloud Function. Failed sign-ins are rate-limited.
 
-```json
+## 3. Configure the first Admin device
+
+Create or update:
+
+%LOCALAPPDATA%\InsuranceRefill\firebase-desktop.json
+
+Example:
+
+\`\`\`json
 {
-  "projectId": "YOUR_NEW_PROJECT_ID",
+  "projectId": "insurance-refill-desktop-a6c63",
   "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
-  "storageBucket": "YOUR_FIREBASE_STORAGE_BUCKET"
+  "storageBucket": "insurance-refill-desktop-a6c63.firebasestorage.app",
+  "bootstrapKey": "THE_ONE_TIME_SECRET_FROM_STEP_2"
 }
-```
+\`\`\`
 
-The API key is a project identifier, not an admin credential. Never put a service-account private key in the desktop app.
+The authFunctionUrl property is optional. If omitted, the app uses:
 
-## 4. Data layout and publishing behavior
+https://us-central1-insurance-refill-desktop-a6c63.cloudfunctions.net/desktopAuth
 
-- `desktopPortalUsers/{uid}`: centrally provisioned user role, enabled flag and branch.
-- `desktopPortalReference/current`: pointer to the last complete published release.
-- `desktopPortalReleases/{version}`: immutable release metadata.
-- `desktopPortalReleases/{version}/masterChunks/{chunkId}`: Master chunks.
-- `desktopPortalReleases/{version}/milkChunks/{chunkId}`: Milk chunks.
+Keep bootstrapKey only on the first Admin device. It is automatically removed after the first successful central Admin enrollment.
 
-Due Date rules are compiled into the desktop application and are deliberately excluded from Firebase reference releases. To change them, issue a reviewed application update/patch; do not edit Firestore fields or local SQLite settings.
-- `milkQuantityThreshold`, `milkThresholdDays`, `milkMultiplier`
-- `nonMilkLowMaximum`, `nonMilkMidMaximum`
-- `nonMilkLowDays`, `nonMilkMidDays`, `nonMilkHighDays`
+## 4. First Admin enrollment and branch-account synchronization
 
-The publishing service writes all chunks first, marks the release as `published`, then updates the current pointer last. Branch clients therefore cannot discover an incomplete upload. A download validates Master and Milk row counts and validates the rule ranges before any local replacement is attempted. The local SQLite update of Master, Milk and rules is one transaction. Rule changes apply to future sales imports; existing due dates are intentionally not recalculated automatically.
+1. Open the desktop app on the Admin device and sign in with the existing local Admin username and password.
+2. If no central Admin exists yet, the app uses the one-time bootstrap secret to enroll this same Admin account. No Firebase email/password is requested.
+3. The app synchronizes the Admin's local account directory to the trusted backend. Only PBKDF2 hashes and salts are synchronized; plaintext passwords are not uploaded.
+4. Whenever the Admin opens the app or closes User Management after creating, approving, rejecting, resetting, or deleting branch accounts, the local account directory is synchronized again.
+5. Branch devices sign in with the same local username and password. The cloud session is obtained automatically after local sign-in; there is no separate Firebase sign-in dialog when searching, uploading, or downloading snapshots.
 
-## 5. Legacy-system isolation
+A branch account must exist and be approved in the Admin device's local Users table before it can authenticate centrally. Branch credentials must match the centrally synchronized account. If an Admin resets a branch password, the branch's next sign-in can verify against the central account and update that branch device's local password verifier automatically.
 
-This project uses a different Firebase project and different collection names. Do not add these rules or documents to the legacy `insurance-refill-portal` project. No legacy Apps Script files or settings need to change.
+The backend issues a short-lived Firebase custom-auth token scoped to the local account's role and branch. Firebase Firestore and Storage rules accept only custom-auth sessions and enforce the branch profile. Legacy Firebase Email/Password identities cannot access the desktop collections or snapshot objects through the updated rules.
 
+## 5. Central account data layout
 
-## 6. Branch cloud snapshots
+- desktopPortalLocalUsers/{uid}: PBKDF2 password verifier, salt, local user ID, role, approval and branch. Client read/write is denied.
+- desktopPortalUsers/{uid}: role, branch and enabled profile used by Firestore/Storage rules.
+- desktopPortalSystem/authBootstrap: one-time Admin enrollment marker.
+- desktopPortalAuthRateLimits/{key}: hashed rate-limit key for failed sign-in attempts.
+- desktopPortalBranchSnapshots/{branch}: branch snapshot metadata.
+- branchSnapshots/{branch}/snapshot.db.gz: compressed operational SQLite snapshot.
 
-The desktop app stores each branch operational snapshot as a compressed SQLite database in Firebase Storage at branchSnapshots/{branch}/snapshot.db.gz. Firestore document desktopPortalBranchSnapshots/{branch} stores only metadata: version, SHA-256, size, object path, timestamp and updater. The snapshot is branch-isolated and deliberately excludes local Users/passwords and import/audit run tables. Master/Milk remain managed by the central reference release flow.
+The backend disables central accounts that are removed from the synchronized Admin directory. The Admin account currently authenticated to the backend cannot be removed or replaced by a branch account.
 
-Enable Firebase Storage in the same project before using Branch Cloud Snapshot. The Storage bucket can be supplied explicitly as storageBucket in firebase-desktop.json; if omitted, the desktop client defaults to {projectId}.firebasestorage.app.
+## 6. Central Master and Milk references
 
-On a new branch device, open Data Panel → Branch Cloud Snapshot → Search cloud snapshot before loading new local sales files. If a snapshot exists, the user can download it. If no snapshot exists, the user can work locally and later choose Sync local database to cloud.
+The central reference publishing layout remains:
+- desktopPortalReference/current: pointer to the last complete published release.
+- desktopPortalReleases/{version}: immutable release metadata.
+- desktopPortalReleases/{version}/masterChunks/{chunkId}: Master chunks.
+- desktopPortalReleases/{version}/milkChunks/{chunkId}: Milk chunks.
 
-If a cloud version changed while the device was offline and the local database also changed, the application presents three choices: Replace cloud with this device, Download cloud & cancel local sync, or Cancel. A safety database backup is created before a cloud download is applied.
+Due Date rules remain compiled into the desktop application and are deliberately excluded from Firebase reference releases. Reference uploads are published as complete versions; branch downloads validate both datasets before replacing local Master and Milk atomically.
+
+## 7. Branch cloud snapshots
+
+Each branch operational snapshot is compressed and uploaded to Firebase Storage at branchSnapshots/{branch}/snapshot.db.gz. Firestore stores only metadata: version, SHA-256, size, object path, timestamp and updater. Snapshot packages are branch-isolated and exclude local Users/passwords and import/audit run tables. Master/Milk remain managed by the central reference release flow.
+
+On a new branch device, sign in with the existing branch username/password, then use Data Panel → Branch Cloud Snapshot → Search cloud snapshot. If a snapshot exists, download it. If no snapshot exists, load local sales files and choose Sync local database to cloud.
+
+If the cloud version changed while the device was offline and the local database also changed, the app presents the existing three-way conflict choices. A safety database backup is created before a cloud download is applied.
