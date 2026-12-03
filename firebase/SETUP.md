@@ -9,6 +9,7 @@ This Firebase project is intentionally separate from the legacy Apps Script port
 3. In **Authentication → Sign-in method**, enable **Email/Password**.
 4. In **Firestore Database**, create the default database in a region appropriate for the organization. The desktop client uses the default database.
 5. In **Firestore → Rules**, deploy the contents of `firestore.rules` from this folder. Do not leave test mode enabled.
+6. In **Storage → Rules**, deploy `storage.rules` from this folder. Cloud snapshots are limited to 10 MB and are isolated by branch.
 
 ## 2. Provision the first Admin safely
 
@@ -39,7 +40,8 @@ with this shape (replace the placeholders with values from **Project settings �
 ```json
 {
   "projectId": "YOUR_NEW_PROJECT_ID",
-  "apiKey": "YOUR_FIREBASE_WEB_API_KEY"
+  "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
+  "storageBucket": "YOUR_FIREBASE_STORAGE_BUCKET"
 }
 ```
 
@@ -63,3 +65,14 @@ The publishing service writes all chunks first, marks the release as `published`
 ## 5. Legacy-system isolation
 
 This project uses a different Firebase project and different collection names. Do not add these rules or documents to the legacy `insurance-refill-portal` project. No legacy Apps Script files or settings need to change.
+
+
+## 6. Branch cloud snapshots
+
+The desktop app stores each branch operational snapshot as a compressed SQLite database in Firebase Storage at branchSnapshots/{branch}/snapshot.db.gz. Firestore document desktopPortalBranchSnapshots/{branch} stores only metadata: version, SHA-256, size, object path, timestamp and updater. The snapshot is branch-isolated and deliberately excludes local Users/passwords and import/audit run tables. Master/Milk remain managed by the central reference release flow.
+
+Enable Firebase Storage in the same project before using Branch Cloud Snapshot. The Storage bucket can be supplied explicitly as storageBucket in firebase-desktop.json; if omitted, the desktop client defaults to {projectId}.firebasestorage.app.
+
+On a new branch device, open Data Panel → Branch Cloud Snapshot → Search cloud snapshot before loading new local sales files. If a snapshot exists, the user can download it. If no snapshot exists, the user can work locally and later choose Sync local database to cloud.
+
+If a cloud version changed while the device was offline and the local database also changed, the application presents three choices: Replace cloud with this device, Download cloud & cancel local sync, or Cancel. A safety database backup is created before a cloud download is applied.
