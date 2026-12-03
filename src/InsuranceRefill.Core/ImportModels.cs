@@ -13,7 +13,8 @@ public sealed record IncomingSaleRow(
     decimal Quantity,
     decimal PreNetValue,
     string MembershipId,
-    string SourceFile);
+    string SourceFile,
+    string NphiesPayerCode = "");
 
 public sealed record RejectedCode(string Code, string Description, int RowCount, string Reason);
 
