@@ -35,8 +35,9 @@ public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey,strin
     {
         path ??= ConfigurationPath;
         if(!File.Exists(path))return;
-        using var stream=File.OpenRead(path);
-        var node=System.Text.Json.Nodes.JsonNode.Parse(stream) as System.Text.Json.Nodes.JsonObject;
+        System.Text.Json.Nodes.JsonObject? node;
+        using(var stream=File.OpenRead(path))
+            node=System.Text.Json.Nodes.JsonNode.Parse(stream) as System.Text.Json.Nodes.JsonObject;
         if(node is null||!node.Remove("bootstrapKey"))return;
         File.WriteAllText(path,node.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));
     }

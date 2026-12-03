@@ -6,6 +6,11 @@ service firebase.storage {
       return request.auth != null;
     }
 
+    function customSignedIn() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'custom';
+    }
+
     function profile() {
       return firestore.get(/databases/(default)/documents/desktopPortalUsers/$(request.auth.uid)).data;
     }

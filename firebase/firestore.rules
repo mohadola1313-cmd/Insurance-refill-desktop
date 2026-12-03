@@ -5,6 +5,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function customSignedIn() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'custom';
+    }
+
     function userProfile() {
       return get(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid)).data;
     }
@@ -25,7 +30,7 @@ service cloud.firestore {
     }
 
     match /desktopPortalUsers/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow read: if customSignedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if isAdmin() && request.resource.data.role == 'branch';
       allow update: if isAdmin()
         && resource.data.role == 'branch'
