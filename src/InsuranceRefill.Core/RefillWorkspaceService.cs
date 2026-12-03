@@ -18,6 +18,7 @@ public sealed record PurchaseLineView(
  public bool IsComplete=>string.Equals(EffectiveStatus,"Complete",StringComparison.OrdinalIgnoreCase);
  public bool HasModifiedDueDate=>!string.IsNullOrWhiteSpace(ModifiedDueDate)||!string.IsNullOrWhiteSpace(InvoiceModifiedDueDate);
  public string? Action { get; init; }
+ public string NphiesPayerCode { get; init; } = "";
  public string? HistoryInvoiceColor { get; init; }
 }
 public sealed record DueCalendarItem(string DueDate,int CustomerCount,int IncompleteCustomers,int InvoiceCount,int LineCount);
@@ -120,6 +121,17 @@ public sealed class RefillWorkspaceService(Database database)
    throw new ArgumentException("Due date must use yyyy-MM-dd.",nameof(dueDate));
   return (await ReadLinesAsync(null,dueDate,branch,ct,true))
    .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
+ }
+
+ public async Task<IReadOnlyList<PurchaseLineView>> GetDueExploreSnapshotAsync(string fromDate,string toDate,string? branch=null,CancellationToken ct=default)
+ {
+  if(!DateOnly.TryParseExact(fromDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var from)||
+     !DateOnly.TryParseExact(toDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var to))
+   throw new ArgumentException("Explore period dates must use yyyy-MM-dd.");
+  if(from>to)throw new ArgumentException("Explore period start date must be on or before its end date.");
+  return (await ReadLinesAsync(null,fromDate,branch,ct,true,dueDateTo:toDate))
+   .OrderBy(x=>x.EffectiveDueDate,StringComparer.Ordinal).ThenBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase)
+   .ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
  public async Task<IReadOnlyList<PurchaseLineView>> GetInvoiceLinesAsync(string invoiceKey,string? branch=null,CancellationToken ct=default)
@@ -374,7 +386,7 @@ public sealed class RefillWorkspaceService(Database database)
   return result;
  }
 
- private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct,bool includeAllInvoiceLinesForDueDate=false,string? searchQuery=null,string? phoneDigits=null)
+ private async Task<List<PurchaseLineView>> ReadLinesAsync(string? invoiceKey,string? dueDate,string? branch,CancellationToken ct,bool includeAllInvoiceLinesForDueDate=false,string? searchQuery=null,string? phoneDigits=null,string? dueDateTo=null)
   {
    await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
    if(searchQuery is not null)
@@ -402,26 +414,42 @@ public sealed class RefillWorkspaceService(Database database)
     p.LoyaltyName,p.LoyaltyPhone,p.ItemCode,p.Description,p.Quantity,p.PreNetValue,p.AverageQuantity,
     p.NetValueSum,p.IsMilk,p.CalculatedDueDate,o.ModifiedDueDate,f.ModifiedDueDate,p.AutoStatus,
     COALESCE(NULLIF(o.ModifiedStatus,''),NULLIF(f.ModifiedStatus,'')),p.UpdatedAt,COALESCE(o.UpdatedBy,f.UpdatedBy),
-    SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action
+    SUM(p.PreNetValue) OVER (PARTITION BY p.InvoiceKey),f.Notes,f.Action,p.NphiesPayerCode
    FROM PurchaseLines p
    LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
    LEFT JOIN FollowUp f ON f.InvoiceKey=p.InvoiceKey
    WHERE ($invoice IS NULL OR p.InvoiceKey=$invoice)
     AND (
      $dueDate IS NULL
-     OR ($includeAllInvoiceLinesForDueDate=0 AND COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate)
-     OR ($includeAllInvoiceLinesForDueDate=1 AND p.InvoiceKey IN (
-      SELECT p2.InvoiceKey FROM PurchaseLines p2
-      LEFT JOIN PurchaseLineOverrides o2 ON o2.PurchaseLineKey=p2.PurchaseLineKey
-      LEFT JOIN FollowUp f2 ON f2.InvoiceKey=p2.InvoiceKey
-      WHERE COALESCE(NULLIF(o2.ModifiedDueDate,''),NULLIF(f2.ModifiedDueDate,''),p2.CalculatedDueDate)=$dueDate
-       AND ($branch IS NULL OR p2.Branch=$branch COLLATE NOCASE)
-     ))
+     OR (
+      $dueDateTo IS NULL AND (
+       ($includeAllInvoiceLinesForDueDate=0 AND COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate)=$dueDate)
+       OR ($includeAllInvoiceLinesForDueDate=1 AND p.InvoiceKey IN (
+        SELECT p2.InvoiceKey FROM PurchaseLines p2
+        LEFT JOIN PurchaseLineOverrides o2 ON o2.PurchaseLineKey=p2.PurchaseLineKey
+        LEFT JOIN FollowUp f2 ON f2.InvoiceKey=p2.InvoiceKey
+        WHERE COALESCE(NULLIF(o2.ModifiedDueDate,''),NULLIF(f2.ModifiedDueDate,''),p2.CalculatedDueDate)=$dueDate
+         AND ($branch IS NULL OR p2.Branch=$branch COLLATE NOCASE)
+       ))
+      )
+     )
+     OR (
+      $dueDateTo IS NOT NULL AND (
+       ($includeAllInvoiceLinesForDueDate=0 AND COALESCE(NULLIF(o.ModifiedDueDate,''),NULLIF(f.ModifiedDueDate,''),p.CalculatedDueDate) BETWEEN $dueDate AND $dueDateTo)
+       OR ($includeAllInvoiceLinesForDueDate=1 AND p.InvoiceKey IN (
+        SELECT p2.InvoiceKey FROM PurchaseLines p2
+        LEFT JOIN PurchaseLineOverrides o2 ON o2.PurchaseLineKey=p2.PurchaseLineKey
+        LEFT JOIN FollowUp f2 ON f2.InvoiceKey=p2.InvoiceKey
+        WHERE COALESCE(NULLIF(o2.ModifiedDueDate,''),NULLIF(f2.ModifiedDueDate,''),p2.CalculatedDueDate) BETWEEN $dueDate AND $dueDateTo
+         AND ($branch IS NULL OR p2.Branch=$branch COLLATE NOCASE)
+       ))
+      )
+     )
     )
     AND ($branch IS NULL OR p.Branch=$branch COLLATE NOCASE)
     {searchSql};
    """;
-  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$branch",branch);
+  Add(cmd,"$invoice",invoiceKey);Add(cmd,"$dueDate",dueDate);Add(cmd,"$dueDateTo",dueDateTo);Add(cmd,"$branch",branch);
   Add(cmd,"$includeAllInvoiceLinesForDueDate",includeAllInvoiceLinesForDueDate?1:0);
   if(searchQuery is not null)
   {
@@ -437,7 +465,7 @@ public sealed class RefillWorkspaceService(Database database)
     S(7)??"",S(8)??"",S(9)??"",S(10)??"",Convert.ToDecimal(rd.GetDouble(11)),Convert.ToDecimal(rd.GetDouble(12)),
     Convert.ToDecimal(rd.GetDouble(13)),Convert.ToDecimal(rd.GetDouble(14)),rd.GetInt64(15)!=0,S(16)??"",S(17),S(18),
     S(19)??"Incomplete",S(20),S(21)??"",S(22))
-    {InvoicePreNetSum=Convert.ToDecimal(rd.GetDouble(23)),Notes=S(24),Action=S(25)});
+    {InvoicePreNetSum=Convert.ToDecimal(rd.GetDouble(23)),Notes=S(24),Action=S(25),NphiesPayerCode=S(26)??""});
   }
   return list;
  }
