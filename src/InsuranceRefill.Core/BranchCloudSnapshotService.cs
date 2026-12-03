@@ -228,11 +228,11 @@ public sealed class BranchCloudSnapshotService(Database database)
     private async Task ReplaceBranchDataFromSnapshotAsync(string dbPath,string branch,CancellationToken ct)
     {
         await using var c=await _database.OpenAsync(ct);
-        await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
-        var attach=c.CreateCommand();attach.Transaction=tx;
+        var attach=c.CreateCommand();
         attach.CommandText="ATTACH DATABASE $snapshot AS cloud_snapshot;";
         attach.Parameters.AddWithValue("$snapshot",dbPath);
         await attach.ExecuteNonQueryAsync(ct);
+        await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
         try
         {
             var cmd=c.CreateCommand();cmd.Transaction=tx;
@@ -254,19 +254,21 @@ public sealed class BranchCloudSnapshotService(Database database)
               cmd.CommandText=sql;
               await cmd.ExecuteNonQueryAsync(ct);
             }
-            var detach=c.CreateCommand();detach.Transaction=tx;detach.CommandText="DETACH DATABASE cloud_snapshot;";
-            await detach.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);
         }
         catch
         {
+            try{await tx.RollbackAsync(ct);}catch{}
+            throw;
+        }
+        finally
+        {
             try
             {
-                var detach=c.CreateCommand();detach.Transaction=tx;detach.CommandText="DETACH DATABASE cloud_snapshot;";
+                var detach=c.CreateCommand();
+                detach.CommandText="DETACH DATABASE cloud_snapshot;";
                 await detach.ExecuteNonQueryAsync(ct);
             }catch{}
-            await tx.RollbackAsync(ct);
-            throw;
         }
     }
 
