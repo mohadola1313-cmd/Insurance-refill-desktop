@@ -1,8 +1,7 @@
 name: Build Windows Desktop
-# Local account federation and automatic Firebase custom-auth validation
 on:
   push:
-    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9 ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -20,8 +19,16 @@ jobs:
       - name: Install and test Firebase authentication backend
         shell: pwsh
         run: |
-          npm install --prefix functions --no-audit --no-fund
-          npm test --prefix functions
+          Push-Location functions
+          try {
+            npm install --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Firebase backend npm install failed with exit code $LASTEXITCODE." }
+            npm test
+            if ($LASTEXITCODE -ne 0) { throw "Firebase backend tests failed with exit code $LASTEXITCODE." }
+          }
+          finally {
+            Pop-Location
+          }
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -34,49 +41,100 @@ jobs:
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
-      - name: Download version 1.0.8 baseline for incremental patch
+      - name: Download version 1.0.8 baseline
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
           run-id: 47151147374
           github-token: ${{ github.token }}
           path: artifacts/baseline-1.0.8
-      - name: Create incremental patch 1.0.8 to 1.0.9
+      - name: Download version 1.0.9 baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47157003471
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.9
+      - name: Publish standalone patch updater 2.0.0
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.9 -OutputDirectory ./artifacts/patch
-      - name: Create SHA-256 verification file
+          dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
+          $updater = Get-Item artifacts/updater/InsuranceRefill.Updater.exe
+          if ($updater.VersionInfo.FileVersion -ne "2.0.0.0") {
+            throw "Unexpected updater file version: $($updater.VersionInfo.FileVersion)"
+          }
+      - name: Add versioned updater to application payload
         shell: pwsh
         run: |
-          $patch = "artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip"
-          $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
-      - name: Upload incremental patch
+          Copy-Item -LiteralPath artifacts/updater/InsuranceRefill.Updater.exe -Destination artifacts/win-x64/InsuranceRefill.Updater-1.0.10.exe -Force
+      - name: Create incremental patch 1.0.8 to 1.0.10
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.10 -OutputDirectory ./artifacts/patch-1.0.8
+      - name: Create incremental patch 1.0.9 to 1.0.10
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.9 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.9 -ToVersion 1.0.10 -OutputDirectory ./artifacts/patch-1.0.9
+      - name: Verify 1.0.8 patch bootstraps the versioned updater
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip")
+          try {
+            $entry = $patch.GetEntry("patch.json")
+            if ($null -eq $entry) { throw "Patch manifest is missing." }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.10.exe" })
+            if ($bootstrap.Count -ne 1) {
+              throw "The 1.0.8 patch must contain exactly one versioned updater bootstrap executable."
+            }
+            Write-Host "Verified patch contains $($bootstrap[0].path)."
+          }
+          finally { $patch.Dispose() }
+      - name: Create SHA-256 verification files
+        shell: pwsh
+        run: |
+          $patches = @(
+            "artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip",
+            "artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip"
+          )
+          foreach ($patch in $patches) {
+            $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
+          }
+      - name: Upload incremental patch artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patch-1.0.8-to-1.0.9
+          name: InsuranceRefill-Patches-1.0.10
           path: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip.sha256
+            artifacts/patch-1.0.8/*
+            artifacts/patch-1.0.9/*
           if-no-files-found: error
           retention-days: 14
-      - name: Publish standalone patch updater
-        run: dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
       - name: Test incremental patch updater
         shell: pwsh
         run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater/InsuranceRefill.Updater.exe
       - name: Build Windows installer
         shell: pwsh
         run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\\ISCC.exe"
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          }
           if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found." }
           & $compiler installer/InsuranceRefill.iss
+          if ($LASTEXITCODE -ne 0) { throw "Main application installer build failed." }
+          & $compiler installer/UpdaterBootstrap.iss
+          if ($LASTEXITCODE -ne 0) { throw "Updater bootstrap installer build failed." }
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: InsuranceRefill-Desktop-Installer-win-x64
-          path: artifacts/installer/*.exe
+          path: |
+            artifacts/installer/*.exe
+            artifacts/updater-installer/*.exe
           if-no-files-found: error
           retention-days: 14
       - name: Upload Windows application
@@ -94,17 +152,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish public update release
-        if: github.ref == 'refs/heads/fix/maximized-main-window-1.0.9'
+        if: github.ref == 'refs/heads/fix/reliable-updater-1.0.10'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.9
-          name: Insurance Refill Desktop 1.0.9
+          tag_name: v1.0.10
+          name: Insurance Refill Desktop 1.0.10
           body: |
-            Incremental update for installations running version 1.0.8.
-            Use the Check for updates control on the sign-in screen to download and apply this update.
-            The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
+            Includes a separate Updater 2.0.0 bootstrap installer for existing 1.0.8/1.0.9 installations.
+            Install the updater bootstrap once before applying the incremental desktop patch.
+            Incremental updates are available directly from 1.0.8 and 1.0.9.
+            The updater stages and verifies payload files before applying them, keeps rollback backups, and protects the local database and user files.
           files: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip.sha256
+            artifacts/installer/InsuranceRefill-Setup-win-x64.exe
+            artifacts/updater-installer/InsuranceRefill-Updater-2.0.0-Setup-win-x64.exe
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip.sha256
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip.sha256
           make_latest: true
           fail_on_unmatched_files: true
