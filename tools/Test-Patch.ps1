@@ -10,8 +10,17 @@ try {
     Set-Content -LiteralPath (Join-Path $install "Core.dll") -Value "old-core" -NoNewline
     $newFile = Join-Path $payload "Core.dll"
     [IO.File]::WriteAllText($newFile, "new-core", [Text.UTF8Encoding]::new($false))
+    $versionedUpdater = Join-Path $payload "InsuranceRefill.Updater-1.0.1.exe"
+    [IO.File]::WriteAllText($versionedUpdater, "versioned-updater", [Text.UTF8Encoding]::new($false))
     $hash = (Get-FileHash -LiteralPath $newFile -Algorithm SHA256).Hash
-    $manifest = [ordered]@{ fromVersion="1.0.0"; toVersion="1.0.1"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
+    $updaterHash = (Get-FileHash -LiteralPath $versionedUpdater -Algorithm SHA256).Hash
+    $manifest = [ordered]@{
+        fromVersion="1.0.0"; toVersion="1.0.1"
+        files=@(
+            [ordered]@{path="Core.dll";sha256=$hash},
+            [ordered]@{path="InsuranceRefill.Updater-1.0.1.exe";sha256=$updaterHash}
+        )
+    }
     $manifestPath = Join-Path $root "patch.json"
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -20,6 +29,7 @@ try {
     & $UpdaterPath apply $zip $install
     if ($LASTEXITCODE -ne 0) { throw "Valid patch was rejected." }
     if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Changed file was not updated." }
+    if ((Get-Content (Join-Path $install "InsuranceRefill.Updater-1.0.1.exe") -Raw) -ne "versioned-updater") { throw "Versioned updater was not installed." }
     if ((Get-Content (Join-Path $install "insurance-refill.db") -Raw) -ne "DO-NOT-TOUCH") { throw "Database was modified." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Version marker was not updated." }
 
