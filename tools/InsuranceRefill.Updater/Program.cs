@@ -12,7 +12,7 @@ namespace InsuranceRefill.Updater;
 internal static class Program
 {
     private const string AppProcessName = "InsuranceRefill.Desktop";
-    private const string UpdaterVersion = "2.0.0";
+    private const string UpdaterVersion = "2.1.0";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static bool _showDialogs = true;
     private static string _logPath = Path.Combine(
@@ -230,7 +230,8 @@ internal static class Program
         {
             WriteLog("Stage: backing up current version marker and applying files.");
             var versionBackup = SafeCombine(backupRoot, "app-version.txt");
-            File.Copy(versionFile, versionBackup, overwrite: true);
+            RetryFileOperation(() => File.Copy(versionFile, versionBackup, overwrite: true),
+                "backing up the installed version marker", versionFile);
             changed.Add((versionFile, versionBackup));
 
             foreach (var item in validated)
@@ -239,33 +240,64 @@ internal static class Program
                 string? backup = null;
                 if (File.Exists(item.Target))
                 {
+                    WaitForExclusiveFileAccess(item.Target, "reading the current file before backup");
                     backup = SafeCombine(backupRoot, item.Relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                    File.Copy(item.Target, backup, overwrite: false);
+                    RetryFileOperation(() => File.Copy(item.Target, backup, overwrite: false),
+                        "backing up " + item.Relative, item.Target);
                 }
+
                 changed.Add((item.Target, backup));
                 var staged = SafeCombine(stageRoot, item.Relative);
-                var tempTarget = item.Target + ".patch-new";
-                File.Copy(staged, tempTarget, overwrite: true);
-                File.Move(tempTarget, item.Target, overwrite: true);
-                WriteLog("Installed: " + item.Relative);
+                var tempTarget = item.Target + ".patch-new-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.Copy(staged, tempTarget, overwrite: false);
+                    WaitForExclusiveFileAccess(item.Target, "replacing " + item.Relative);
+                    RetryFileOperation(() => File.Move(tempTarget, item.Target, overwrite: true),
+                        "installing " + item.Relative, item.Target);
+                    WriteLog("Installed: " + item.Relative);
+                }
+                finally
+                {
+                    try { if (File.Exists(tempTarget)) File.Delete(tempTarget); } catch { }
+                }
             }
 
-            File.WriteAllText(versionFile, manifest.ToVersion);
+            RetryFileOperation(() => File.WriteAllText(versionFile, manifest.ToVersion),
+                "updating the installed version marker", versionFile);
             WriteLog("Version marker updated to " + manifest.ToVersion + ".");
         }
         catch (Exception applyError)
         {
             WriteLog("Apply failed. Starting rollback: " + applyError);
+            var rollbackErrors = new List<Exception>();
             for (var i = changed.Count - 1; i >= 0; i--)
             {
                 var item = changed[i];
-                if (item.Backup is not null && File.Exists(item.Backup))
-                    File.Copy(item.Backup, item.Target, overwrite: true);
-                else if (File.Exists(item.Target))
-                    File.Delete(item.Target);
+                try
+                {
+                    WaitForExclusiveFileAccess(item.Target, "restoring " + Path.GetFileName(item.Target), 60_000);
+                    if (item.Backup is not null && File.Exists(item.Backup))
+                        RetryFileOperation(() => File.Copy(item.Backup, item.Target, overwrite: true),
+                            "restoring backup for " + Path.GetFileName(item.Target), item.Target);
+                    else if (File.Exists(item.Target))
+                        RetryFileOperation(() => File.Delete(item.Target),
+                            "removing incomplete new file " + Path.GetFileName(item.Target), item.Target);
+                }
+                catch (Exception rollbackError)
+                {
+                    rollbackErrors.Add(rollbackError);
+                    WriteLog("ROLLBACK ERROR for " + item.Target + ": " + rollbackError);
+                }
             }
-            WriteLog("Rollback completed.");
+
+            if (rollbackErrors.Count > 0)
+                throw new AggregateException(
+                    "Patch application failed and one or more rollback operations also failed. Original backups were preserved in: " + backupRoot,
+                    new[] { applyError }.Concat(rollbackErrors));
+
+            WriteLog("Rollback completed successfully. The installed version was restored.");
             throw;
         }
 
@@ -288,18 +320,103 @@ internal static class Program
 
     private static void WaitForApplicationToExit()
     {
-        var processes = Process.GetProcessesByName(AppProcessName);
-        WriteLog("Desktop processes detected: " + processes.Length + ".");
-        foreach (var process in processes)
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        var quietSince = DateTime.UtcNow;
+        while (DateTime.UtcNow < deadline)
         {
-            using (process)
+            var processes = Process.GetProcessesByName(AppProcessName);
+            if (processes.Length == 0)
             {
-                WriteLog("Waiting for desktop process id " + process.Id + ".");
-                if (!process.WaitForExit(60_000))
-                    throw new TimeoutException("Insurance Refill is still running. Close the application and retry the update.");
-                WriteLog("Desktop process " + process.Id + " has exited.");
+                if (DateTime.UtcNow - quietSince >= TimeSpan.FromMilliseconds(1500))
+                {
+                    WriteLog("Desktop process list remained clear for 1.5 seconds.");
+                    return;
+                }
+                Thread.Sleep(250);
+                continue;
             }
+
+            quietSince = DateTime.UtcNow;
+            foreach (var process in processes)
+            {
+                using (process)
+                {
+                    WriteLog("Waiting for desktop process id " + process.Id + ".");
+                    if (!process.WaitForExit(1000))
+                        WriteLog("Desktop process " + process.Id + " is still running.");
+                    else
+                        WriteLog("Desktop process " + process.Id + " has exited.");
+                }
+            }
+            Thread.Sleep(250);
         }
+
+        throw new TimeoutException("Insurance Refill is still running. Close the application and retry the update.");
+    }
+
+    private static void WaitForExclusiveFileAccess(string path, string operation, int timeoutMilliseconds = 60_000)
+    {
+        if (!File.Exists(path)) return;
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        var nextLog = DateTime.UtcNow;
+        Exception? lastError = null;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                using var probe = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                WriteLog("File is exclusively accessible for " + operation + ": " + path);
+                return;
+            }
+            catch (IOException ex)
+            {
+                lastError = ex;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                lastError = ex;
+            }
+
+            if (DateTime.UtcNow >= nextLog)
+            {
+                WriteLog("Waiting for file lock to clear before " + operation + ": " + path);
+                nextLog = DateTime.UtcNow.AddSeconds(5);
+            }
+            Thread.Sleep(300);
+        }
+
+        throw new IOException("Timed out waiting for the file to become available for " + operation +
+            ". Close any program using it and retry: " + path, lastError);
+    }
+
+    private static void RetryFileOperation(Action operation, string description, string targetPath, int timeoutMilliseconds = 15_000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        Exception? lastError = null;
+        var attempt = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            attempt++;
+            try
+            {
+                operation();
+                if (attempt > 1) WriteLog("File operation succeeded after " + attempt + " attempts: " + description);
+                return;
+            }
+            catch (IOException ex)
+            {
+                lastError = ex;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                lastError = ex;
+            }
+            Thread.Sleep(300);
+        }
+
+        throw new IOException("Could not complete file operation after " + attempt +
+            " attempts while " + description + ". Target: " + targetPath, lastError);
     }
 
     private static string NormalizeRelativePath(string value)
