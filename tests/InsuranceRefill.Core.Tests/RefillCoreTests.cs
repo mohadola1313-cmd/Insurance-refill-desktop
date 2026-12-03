@@ -11,6 +11,30 @@ namespace InsuranceRefill.Core.Tests;
 public sealed class RefillCoreTests
 {
  [Fact]
+ public void ExcelImportReadsNphiesPayerCodeFromWhitespaceNormalizedSourceHeader()
+ {
+  var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".xlsx");
+  try
+  {
+   using(var workbook=new XLWorkbook())
+   {
+    var sheet=workbook.Worksheets.Add("Sales");
+    var headers=new[]{"Location","Receipt Number","Trx Month","Trx Date","Trx Time","Membership ID","Loyalty Name","Loyalty Phone","Code","Description","Quantity","Pre-Net Value","Nphies   Payer Code"};
+    for(var i=0;i<headers.Length;i++)sheet.Cell(1,i+1).Value=headers[i];
+    var values=new[]{"B1","R-1","2026-10","2026-10-01","10:00:00","MEM001","Test Member","0500000000","002","Test item","1","10.00","PAYER-123"};
+    for(var i=0;i<values.Length;i++)sheet.Cell(2,i+1).Value=values[i];
+    workbook.SaveAs(path);
+   }
+
+   var result=new ExcelImportService().ReadWorkbook(path);
+   var imported=Assert.Single(result.Rows);
+   Assert.Equal("PAYER-123",imported.NphiesPayerCode);
+   Assert.Equal("Test item",imported.Description);
+  }
+  finally{if(File.Exists(path))File.Delete(path);}
+ }
+
+ [Fact]
  public void DueDateThresholdsAndKeysMatchApprovedRules()
  {
   var date=new DateOnly(2026,10,1);
