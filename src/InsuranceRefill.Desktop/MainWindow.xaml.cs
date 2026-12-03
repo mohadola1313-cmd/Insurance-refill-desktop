@@ -803,7 +803,7 @@ public partial class MainWindow : Window
  private async Task LoadDueExploreSnapshotAsync(string fromDate,string toDate)
  {
   if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
-  var rows=await _workspace.GetDueExploreSnapshotAsync(fromDate,toDate,CurrentBranchScope);
+  var rows=await _workspace.GetDueExplorePeriodSnapshotAsync(fromDate,toDate,CurrentBranchScope);
   _exploreSnapshot.Replace(rows);
   _snapshotCompleteInvoices.Clear();
   foreach(var invoiceKey in rows.Select(row=>row.InvoiceKey).Distinct(StringComparer.Ordinal))
