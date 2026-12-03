@@ -36,6 +36,9 @@ Insurance Refill before running it. After installation, the existing
 `Apply-Patch.ps1` launcher can continue using the same updater filename,
 but it now invokes engine 2.0.0. The updater also supports
 `InsuranceRefill.Updater.exe --version` for a simple version check.
+Running `InsuranceRefill.Updater.exe` directly now opens a patch file picker
+and requests administrator permission automatically, so the old updater's
+command-line usage error is no longer the only direct-launch behavior.
 
 The 1.0.8-to-1.0.10 patch separately carries the versioned
 `InsuranceRefill.Updater-1.0.10.exe` used by the updated desktop app for
