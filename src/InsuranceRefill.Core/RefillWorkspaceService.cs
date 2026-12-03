@@ -35,6 +35,40 @@ public sealed class RefillWorkspaceService(Database database)
   "Customer ineligible for refill","Not contacted","Contacted with no answer",
   "Contacted – customer approved refill","Contacted – customer rejected refill"];
 
+ public async Task<int> DeleteBranchDataAsync(string branch,CancellationToken ct=default)
+ {
+  branch=(branch??"").Trim();
+  if(branch.Length==0)throw new ArgumentException("Branch is required.",nameof(branch));
+  await using var c=await database.OpenAsync(ct);
+  await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
+  try
+  {
+   var countCmd=c.CreateCommand();countCmd.Transaction=tx;
+   countCmd.CommandText="SELECT COUNT(*) FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;";
+   Add(countCmd,"$branch",branch);
+   var lineCount=Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct));
+   var delete=c.CreateCommand();delete.Transaction=tx;
+   delete.CommandText="""
+    DELETE FROM PurchaseLineOverrides
+     WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);
+    DELETE FROM FollowUp WHERE Branch=$branch COLLATE NOCASE;
+    DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;
+    DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;
+    DELETE FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;
+    DELETE FROM Users WHERE Role='user' AND Branch=$branch COLLATE NOCASE;
+    """;
+   Add(delete,"$branch",branch);
+   await delete.ExecuteNonQueryAsync(ct);
+   await tx.CommitAsync(ct);
+   return lineCount;
+  }
+  catch
+  {
+   await tx.RollbackAsync(ct);
+   throw;
+  }
+ }
+
  public async Task<IReadOnlyList<string>> GetBranchesAsync(CancellationToken ct=default)
  {
   await using var c=await database.OpenAsync(ct);var q=c.CreateCommand();q.CommandText="SELECT UPPER(Branch) FROM (SELECT Branch FROM PurchaseLines UNION SELECT Branch FROM Users WHERE Role='user' AND Approval='approved' AND Branch<>'') WHERE Branch<>'' GROUP BY UPPER(Branch) ORDER BY UPPER(Branch);";
