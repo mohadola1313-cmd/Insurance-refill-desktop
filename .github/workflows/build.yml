@@ -122,6 +122,7 @@ jobs:
           path: |
             artifacts/patch-1.0.8/*
             artifacts/patch-1.0.9/*
+            artifacts/patch-1.0.10/*
           if-no-files-found: error
           retention-days: 14
       - name: Test incremental patch updater
