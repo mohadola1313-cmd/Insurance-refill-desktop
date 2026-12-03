@@ -55,6 +55,8 @@ public sealed class Database
   CREATE TABLE IF NOT EXISTS CentralReferenceState(
    Id INTEGER PRIMARY KEY CHECK(Id=1),Version TEXT NOT NULL DEFAULT '',PublishedAt TEXT NOT NULL DEFAULT '');
   INSERT OR IGNORE INTO CentralReferenceState(Id,Version,PublishedAt) VALUES(1,'','');
+  CREATE TABLE IF NOT EXISTS BranchCloudSnapshotState(
+   Branch TEXT PRIMARY KEY,BaseCloudVersion TEXT NOT NULL DEFAULT '',LastLocalHash TEXT NOT NULL DEFAULT '',UpdatedAt TEXT NOT NULL DEFAULT '');
   """;
   await cmd.ExecuteNonQueryAsync(ct);
   string[][] columns=[
