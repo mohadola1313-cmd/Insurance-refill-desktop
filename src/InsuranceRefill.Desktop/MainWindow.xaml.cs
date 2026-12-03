@@ -1462,8 +1462,15 @@ public partial class MainWindow : Window
   var window=new Window{Title="Export options — "+title,Owner=this,Width=470,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=System.Windows.Media.Brushes.White};
   var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
   panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Export options",FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,12)});
-  var from=new System.Windows.Controls.DatePicker{SelectedDate=DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var due)?due.ToDateTime(TimeOnly.MinValue):null};
-  var to=new System.Windows.Controls.DatePicker{SelectedDate=from.SelectedDate};
+  DateTime? defaultFrom=!_isMemberSearchView?ExploreFromDatePicker.SelectedDate:null;
+  DateTime? defaultTo=!_isMemberSearchView?ExploreToDatePicker.SelectedDate:null;
+  if(!defaultFrom.HasValue||!defaultTo.HasValue)
+  {
+   var selectedDay=DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var due)?due.ToDateTime(TimeOnly.MinValue):(DateTime?)null;
+   defaultFrom??=selectedDay;defaultTo??=selectedDay;
+  }
+  var from=new System.Windows.Controls.DatePicker{SelectedDate=defaultFrom};
+  var to=new System.Windows.Controls.DatePicker{SelectedDate=defaultTo};
   var status=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All","Complete","Incomplete"},SelectedIndex=0,Padding=new Thickness(5)};
   var action=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"All"}.Concat(RefillWorkspaceService.Actions).ToList(),SelectedIndex=0,Padding=new Thickness(5)};
   var min=new System.Windows.Controls.TextBox{Text=MinValueTextBox.Text,Padding=new Thickness(6)};
