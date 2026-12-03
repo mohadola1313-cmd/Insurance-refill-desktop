@@ -186,7 +186,7 @@ jobs:
           body: |
             Adds period-based Explore, Nphies Payer Code in Conclusion/Details/Cards, and branch-isolated local backup/restore.
             Branch restore preserves other branches, local accounts, credentials and Master/Milk reference data.
-            Incremental patches are available from 1.0.8, 1.0.9 and 1.0.10.
+            Incremental patches are available from 1.0.8, 1.0.9, 1.0.10 and 1.0.11.
           files: |
             artifacts/installer/InsuranceRefill-Setup-win-x64.exe
             artifacts/updater-installer/InsuranceRefill-Updater-2.0.0-Setup-win-x64.exe
