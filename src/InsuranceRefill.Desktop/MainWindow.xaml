@@ -124,10 +124,10 @@
       <Border x:Name="DatabaseSafetyPanel" Padding="14" Margin="0,0,0,12" BorderBrush="#334155" BorderThickness="1" CornerRadius="8">
        <StackPanel>
         <TextBlock Text="Database Backup &amp; Restore" FontSize="17" FontWeight="SemiBold"/>
-        <TextBlock Text="Create a consistent SQLite backup before moving the database to another PC or before major changes. Restore creates a safety backup first and then restarts the application." Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,4,0,8"/>
+        <TextBlock Text="Export a portable local SQLite backup, or load a previously exported backup. Restore creates a safety copy of the current database first, then restarts the application." Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,4,0,8"/>
         <WrapPanel>
-         <Button Content="Back Up Database" Padding="14,7" Margin="0,0,8,0" Click="BackupDatabase_Click"/>
-         <Button Content="Restore Database Backup" Padding="14,7" Click="RestoreDatabase_Click"/>
+         <Button Content="Export Local Backup" Padding="14,7" Margin="0,0,8,0" Click="BackupDatabase_Click"/>
+         <Button Content="Load Local Backup" Padding="14,7" Click="RestoreDatabase_Click"/>
         </WrapPanel>
        </StackPanel>
       </Border>
