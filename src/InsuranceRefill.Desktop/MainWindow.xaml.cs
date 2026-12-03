@@ -15,12 +15,12 @@ namespace InsuranceRefill.Desktop;
 
 public partial class MainWindow : Window
 {
- private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate,string InvoiceColor)
+ private sealed record InvoiceCardSummary(string InvoiceKey,string MembershipId,string LoyaltyName,string LoyaltyPhone,string DueDate,string Status,string Action,string Notes,decimal SumPreNetValue,bool HasModifiedDueDate,string InvoiceColor,string NphiesPayerCode)
  {
   public IReadOnlyList<string> AvailableActions=>RefillWorkspaceService.Actions;
   public DateTime? DueDateValue=>DateOnly.TryParseExact(DueDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToDateTime(TimeOnly.MinValue):null;
  }
- private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate,string InvoiceColor);
+ private sealed record ConclusionSummary(string InvoiceKey,string MembershipId,string LoyaltyPhone,string LoyaltyName,string LastPurchaseDay,string DueDate,decimal SumPreNetValue,string Status,string Notes,string Action,bool HasModifiedDueDate,string InvoiceColor,string NphiesPayerCode);
  private readonly ExcelImportService _excel=new();
  private readonly MasterWorkbookReader _masterReader=new();
  private readonly LegacyFollowUpWorkbookReader _legacyFollowUpReader=new();
@@ -48,8 +48,10 @@ public partial class MainWindow : Window
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
  private List<PurchaseLineView> _visibleExploreRows=[];
- private string? _snapshotDueDate;
+ private string? _snapshotFromDate;
+ private string? _snapshotToDate;
  private string? _snapshotBranch;
+ private bool _isMemberSearchView;
  private int _cardsPageIndex;
  private const int CardsPerPage=3;
  private int _milkCount;
@@ -157,7 +159,7 @@ public partial class MainWindow : Window
     MasterManagerPanel.Visibility=Visibility.Collapsed;
     MilkManagerPanel.Visibility=Visibility.Collapsed;
     LegacyMigrationPanel.Visibility=Visibility.Collapsed;
-    DatabaseSafetyPanel.Visibility=Visibility.Collapsed;
+    DatabaseSafetyPanel.Visibility=Visibility.Visible;
     BranchCloudSnapshotPanel.Visibility=Visibility.Visible;
    }
    await RefreshSalesRangeAsync();
@@ -550,6 +552,12 @@ public partial class MainWindow : Window
   var todayText=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
   if(!DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate)||SelectedDueDateText.Text[..7]!=month)
    SelectedDueDateText.Text=month==DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture)?todayText:"none";
+   if(ExploreFromDatePicker.SelectedDate is null||ExploreToDatePicker.SelectedDate is null)
+   {
+    ExploreFromDatePicker.SelectedDate=first.ToDateTime(TimeOnly.MinValue);
+    ExploreToDatePicker.SelectedDate=first.AddDays(DateTime.DaysInMonth(first.Year,first.Month)-1).ToDateTime(TimeOnly.MinValue);
+   }
+   ExplorePeriodText.Text=$"Explore period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
   CalendarMonthTitleText.Text=first.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy",CultureInfo.CurrentCulture);
   CalendarDaysPanel.Children.Clear();
   for(var i=0;i<(int)first.DayOfWeek;i++)CalendarDaysPanel.Children.Add(new System.Windows.Controls.Border{Margin=new Thickness(3)});
@@ -576,6 +584,9 @@ public partial class MainWindow : Window
    button.Click+=(sender,args)=>
    {
     SelectedDueDateText.Text=date;
+    ExploreFromDatePicker.SelectedDate=DateOnly.ParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue);
+    ExploreToDatePicker.SelectedDate=ExploreFromDatePicker.SelectedDate;
+    ExplorePeriodText.Text=$"Explore period: {date} → {date}";
     foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())
     {
      var childDate=child.Tag as string;var childToday=childDate==todayText;var childSelected=childDate==date;
@@ -593,19 +604,30 @@ public partial class MainWindow : Window
   StatusText.Text=$"Calendar loaded for {month}.";
  }
 
+ private (string FromDate,string ToDate) GetSelectedExplorePeriod()
+ {
+  if(ExploreFromDatePicker.SelectedDate is not DateTime from||ExploreToDatePicker.SelectedDate is not DateTime to)
+   throw new InvalidOperationException("Choose both the start and end dates for the Explore period.");
+  var fromDate=from.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var toDate=to.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  if(string.CompareOrdinal(fromDate,toDate)>0)
+   throw new InvalidOperationException("The Explore period start date must be on or before its end date.");
+  return(fromDate,toDate);
+ }
+
  private async void ExploreSelectedDay_Click(object sender,RoutedEventArgs e)
  {
   if(_workspace is null)return;
   try
   {
-   var due=SelectedDueDateText.Text;
-   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-    throw new InvalidOperationException("Select a day in the calendar first.");
-   await LoadDueExploreSnapshotAsync(due);
-   var dayLines=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due).ToList();
-   BindExploreRows(dayLines);
+   var (fromDate,toDate)=GetSelectedExplorePeriod();
+   await LoadDueExploreSnapshotAsync(fromDate,toDate);
+   _isMemberSearchView=false;
+   var periodLines=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0).ToList();
+   BindExploreRows(periodLines);
+   ExplorePeriodText.Text=$"Explore period: {fromDate} → {toDate}";
    MainTabs.SelectedIndex=2;
-   StatusText.Text=$"Loaded all due purchase lines for {due}, including completed records.";
+   StatusText.Text=$"Loaded all due purchase lines from {fromDate} through {toDate}, including completed records.";
   }
   catch(Exception ex){StatusText.Text=$"Explore failed: {ex.Message}";}
  }
