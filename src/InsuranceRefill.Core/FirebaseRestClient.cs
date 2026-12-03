@@ -47,13 +47,8 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
 
     public async Task<JsonObject?> GetDocumentAsync(string documentPath,string idToken,CancellationToken ct=default)
     {
-        using var request=new HttpRequestMessage(HttpMethod.Get,$"{DocumentsUrl}/{CleanPath(documentPath)}");
-        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
-        using var response=await SendRequestAsync(request,ct,"Firestore document read");
-        if(response.StatusCode==HttpStatusCode.NotFound)return null;
-        var body=await response.Content.ReadAsStringAsync(ct);
-        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore document read failed: {FriendlyError(body,response.StatusCode)}");
-        var root=ParseJsonObject(body,"Firestore document read");
+        var root=await GetJsonResponseAsync($"{DocumentsUrl}/{CleanPath(documentPath)}",idToken,"Firestore document read",ct);
+        if(root is null)return null;
         if(root["fields"] is not JsonObject fields)
             throw new InvalidOperationException("Firestore document read returned valid JSON but no fields object. The response cannot be treated as an empty document.");
         return DecodeFields(fields);
@@ -66,11 +61,7 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         {
             var url=$"{DocumentsUrl}/{CleanPath(collectionPath)}?pageSize=1000";
             if(!string.IsNullOrEmpty(pageToken))url+="&pageToken="+Uri.EscapeDataString(pageToken);
-            using var request=new HttpRequestMessage(HttpMethod.Get,url);
-            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
-            using var response=await SendRequestAsync(request,ct,"Firestore collection read");var body=await response.Content.ReadAsStringAsync(ct);
-            if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Firestore collection read failed: {FriendlyError(body,response.StatusCode)}");
-            var root=ParseJsonObject(body,"Firestore collection read");
+            var root=await GetJsonResponseAsync(url,idToken,"Firestore collection read",ct)??new JsonObject();
             if(root["documents"] is JsonArray docs)
                 foreach(var item in docs.OfType<JsonObject>())
                 {
@@ -83,6 +74,28 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
             pageToken=ReadOptionalString(root,"nextPageToken");
         }while(!string.IsNullOrEmpty(pageToken));
         return result;
+    }
+
+    private async Task<JsonObject?> GetJsonResponseAsync(string url,string idToken,string operation,CancellationToken ct)
+    {
+        for(var attempt=1;attempt<=3;attempt++)
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Get,url);
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
+            using var response=await SendRequestAsync(request,ct,operation);
+            var body=await response.Content.ReadAsStringAsync(ct);
+            if(response.StatusCode==HttpStatusCode.NotFound)return null;
+            if(!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"{operation} failed: {FriendlyError(body,response.StatusCode)}");
+            if(string.IsNullOrWhiteSpace(body))
+            {
+                if(attempt<3){await Task.Delay(TimeSpan.FromMilliseconds(250*attempt),ct);continue;}
+                var contentType=response.Content.Headers.ContentType?.ToString()??"(missing)";
+                throw new InvalidOperationException($"{operation} returned HTTP {(int)response.StatusCode} with an empty body after 3 attempts. Content-Type: {contentType}. Endpoint: {url}. Check Firebase project configuration, proxy/firewall inspection, and retry.");
+            }
+            return ParseJsonObject(body,operation);
+        }
+        throw new InvalidOperationException($"{operation} failed after retrying an empty Firebase response.");
     }
 
     public async Task PatchDocumentAsync(string documentPath,JsonObject fields,string idToken,CancellationToken ct=default)
