@@ -1255,11 +1255,11 @@ public partial class MainWindow : Window
  private async Task RefreshVisibleExploreRowsAsync()
  {
   List<PurchaseLineView> refreshed;
-  if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate))
+  if(!_isMemberSearchView&&_snapshotFromDate is not null&&_snapshotToDate is not null)
   {
-   var due=selectedDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+   var fromDate=_snapshotFromDate;var toDate=_snapshotToDate;
    var min=ParseOptionalDecimal(MinValueTextBox.Text);var max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   refreshed=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==due&&
+   refreshed=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
   }
   else
@@ -1309,13 +1309,12 @@ public partial class MainWindow : Window
   var invoiceLines=_exploreSnapshot.GetInvoiceLines(invoiceKey);
   if(invoiceLines.Count==0)throw new InvalidOperationException("Invoice is not present in the Explore snapshot.");
   var effectiveDueDate=invoiceLines[0].EffectiveDueDate;
-  if(DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+  if(!_isMemberSearchView&&_snapshotFromDate is not null&&_snapshotToDate is not null)
   {
    // Re-filter the already-loaded snapshot; do not reread PurchaseLines/FollowUp after a save.
-   SelectedDueDateText.Text=effectiveDueDate;
-   MonthTextBox.Text=effectiveDueDate[..7];
+   var fromDate=_snapshotFromDate;var toDate=_snapshotToDate;
    var min=ParseOptionalDecimal(MinValueTextBox.Text);var max=ParseOptionalDecimal(MaxValueTextBox.Text);
-   var rows=_exploreSnapshot.Rows.Where(row=>row.EffectiveDueDate==effectiveDueDate&&
+   var rows=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0&&
     (!min.HasValue||row.NetValueSum>=min.Value)&&(!max.HasValue||row.NetValueSum<=max.Value)).ToList();
    BindExploreRows(rows);
   }
