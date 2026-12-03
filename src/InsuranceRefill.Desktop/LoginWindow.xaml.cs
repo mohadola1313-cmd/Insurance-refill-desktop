@@ -52,7 +52,7 @@ public partial class LoginWindow:Window
     return;
    }
    var answer=MessageBox.Show(
-    $"Version {package.Version} is available. The update package has been downloaded and verified.\\n\\nThe application will close, request Windows permission if needed, apply the update, and restart. Your local database and settings will not be changed.\\n\\nContinue?",
+    $"Version {package.Version} is available. The update package has been downloaded and verified.\n\nThe application will close, request Windows permission if needed, apply the update, and restart. Your local database and settings will not be changed.\n\nContinue?",
     "Application update",MessageBoxButton.YesNo,MessageBoxImage.Information);
    if(answer!=MessageBoxResult.Yes)
    {
