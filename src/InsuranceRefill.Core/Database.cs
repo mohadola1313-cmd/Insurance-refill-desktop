@@ -57,6 +57,8 @@ public sealed class Database
   INSERT OR IGNORE INTO CentralReferenceState(Id,Version,PublishedAt) VALUES(1,'','');
   CREATE TABLE IF NOT EXISTS BranchCloudSnapshotState(
    Branch TEXT PRIMARY KEY,BaseCloudVersion TEXT NOT NULL DEFAULT '',LastLocalHash TEXT NOT NULL DEFAULT '',UpdatedAt TEXT NOT NULL DEFAULT '');
+  CREATE TABLE IF NOT EXISTS BranchSnapshotMetadata(
+   Id INTEGER PRIMARY KEY CHECK(Id=1),Branch TEXT NOT NULL,FormatVersion TEXT NOT NULL DEFAULT '1');
   """;
   await cmd.ExecuteNonQueryAsync(ct);
   string[][] columns=[
