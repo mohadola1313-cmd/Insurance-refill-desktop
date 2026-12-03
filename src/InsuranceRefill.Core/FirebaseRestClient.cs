@@ -179,6 +179,40 @@ public sealed class FirebaseRestClient(FirebaseDesktopOptions options,HttpClient
         return null;
     }
 
+    public async Task PutStorageObjectAsync(string objectPath,byte[] data,string contentType,string idToken,CancellationToken ct=default)
+    {
+        if(data.LongLength>10*1024*1024)throw new InvalidOperationException("The cloud snapshot exceeds the 10 MB safety limit.");
+        var bucket=options.StorageBucket;
+        if(string.IsNullOrWhiteSpace(bucket))throw new InvalidOperationException("Firebase Storage bucket is not configured.");
+        var url=$"https://firebasestorage.googleapis.com/v0/b/{Uri.EscapeDataString(bucket)}/o?uploadType=media&name={Uri.EscapeDataString(objectPath)}";
+        using var request=new HttpRequestMessage(HttpMethod.Post,url)
+        {Content=new ByteArrayContent(data)};
+        request.Content.Headers.ContentType=new MediaTypeHeaderValue(contentType);
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
+        using var response=await SendRequestAsync(request,ct,"Firebase Storage upload");
+        var body=await response.Content.ReadAsStringAsync(ct);
+        if(!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Firebase Storage upload failed: {FriendlyError(body,response.StatusCode)}");
+    }
+
+    public async Task<byte[]> GetStorageObjectAsync(string objectPath,string idToken,CancellationToken ct=default)
+    {
+        var bucket=options.StorageBucket;
+        if(string.IsNullOrWhiteSpace(bucket))throw new InvalidOperationException("Firebase Storage bucket is not configured.");
+        var url=$"https://firebasestorage.googleapis.com/v0/b/{Uri.EscapeDataString(bucket)}/o/{Uri.EscapeDataString(objectPath)}?alt=media";
+        using var request=new HttpRequestMessage(HttpMethod.Get,url);
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",idToken);
+        using var response=await SendRequestAsync(request,ct,"Firebase Storage download");
+        var body=await response.Content.ReadAsByteArrayAsync(ct);
+        if(!response.IsSuccessStatusCode)
+        {
+            var text=Encoding.UTF8.GetString(body);
+            throw new InvalidOperationException($"Firebase Storage download failed: {FriendlyError(text,response.StatusCode)}");
+        }
+        if(body.LongLength>10*1024*1024)throw new InvalidOperationException("The downloaded cloud snapshot exceeds the 10 MB safety limit.");
+        return body;
+    }
+
     private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request,CancellationToken ct,string operation)
     {
         try
