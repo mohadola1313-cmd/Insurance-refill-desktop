@@ -18,6 +18,13 @@ internal sealed class DesktopUpdateService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InsuranceRefill", "Logs", "updater-check.log");
 
+    internal static string GetUpdaterLogPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InsuranceRefill", "Logs", "updater.log");
+
+    private static string QuoteArgument(string value) =>
+        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
     internal static void WriteUpdateLog(string message)
     {
         try
@@ -155,24 +162,56 @@ internal sealed class DesktopUpdateService
     public void LaunchUpdater(DesktopUpdatePackage package)
     {
         var installDirectory = Path.GetFullPath(AppContext.BaseDirectory);
-        var updaterPath = Path.Combine(installDirectory, "InsuranceRefill.Updater.exe");
+        var legacyUpdaterPath = Path.Combine(installDirectory, "InsuranceRefill.Updater.exe");
+        var versionedUpdaterPath = Path.Combine(
+            installDirectory, "InsuranceRefill.Updater-" + GetInstalledVersion() + ".exe");
+        var updaterPath = File.Exists(versionedUpdaterPath) ? versionedUpdaterPath : legacyUpdaterPath;
+        var scriptPath = Path.Combine(installDirectory, "Apply-Patch.ps1");
+        var logPath = GetUpdaterLogPath();
+
         if (!File.Exists(updaterPath))
             throw new FileNotFoundException(
                 "The standalone updater is missing. Reinstall the current full setup before using in-app updates.",
                 updaterPath);
+        if (!File.Exists(scriptPath))
+            throw new FileNotFoundException(
+                "The update launcher script is missing. Reinstall the current full setup before using in-app updates.",
+                scriptPath);
         if (!File.Exists(package.PatchPath))
             throw new FileNotFoundException("The downloaded update package is missing.", package.PatchPath);
 
-        var start = new ProcessStartInfo
+        var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var powershellPath = Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershellPath))
+            powershellPath = "powershell.exe";
+
+        var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "
+            + QuoteArgument(scriptPath)
+            + " -PatchPath " + QuoteArgument(package.PatchPath)
+            + " -UpdaterPath " + QuoteArgument(updaterPath)
+            + " -LogPath " + QuoteArgument(logPath)
+            + " -NoPause";
+
+        WriteUpdateLog("Launch: preparing PowerShell update handoff.");
+        WriteUpdateLog("Launch: updater=" + updaterPath);
+        WriteUpdateLog("Launch: patch=" + package.PatchPath);
+        WriteUpdateLog("Launch: install directory=" + installDirectory);
+        WriteUpdateLog("Launch: updater log=" + logPath);
+
+        var startInfo = new ProcessStartInfo
         {
-            FileName = updaterPath,
-            Arguments = $"apply \"{package.PatchPath}\" \"{installDirectory}\" --restart",
+            FileName = powershellPath,
+            Arguments = arguments,
             WorkingDirectory = installDirectory,
             UseShellExecute = true,
-            Verb = "runas"
+            Verb = "runas",
+            WindowStyle = ProcessWindowStyle.Hidden
         };
-        var process = Process.Start(start);
+
+        var process = Process.Start(startInfo);
         if (process is null)
-            throw new InvalidOperationException("Windows could not start the patch updater.");
+            throw new InvalidOperationException("Windows could not start the elevated update launcher.");
+
+        WriteUpdateLog("Launch: elevated update launcher started; process id=" + process.Id + ".");
     }
 }
