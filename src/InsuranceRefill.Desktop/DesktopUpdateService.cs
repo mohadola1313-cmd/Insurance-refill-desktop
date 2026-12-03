@@ -23,7 +23,7 @@ internal sealed class DesktopUpdateService
         "InsuranceRefill", "Logs", "updater.log");
 
     private static string QuoteArgument(string value) =>
-        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        "\"" + value.Replace("\"", "\\\"") + "\"";
 
     internal static void WriteUpdateLog(string message)
     {
