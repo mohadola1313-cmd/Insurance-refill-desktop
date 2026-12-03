@@ -44,7 +44,7 @@ jobs:
       - name: Create incremental patch 1.0.7 to 1.0.8
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.6 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.7 -ToVersion 1.0.8 -OutputDirectory ./artifacts/patch
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.7 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.7 -ToVersion 1.0.8 -OutputDirectory ./artifacts/patch
       - name: Create SHA-256 verification file
         shell: pwsh
         run: |
@@ -54,10 +54,10 @@ jobs:
       - name: Upload incremental patch
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patch-1.0.6-to-1.0.7
+          name: InsuranceRefill-Patch-1.0.7-to-1.0.8
           path: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.6-to-1.0.7.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.6-to-1.0.7.zip.sha256
+            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip
+            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Publish standalone patch updater
@@ -104,7 +104,7 @@ jobs:
             Use the Check for updates control on the sign-in screen to download and apply this update.
             The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
           files: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.6-to-1.0.7.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.6-to-1.0.7.zip.sha256
+            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip
+            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip.sha256
           make_latest: true
           fail_on_unmatched_files: true
