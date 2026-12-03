@@ -88,8 +88,9 @@ public partial class LoginWindow:Window
     return;
    }
    await SetUpdateStatusAsync("Starting the updater...");
-   DesktopUpdateService.WriteUpdateLog("Launching standalone updater.");
+   DesktopUpdateService.WriteUpdateLog("UI: handing off the verified patch to the elevated update launcher.");
    service.LaunchUpdater(package);
+   DesktopUpdateService.WriteUpdateLog("UI: updater launcher started; requesting application shutdown.");
    Application.Current.Shutdown();
   }
   catch(OperationCanceledException) when(timeout.IsCancellationRequested)
