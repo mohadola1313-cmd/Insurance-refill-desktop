@@ -4,6 +4,7 @@ namespace InsuranceRefill.Core;
 
 public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey,string? StorageBucket)
 {
+    public FirebaseDesktopOptions(string projectId,string apiKey):this(projectId,apiKey,null) { }
     public static string ConfigurationPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InsuranceRefill","firebase-desktop.json");
