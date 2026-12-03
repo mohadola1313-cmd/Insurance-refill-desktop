@@ -3,8 +3,8 @@ $ErrorActionPreference = "Stop"
 $versionOutput = & $UpdaterPath --version
 $versionExitCode = $LASTEXITCODE
 $updaterVersion = (($versionOutput | Select-Object -First 1) -as [string]).Trim()
-if ($versionExitCode -ne 0 -or $updaterVersion -ne "2.0.0") {
-    throw "Expected updater 2.0.0, got '$updaterVersion' (exit $versionExitCode)."
+if ($versionExitCode -ne 0 -or $updaterVersion -ne "2.1.0") {
+    throw "Expected updater 2.1.0, got '$updaterVersion' (exit $versionExitCode)."
 }
 Write-Host "Updater version check passed: $updaterVersion"
 $root = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-PatchTest-" + [guid]::NewGuid())
@@ -40,14 +40,39 @@ try {
     if ((Get-Content (Join-Path $install "insurance-refill.db") -Raw) -ne "DO-NOT-TOUCH") { throw "Database was modified." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Version marker was not updated." }
 
-    $badManifest = [ordered]@{ fromVersion="1.0.1"; toVersion="1.0.2"; files=@([ordered]@{path="Core.dll";sha256=("0" * 64)}) }
+    # Hold the target DLL with a read-only sharing mode while the updater starts.
+    # The updater must wait for the lock to clear, then complete the patch without rollback.
+    [IO.File]::WriteAllText($newFile, "new-core-after-lock", [Text.UTF8Encoding]::new($false))
+    $lockHash = (Get-FileHash -LiteralPath $newFile -Algorithm SHA256).Hash
+    $lockManifest = [ordered]@{
+        fromVersion="1.0.1"; toVersion="1.0.2"
+        files=@([ordered]@{path="Core.dll";sha256=$lockHash})
+    }
+    [IO.File]::WriteAllText($manifestPath, ($lockManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $lockZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-locked-file-" + [guid]::NewGuid() + ".zip")
+    [IO.Compression.ZipFile]::CreateFromDirectory($root, $lockZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $lockedDll = [IO.File]::Open((Join-Path $install "Core.dll"), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        $lockProcess = Start-Process -FilePath $UpdaterPath -ArgumentList @("apply", "`"$lockZip`"", "`"$install`"", "--no-dialog") -PassThru
+        Start-Sleep -Seconds 3
+    }
+    finally {
+        $lockedDll.Dispose()
+    }
+    $lockProcess.WaitForExit()
+    if ($lockProcess.ExitCode -ne 0) { throw "Updater failed after a temporary DLL lock was released (exit $($lockProcess.ExitCode))." }
+    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core-after-lock") { throw "Updater did not replace the temporarily locked DLL." }
+    if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.2") { throw "Version marker was not advanced after locked-file retry." }
+    Write-Host "Locked-file retry test passed."
+
+    $badManifest = [ordered]@{ fromVersion="1.0.2"; toVersion="1.0.3"; files=@([ordered]@{path="Core.dll";sha256=("0" * 64)}) }
     [IO.File]::WriteAllText($manifestPath, ($badManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $badZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-bad-hash-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $badZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     & $UpdaterPath apply $badZip $install --no-dialog
     if ($LASTEXITCODE -eq 0) { throw "Invalid hash was accepted." }
     if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Failed patch changed the installed file." }
-    if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Failed patch changed installed version." }
+    if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.2") { throw "Failed patch changed installed version." }
 
     $wrongVersion = [ordered]@{ fromVersion="9.9.9"; toVersion="10.0.0"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
     [IO.File]::WriteAllText($manifestPath, ($wrongVersion | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
@@ -55,10 +80,10 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $versionZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     & $UpdaterPath apply $versionZip $install --no-dialog
     if ($LASTEXITCODE -eq 0) { throw "Wrong source version was accepted." }
-    Write-Host "Patch integration tests passed: apply, data protection, hash rejection, version rejection."
+    Write-Host "Patch integration tests passed: apply, data protection, locked-file retry, hash rejection, version rejection."
 }
 finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-    @($zip, $badZip, $versionZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
+    @($zip, $lockZip, $badZip, $versionZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 $global:LASTEXITCODE = 0
