@@ -54,6 +54,8 @@ public sealed class RefillCoreTests
 
    var targetCloud=new BranchCloudSnapshotService(target);
    await targetCloud.ApplySnapshotPackageAsync("B1",package.Data);
+   var emptyOtherBranchBackup=await targetCloud.CreateLocalBackupPackageAsync("B3");
+   await Assert.ThrowsAsync<InvalidOperationException>(()=>targetCloud.ApplyLocalBackupPackageAsync("B2",emptyOtherBranchBackup.Data));
 
    var targetWorkspace=new RefillWorkspaceService(target);
    Assert.Equal(1,(await targetWorkspace.GetSalesDataRangeAsync("B1")).LineCount);
