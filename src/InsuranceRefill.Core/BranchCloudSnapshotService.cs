@@ -175,21 +175,23 @@ public sealed class BranchCloudSnapshotService(Database database)
         await c.OpenAsync(ct);
         await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
         var cmd=c.CreateCommand();cmd.Transaction=tx;
-        cmd.CommandText="""
-        DELETE FROM PurchaseLineOverrides
-         WHERE PurchaseLineKey NOT IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);
-        DELETE FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE;
-        DELETE FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE;
-        DELETE FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE;
-        DELETE FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE;
-        DELETE FROM Users;
-        DELETE FROM ImportRuns;
-        DELETE FROM MasterRefreshRuns;
-        DELETE FROM MilkRefreshRuns;
-        DELETE FROM LegacyMigrationRuns;
-        """;
         cmd.Parameters.AddWithValue("$branch",branch);
-        await cmd.ExecuteNonQueryAsync(ct);
+        foreach(var sql in new[]{
+          "DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey NOT IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);",
+          "DELETE FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE;",
+          "DELETE FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE;",
+          "DELETE FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE;",
+          "DELETE FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE;",
+          "DELETE FROM Users;",
+          "DELETE FROM ImportRuns;",
+          "DELETE FROM MasterRefreshRuns;",
+          "DELETE FROM MilkRefreshRuns;",
+          "DELETE FROM LegacyMigrationRuns;"
+        })
+        {
+          cmd.CommandText=sql;
+          await cmd.ExecuteNonQueryAsync(ct);
+        }
         await tx.CommitAsync(ct);
     }
 
@@ -229,25 +231,24 @@ public sealed class BranchCloudSnapshotService(Database database)
         try
         {
             var cmd=c.CreateCommand();cmd.Transaction=tx;
-            cmd.CommandText="""
-            DELETE FROM PurchaseLineOverrides
-             WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);
-            DELETE FROM FollowUp WHERE Branch=$branch COLLATE NOCASE;
-            DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;
-            DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;
-            DELETE FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;
-
-            INSERT INTO PurchaseLines SELECT * FROM cloud_snapshot.PurchaseLines;
-            INSERT INTO PurchaseLineOverrides SELECT * FROM cloud_snapshot.PurchaseLineOverrides;
-            INSERT INTO FollowUp SELECT * FROM cloud_snapshot.FollowUp;
-            INSERT INTO LegacyFollowUpRows SELECT * FROM cloud_snapshot.LegacyFollowUpRows;
-            INSERT INTO SavedPrescriptions SELECT * FROM cloud_snapshot.SavedPrescriptions;
-            INSERT INTO SavedPrescriptionLines(PrescriptionId,ItemCode,Description,Quantity,PreNetValue)
-              SELECT PrescriptionId,ItemCode,Description,Quantity,PreNetValue
-              FROM cloud_snapshot.SavedPrescriptionLines;
-            """;
             cmd.Parameters.AddWithValue("$branch",branch);
-            await cmd.ExecuteNonQueryAsync(ct);
+            foreach(var sql in new[]{
+              "DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);",
+              "DELETE FROM FollowUp WHERE Branch=$branch COLLATE NOCASE;",
+              "DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;",
+              "DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;",
+              "DELETE FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;",
+              "INSERT INTO PurchaseLines SELECT * FROM cloud_snapshot.PurchaseLines;",
+              "INSERT INTO PurchaseLineOverrides SELECT * FROM cloud_snapshot.PurchaseLineOverrides;",
+              "INSERT INTO FollowUp SELECT * FROM cloud_snapshot.FollowUp;",
+              "INSERT INTO LegacyFollowUpRows SELECT * FROM cloud_snapshot.LegacyFollowUpRows;",
+              "INSERT INTO SavedPrescriptions SELECT * FROM cloud_snapshot.SavedPrescriptions;",
+              "INSERT INTO SavedPrescriptionLines(PrescriptionId,ItemCode,Description,Quantity,PreNetValue) SELECT PrescriptionId,ItemCode,Description,Quantity,PreNetValue FROM cloud_snapshot.SavedPrescriptionLines;"
+            })
+            {
+              cmd.CommandText=sql;
+              await cmd.ExecuteNonQueryAsync(ct);
+            }
             var detach=c.CreateCommand();detach.Transaction=tx;detach.CommandText="DETACH DATABASE cloud_snapshot;";
             await detach.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);
