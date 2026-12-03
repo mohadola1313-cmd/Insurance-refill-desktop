@@ -24,9 +24,9 @@ public sealed class BranchCloudConflictDialog : Window
         panel.Children.Add(new TextBlock{Text=$"Branch: {branch}\nCloud version: {cloudVersion}\nThis device was based on: {localBaseVersion}",Margin=new Thickness(0,12,0,18),Foreground=System.Windows.Media.Brushes.Black,TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(new TextBlock{Text="Choose exactly what should happen to the local and cloud data:",Foreground=System.Windows.Media.Brushes.Black,Margin=new Thickness(0,0,0,12)});
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        var replace=new Button{Content="Replace cloud with this device",Padding=new Thickness(12,8),Margin=new Thickness(0,0,8,0)};
-        var download=new Button{Content="Download cloud & cancel local sync",Padding=new Thickness(12,8),Margin=new Thickness(0,0,8,0)};
-        var cancel=new Button{Content="Cancel",Padding=new Thickness(12,8)};
+        var replace=new Button{Content="Replace cloud with this device",Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,8,0)};
+        var download=new Button{Content="Download cloud & cancel local sync",Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,8,0)};
+        var cancel=new Button{Content="Cancel",Padding=new Thickness(12,8,12,8)};
         replace.Click+=(_,__)=>{Choice=BranchCloudConflictChoice.ReplaceCloud;DialogResult=true;};
         download.Click+=(_,__)=>{Choice=BranchCloudConflictChoice.DownloadCloud;DialogResult=true;};
         cancel.Click+=(_,__)=>{Choice=BranchCloudConflictChoice.Cancel;DialogResult=false;};
