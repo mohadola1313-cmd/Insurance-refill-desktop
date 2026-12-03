@@ -99,6 +99,11 @@ internal static class Program
             WriteLog("Updater completed successfully.");
             return 0;
         }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            WriteLog("Administrator permission request was cancelled by the user.");
+            return 0;
+        }
         catch (Exception ex)
         {
             WriteLog("FATAL UPDATE ERROR: " + ex);
