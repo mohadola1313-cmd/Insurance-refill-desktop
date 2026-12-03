@@ -36,4 +36,47 @@ public partial class LoginWindow:Window
   catch(Exception ex){MessageBox.Show(ex.Message,"Sign in",MessageBoxButton.OK,MessageBoxImage.Warning);}
  }
  private void Register_Click(object sender,RoutedEventArgs e){var w=new RegisterBranchWindow(_auth){Owner=this};w.ShowDialog();}
+ private async void CheckForUpdates_Click(object sender,RoutedEventArgs e)
+ {
+  CheckUpdatesButton.IsEnabled=false;
+  UpdateStatusText.Text="Checking for a published update...";
+  try
+  {
+   var service=new DesktopUpdateService();
+   var installedVersion=DesktopUpdateService.GetInstalledVersion();
+   var package=await service.CheckAndDownloadAsync(installedVersion,
+    new Progress<string>(message=>UpdateStatusText.Text=message));
+   if(package is null)
+   {
+    UpdateStatusText.Text=$"You are using the latest version ({installedVersion}).";
+    return;
+   }
+   var answer=MessageBox.Show(
+    $"Version {package.Version} is available. The update package has been downloaded and verified.\\n\\nThe application will close, request Windows permission if needed, apply the update, and restart. Your local database and settings will not be changed.\\n\\nContinue?",
+    "Application update",MessageBoxButton.YesNo,MessageBoxImage.Information);
+   if(answer!=MessageBoxResult.Yes)
+   {
+    UpdateStatusText.Text="Update downloaded. No application files were changed.";
+    return;
+   }
+   service.LaunchUpdater(package);
+   UpdateStatusText.Text="Starting the updater...";
+   Application.Current.Shutdown();
+  }
+  catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223)
+  {
+   UpdateStatusText.Text="Update cancelled.";
+   MessageBox.Show("Windows permission was cancelled. The current application version remains unchanged.",
+    "Update cancelled",MessageBoxButton.OK,MessageBoxImage.Information);
+  }
+  catch(Exception ex)
+  {
+   UpdateStatusText.Text="Update check failed.";
+   MessageBox.Show(ex.Message,"Application update",MessageBoxButton.OK,MessageBoxImage.Warning);
+  }
+  finally
+  {
+   if(Application.Current?.MainWindow?.IsVisible!=false)CheckUpdatesButton.IsEnabled=true;
+  }
+ }
 }
