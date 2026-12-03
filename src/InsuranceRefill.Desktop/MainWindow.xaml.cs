@@ -1356,7 +1356,7 @@ public partial class MainWindow : Window
     var save=new SaveFileDialog{Filter="Insurance Refill branch backup (*.irbranch)|*.irbranch",DefaultExt=".irbranch",AddExtension=true,
      FileName=$"InsuranceRefill-{_session.Branch}-Backup-{DateTime.Now:yyyyMMdd-HHmm}.irbranch",Title="Save branch database backup"};
     if(save.ShowDialog()!=true)return;
-    var package=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
+    var package=await _branchCloud.CreateLocalBackupPackageAsync(_session.Branch);
     await File.WriteAllBytesAsync(save.FileName,package.Data);
     StatusText.Text=$"Branch-only backup saved: {save.FileName} ({package.SizeBytes:N0} bytes, SHA-256 {package.Sha256}). Other branches and local accounts are excluded.";
     return;
@@ -1391,7 +1391,7 @@ public partial class MainWindow : Window
     if(MessageBox.Show($"Restore this backup for branch {_session.Branch}? Only this branch's sales, Follow Up, overrides and saved prescriptions will be replaced. Other branches, local users, credentials and Master/Milk references will be preserved. A full safety backup is created first.",
       "Confirm branch restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
     var package=await File.ReadAllBytesAsync(dialog.FileName);
-    await _branchCloud.ApplySnapshotPackageAsync(_session.Branch,package);
+    await _branchCloud.ApplyLocalBackupPackageAsync(_session.Branch,package);
     await RefreshSalesRangeAsync();
     await LoadCalendarAsync();
     StatusText.Text=$"Branch {_session.Branch} data restored successfully. Other branches, local accounts and reference data were preserved.";
