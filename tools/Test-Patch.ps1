@@ -71,7 +71,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $badZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     & $UpdaterPath apply $badZip $install --no-dialog
     if ($LASTEXITCODE -eq 0) { throw "Invalid hash was accepted." }
-    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Failed patch changed the installed file." }
+    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core-after-lock") { throw "Failed patch changed the installed file." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.2") { throw "Failed patch changed installed version." }
 
     $wrongVersion = [ordered]@{ fromVersion="9.9.9"; toVersion="10.0.0"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
