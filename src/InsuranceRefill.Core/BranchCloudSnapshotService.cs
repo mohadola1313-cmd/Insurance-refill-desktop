@@ -208,6 +208,8 @@ public sealed class BranchCloudSnapshotService(Database database)
           cmd.CommandText=sql;
           await cmd.ExecuteNonQueryAsync(ct);
         }
+        cmd.CommandText="DELETE FROM BranchSnapshotMetadata; INSERT INTO BranchSnapshotMetadata(Id,Branch,FormatVersion) VALUES(1,$branch,'1');";
+        await cmd.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
         var checkpoint=c.CreateCommand();
         checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE);";
@@ -232,6 +234,9 @@ public sealed class BranchCloudSnapshotService(Database database)
             alter.CommandText="ALTER TABLE PurchaseLines ADD COLUMN NphiesPayerCode TEXT NOT NULL DEFAULT '';"; 
             await alter.ExecuteNonQueryAsync(ct);
         }
+        var metadata=c.CreateCommand();
+        metadata.CommandText="CREATE TABLE IF NOT EXISTS BranchSnapshotMetadata(Id INTEGER PRIMARY KEY CHECK(Id=1),Branch TEXT NOT NULL,FormatVersion TEXT NOT NULL DEFAULT '1');";
+        await metadata.ExecuteNonQueryAsync(ct);
     }
 
     private async Task ValidateSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
@@ -245,7 +250,9 @@ public sealed class BranchCloudSnapshotService(Database database)
           (SELECT COUNT(*) FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE),
           (SELECT COUNT(*) FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE),
           (SELECT COUNT(*) FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE),
-          (SELECT COUNT(*) FROM Users);
+          (SELECT COUNT(*) FROM Users),
+          (SELECT COUNT(*) FROM BranchSnapshotMetadata),
+          (SELECT COUNT(*) FROM BranchSnapshotMetadata WHERE Branch=$branch COLLATE NOCASE);
         """;
         cmd.Parameters.AddWithValue("$branch",branch);
         await using var rd=await cmd.ExecuteReaderAsync(ct);
@@ -255,8 +262,10 @@ public sealed class BranchCloudSnapshotService(Database database)
         var legacyOther=rd.GetInt64(2);
         var prescriptionOther=rd.GetInt64(3);
         var users=rd.GetInt64(4);
-        if(purchaseOther!=0||followOther!=0||legacyOther!=0||prescriptionOther!=0||users!=0)
-            throw new InvalidOperationException($"The downloaded cloud snapshot failed branch-isolation validation and was not applied. PurchaseLines outside branch={purchaseOther}, FollowUp outside branch={followOther}, LegacyFollowUpRows outside branch={legacyOther}, SavedPrescriptions outside branch={prescriptionOther}, Users={users}.");
+        var metadataRows=rd.GetInt64(5);
+        var matchingMetadata=rd.GetInt64(6);
+        if(purchaseOther!=0||followOther!=0||legacyOther!=0||prescriptionOther!=0||users!=0||(metadataRows>0&&matchingMetadata!=1))
+            throw new InvalidOperationException($"The downloaded branch snapshot failed isolation validation and was not applied. PurchaseLines outside branch={purchaseOther}, FollowUp outside branch={followOther}, LegacyFollowUpRows outside branch={legacyOther}, SavedPrescriptions outside branch={prescriptionOther}, Users={users}, branch metadata rows={metadataRows}, matching branch metadata={matchingMetadata}.");
     }
 
     private async Task ReplaceBranchDataFromSnapshotAsync(string dbPath,string branch,CancellationToken ct)
