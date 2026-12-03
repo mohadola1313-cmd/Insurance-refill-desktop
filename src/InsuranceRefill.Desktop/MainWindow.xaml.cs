@@ -129,6 +129,7 @@ public partial class MainWindow : Window
    SignedInText.Text=$"Signed in: {_session.UserId} ({_session.Role})";
    if(_session.Role=="admin")
    {
+    DatabaseSafetyPanel.Visibility=Visibility.Visible;
     AdminReferenceAccessHint.Visibility=Visibility.Visible;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
