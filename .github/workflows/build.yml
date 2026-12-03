@@ -2,7 +2,7 @@ name: Build Windows Desktop
 # Local account federation and automatic Firebase custom-auth validation
 on:
   push:
-    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8 ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -34,30 +34,30 @@ jobs:
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
-      - name: Download version 1.0.7 baseline for incremental patch
+      - name: Download version 1.0.8 baseline for incremental patch
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
-          run-id: 47130857221
+          run-id: 47151147374
           github-token: ${{ github.token }}
-          path: artifacts/baseline-1.0.7
-      - name: Create incremental patch 1.0.7 to 1.0.8
+          path: artifacts/baseline-1.0.8
+      - name: Create incremental patch 1.0.8 to 1.0.9
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.7 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.7 -ToVersion 1.0.8 -OutputDirectory ./artifacts/patch
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.9 -OutputDirectory ./artifacts/patch
       - name: Create SHA-256 verification file
         shell: pwsh
         run: |
-          $patch = "artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip"
+          $patch = "artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip"
           $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
       - name: Upload incremental patch
         uses: actions/upload-artifact@v4
         with:
-          name: InsuranceRefill-Patch-1.0.7-to-1.0.8
+          name: InsuranceRefill-Patch-1.0.8-to-1.0.9
           path: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip.sha256
+            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip
+            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Publish standalone patch updater
@@ -94,17 +94,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish public update release
-        if: github.ref == 'refs/heads/fix/updater-check-feedback-1.0.8'
+        if: github.ref == 'refs/heads/fix/maximized-main-window-1.0.9'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.8
-          name: Insurance Refill Desktop 1.0.8
+          tag_name: v1.0.9
+          name: Insurance Refill Desktop 1.0.9
           body: |
-            Incremental update for installations running version 1.0.7.
+            Incremental update for installations running version 1.0.8.
             Use the Check for updates control on the sign-in screen to download and apply this update.
             The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
           files: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.7-to-1.0.8.zip.sha256
+            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip
+            artifacts/patch/InsuranceRefill-Patch-1.0.8-to-1.0.9.zip.sha256
           make_latest: true
           fail_on_unmatched_files: true
