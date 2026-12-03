@@ -1424,6 +1424,7 @@ public partial class MainWindow : Window
  private static IReadOnlyList<ExportColumn> GetConclusionExportColumns()=>
  [
   new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("Nphies Payer Code",row=>GetExportValue(row,"NphiesPayerCode")),
   new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
   new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
   new("Lastpurchasedate",row=>GetExportValue(row,"LastPurchaseDay","TrxDate")),
@@ -1437,6 +1438,7 @@ public partial class MainWindow : Window
  private static IReadOnlyList<ExportColumn> GetLineExportColumns()=>
  [
   new("MembershipId",row=>GetExportValue(row,"MembershipId")),
+  new("Nphies Payer Code",row=>GetExportValue(row,"NphiesPayerCode")),
   new("LoyaltyName",row=>GetExportValue(row,"LoyaltyName")),
   new("LoyaltyPhone",row=>GetExportValue(row,"LoyaltyPhone")),
   new("ItemCode",row=>GetExportValue(row,"ItemCode")),
