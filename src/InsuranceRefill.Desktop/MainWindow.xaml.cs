@@ -1410,21 +1410,12 @@ public partial class MainWindow : Window
  private sealed record ExportFilter(DateTime? From,DateTime? To,string Status,string Action,decimal? MinValue,decimal? MaxValue);
  private sealed record ExportColumn(string Header,Func<object,object?> Value);
 
- private void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
- private void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(ConclusionGrid.ItemsSource as IEnumerable,"Explore Conclusion",GetConclusionExportColumns());
- private void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>ExportRowsToExcel(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
- private void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>ExportRowsToPdf(DetailsGrid.ItemsSource as IEnumerable,"Explore Details",GetLineExportColumns());
-
- private void ExportCardsExcel_Click(object sender,RoutedEventArgs e)
- {
-  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
-  ExportRowsToExcel(rows,"Explore Customer Cards",GetLineExportColumns());
- }
- private void ExportCardsPdf_Click(object sender,RoutedEventArgs e)
- {
-  var rows=_exploreSnapshot.Rows.Where(line=>_allCards.Any(card=>card.InvoiceKey==line.InvoiceKey)).ToList();
-  ExportRowsToPdf(rows,"Explore Customer Cards",GetLineExportColumns());
- }
+ private async void ExportConclusionExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Conclusion",GetConclusionExportColumns(),true);
+ private async void ExportConclusionPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Conclusion",GetConclusionExportColumns(),true);
+ private async void ExportDetailsExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Details",GetLineExportColumns(),false);
+ private async void ExportDetailsPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Details",GetLineExportColumns(),false);
+ private async void ExportCardsExcel_Click(object sender,RoutedEventArgs e)=>await ExportRowsToExcelAsync("Explore Customer Cards",GetLineExportColumns(),false);
+ private async void ExportCardsPdf_Click(object sender,RoutedEventArgs e)=>await ExportRowsToPdfAsync("Explore Customer Cards",GetLineExportColumns(),false);
 
  private static IReadOnlyList<ExportColumn> GetConclusionExportColumns()=>
  [
@@ -1489,7 +1480,9 @@ public partial class MainWindow : Window
   {
    try
    {
-    if(from.SelectedDate.HasValue&&to.SelectedDate.HasValue&&from.SelectedDate.Value.Date>to.SelectedDate.Value.Date)
+    if(!from.SelectedDate.HasValue||!to.SelectedDate.HasValue)
+     throw new InvalidOperationException("Choose both Period From and Period To dates.");
+    if(from.SelectedDate.Value.Date>to.SelectedDate.Value.Date)
      throw new InvalidOperationException("Period From must not be after Period To.");
     result=new ExportFilter(from.SelectedDate,to.SelectedDate,status.SelectedItem as string??"All",action.SelectedItem as string??"All",ParseOptionalDecimal(min.Text),ParseOptionalDecimal(max.Text));
     window.DialogResult=true;
@@ -1509,11 +1502,9 @@ public partial class MainWindow : Window
   return rows.Where(row=>
   {
    var due=Convert.ToString(GetExportValue(row,"DueDate","EffectiveDueDate"),CultureInfo.InvariantCulture)??"";
-   if(DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))
-   {
-    if(filter.From.HasValue&&dueDate<DateOnly.FromDateTime(filter.From.Value))return false;
-    if(filter.To.HasValue&&dueDate>DateOnly.FromDateTime(filter.To.Value))return false;
-   }
+   if(!DateOnly.TryParseExact(due,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dueDate))return false;
+   if(filter.From.HasValue&&dueDate<DateOnly.FromDateTime(filter.From.Value))return false;
+   if(filter.To.HasValue&&dueDate>DateOnly.FromDateTime(filter.To.Value))return false;
    var status=Convert.ToString(GetExportValue(row,"Status","EffectiveStatus"),CultureInfo.InvariantCulture)??"";
    if(filter.Status!="All"&&!string.Equals(status,filter.Status,StringComparison.OrdinalIgnoreCase))return false;
    var action=Convert.ToString(GetExportValue(row,"Action"),CultureInfo.InvariantCulture)??"";
@@ -1526,17 +1517,28 @@ public partial class MainWindow : Window
   }).ToList();
  }
 
- private void ExportRowsToExcel(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
+ // Export must query the complete selected due-date period from SQLite. Using the visible
+ // DataGrid as the source silently truncated exports to whichever day/range was last loaded.
+ private async Task<List<object>> LoadExploreExportRowsAsync(ExportFilter filter,bool conclusion)
  {
-  var rows=source?.Cast<object>().ToList()??new List<object>();
-  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
+  if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
+  if(!filter.From.HasValue||!filter.To.HasValue)
+   throw new InvalidOperationException("Choose both Period From and Period To dates.");
+  var from=filter.From.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var to=filter.To.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+  var lines=await _workspace.GetDueExplorePeriodSnapshotAsync(from,to,CurrentBranchScope);
+  return conclusion?BuildConclusionRows(lines).Cast<object>().ToList():lines.Cast<object>().ToList();
+ }
+
+ private async Task ExportRowsToExcelAsync(string title,IReadOnlyList<ExportColumn> columns,bool conclusion)
+ {
   var filter=ShowExportOptions(title);if(filter is null)return;
-  rows=ApplyExportFilters(rows,filter);
-  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
-  if(dialog.ShowDialog()!=true)return;
   try
   {
+   var rows=ApplyExportFilters(await LoadExploreExportRowsAsync(filter,conclusion),filter);
+   if(rows.Count==0){StatusText.Text="No rows match the selected export period and filters.";return;}
+   var dialog=new SaveFileDialog{Filter="Excel Workbook (*.xlsx)|*.xlsx",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".xlsx"};
+   if(dialog.ShowDialog()!=true)return;
    using var workbook=new XLWorkbook();var sheet=workbook.Worksheets.Add("Export");
    for(var c=0;c<columns.Count;c++){sheet.Cell(1,c+1).Value=columns[c].Header;sheet.Cell(1,c+1).Style.Font.Bold=true;sheet.Cell(1,c+1).Style.Fill.BackgroundColor=XLColor.LightBlue;}
    for(var r=0;r<rows.Count;r++)
@@ -1547,17 +1549,15 @@ public partial class MainWindow : Window
   }
   catch(Exception ex){StatusText.Text=$"Excel export failed: {ex.Message}";}
  }
- private void ExportRowsToPdf(IEnumerable? source,string title,IReadOnlyList<ExportColumn> columns)
+ private async Task ExportRowsToPdfAsync(string title,IReadOnlyList<ExportColumn> columns,bool conclusion)
  {
-  var rows=source?.Cast<object>().ToList()??new List<object>();
-  if(rows.Count==0){StatusText.Text="There are no rows to export.";return;}
   var filter=ShowExportOptions(title);if(filter is null)return;
-  rows=ApplyExportFilters(rows,filter);
-  if(rows.Count==0){StatusText.Text="No rows match the selected export filters.";return;}
-  var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
-  if(dialog.ShowDialog()!=true)return;
   try
   {
+   var rows=ApplyExportFilters(await LoadExploreExportRowsAsync(filter,conclusion),filter);
+   if(rows.Count==0){StatusText.Text="No rows match the selected export period and filters.";return;}
+   var dialog=new SaveFileDialog{Filter="PDF Document (*.pdf)|*.pdf",FileName=title.Replace(' ','-')+"-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".pdf"};
+   if(dialog.ShowDialog()!=true)return;
    QuestPDF.Settings.License=LicenseType.Community;
    Document.Create(document=>document.Page(page=>
    {
