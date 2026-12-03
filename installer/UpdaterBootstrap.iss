@@ -1,4 +1,4 @@
-#define UpdaterVersion "2.0.0"
+#define UpdaterVersion "2.1.0"
 #define UpdaterName "Insurance Refill Updater"
 #define UpdaterExeName "InsuranceRefill.Updater.exe"
 
@@ -15,7 +15,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\artifacts\updater-installer
-OutputBaseFilename=InsuranceRefill-Updater-2.0.0-Setup-win-x64
+OutputBaseFilename=InsuranceRefill-Updater-2.1.0-Setup-win-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
