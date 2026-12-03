@@ -209,8 +209,13 @@ public sealed class BranchCloudSnapshotService(Database database)
         cmd.Parameters.AddWithValue("$branch",branch);
         await using var rd=await cmd.ExecuteReaderAsync(ct);
         if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Downloaded snapshot validation returned no result.");
-        for(var i=0;i<5;i++)if(rd.GetInt64(i)!=0)
-            throw new InvalidOperationException("The downloaded cloud snapshot failed branch-isolation validation and was not applied.");
+        var purchaseOther=rd.GetInt64(0);
+        var followOther=rd.GetInt64(1);
+        var legacyOther=rd.GetInt64(2);
+        var prescriptionOther=rd.GetInt64(3);
+        var users=rd.GetInt64(4);
+        if(purchaseOther!=0||followOther!=0||legacyOther!=0||prescriptionOther!=0||users!=0)
+            throw new InvalidOperationException($"The downloaded cloud snapshot failed branch-isolation validation and was not applied. PurchaseLines outside branch={purchaseOther}, FollowUp outside branch={followOther}, LegacyFollowUpRows outside branch={legacyOther}, SavedPrescriptions outside branch={prescriptionOther}, Users={users}.");
     }
 
     private async Task ReplaceBranchDataFromSnapshotAsync(string dbPath,string branch,CancellationToken ct)
