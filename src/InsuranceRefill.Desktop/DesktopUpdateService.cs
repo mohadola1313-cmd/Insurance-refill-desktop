@@ -14,9 +14,24 @@ internal sealed class DesktopUpdateService
     private const string Repository = "mohadola1313-cmd/Insurance-refill-desktop";
     private static readonly HttpClient Http = CreateClient();
 
+    internal static string GetUpdateLogPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "InsuranceRefill", "Logs", "updater-check.log");
+
+    internal static void WriteUpdateLog(string message)
+    {
+        try
+        {
+            var path = GetUpdateLogPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(path, $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}");
+        }
+        catch { /* Diagnostics must never interrupt the update flow. */ }
+    }
+
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(35) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("InsuranceRefillDesktop-Updater/1.0");
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
@@ -40,10 +55,12 @@ internal sealed class DesktopUpdateService
         if (!Version.TryParse(installedVersion, out var current))
             throw new InvalidOperationException("The installed application version could not be identified.");
 
+        WriteUpdateLog($"Service: check started; installed version={installedVersion}.");
         progress?.Report("Checking the latest published release...");
         using var releaseResponse = await Http.GetAsync(
             $"https://api.github.com/repos/{Repository}/releases/latest",
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        WriteUpdateLog($"Service: GitHub release API responded {(int)releaseResponse.StatusCode} {releaseResponse.StatusCode}.");
         if (releaseResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
             throw new InvalidOperationException("No public update release is available yet.");
         releaseResponse.EnsureSuccessStatusCode();
@@ -55,7 +72,12 @@ internal sealed class DesktopUpdateService
             ?? throw new InvalidDataException("The published release has no version tag.");
         if (!Version.TryParse(tag, out var latest))
             throw new InvalidDataException("The published release version is invalid.");
-        if (latest <= current) return null;
+        WriteUpdateLog($"Service: latest published version={latest}; installed={current}.");
+        if (latest <= current)
+        {
+            WriteUpdateLog("Service: no update required.");
+            return null;
+        }
 
         var patchName = $"InsuranceRefill-Patch-{installedVersion}-to-{tag}.zip";
         var checksumName = patchName + ".sha256";
@@ -82,10 +104,12 @@ internal sealed class DesktopUpdateService
             Path.GetFileNameWithoutExtension(patchName) + "-" + uniqueSuffix + ".zip");
         var temporaryPath = patchPath + ".download";
         var stage = "preparing a unique download file";
+        WriteUpdateLog($"Service: update {tag} is newer; preparing patch download.");
 
         try
         {
             stage = "downloading the patch";
+            WriteUpdateLog("Service: downloading patch asset.");
             progress?.Report($"Downloading version {tag}...");
             using var patchResponse = await Http.GetAsync(patchUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             patchResponse.EnsureSuccessStatusCode();
@@ -97,6 +121,7 @@ internal sealed class DesktopUpdateService
             }
 
             stage = "downloading the checksum";
+            WriteUpdateLog("Service: downloading SHA-256 checksum.");
             progress?.Report("Verifying the downloaded patch...");
             var checksumText = await Http.GetStringAsync(checksumUrl, cancellationToken);
             var expectedHash = checksumText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
@@ -104,6 +129,7 @@ internal sealed class DesktopUpdateService
                 throw new InvalidDataException("The release SHA-256 value is invalid.");
 
             stage = "verifying the patch checksum";
+            WriteUpdateLog("Service: verifying SHA-256 checksum.");
             await using var verifyStream = File.OpenRead(temporaryPath);
             var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(verifyStream, cancellationToken));
             if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
@@ -111,7 +137,9 @@ internal sealed class DesktopUpdateService
             verifyStream.Close();
 
             stage = "finalizing the verified download";
+            WriteUpdateLog("Service: checksum verified; finalizing patch file.");
             File.Move(temporaryPath, patchPath);
+            WriteUpdateLog($"Service: patch {tag} downloaded and verified successfully.");
             progress?.Report($"Version {tag} downloaded and verified.");
             return new DesktopUpdatePackage(tag, patchPath);
         }
@@ -119,6 +147,7 @@ internal sealed class DesktopUpdateService
         {
             try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
             try { if (File.Exists(patchPath)) File.Delete(patchPath); } catch { }
+            WriteUpdateLog($"Service ERROR while {stage}: {ex}");
             throw new IOException($"Update failed while {stage}: {ex.Message}", ex);
         }
     }
