@@ -62,6 +62,7 @@ public sealed class AuthService(Database database)
  public async Task<UserSession> UpdateLocalCredentialFromCloudAsync(string userId,string password,string cloudRole,string cloudBranch,CancellationToken ct=default)
  {
   userId=NormalizeUserId(userId);ValidatePassword(password);
+  Attempts.TryRemove(userId,out _);
   var role=(cloudRole??"").Trim().ToLowerInvariant();
   if(role!="admin"&&role!="branch")throw new InvalidOperationException("The central account has an unsupported role.");
   if(role=="branch")cloudBranch=NormalizeBranch(cloudBranch);else cloudBranch="";
