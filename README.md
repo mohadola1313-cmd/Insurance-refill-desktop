@@ -31,7 +31,7 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Central reference synchronization (separate Firebase project): Admin publishes versioned Master and Milk references; branch devices authenticate against a centrally provisioned Firebase account and download read-only releases into local SQLite. Due Date business rules are not part of this sync; sales history and Follow Up are not included.
 - Branch Cloud Snapshot synchronization: each branch can publish a compressed, branch-isolated SQLite operational snapshot to Firebase Storage. A new device can search for the latest snapshot before loading local sales files, download it with SHA-256 validation, or start locally and synchronize later. If the cloud version changed while the device was offline, the user can replace the cloud copy, download the cloud copy and cancel the local sync, or cancel without changing local data. Local users/passwords are never uploaded.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
-- Local database initialization, password change, backup and restore options. Restore automatically creates a safety backup of the current database before replacing it.
+- Local database initialization, password change, **Export Local Backup** and **Load Local Backup** controls for Admin. Restore automatically creates a safety backup of the current database before replacing it.
 - Windows x64 self-contained publish and Inno Setup installer. The installer creates a Start Menu shortcut and a Desktop shortcut.
 
 ## Download a test build
@@ -48,7 +48,7 @@ The local database is stored at:
 
 ## Incremental application updates
 
-The initial Setup installer includes a standalone patch updater. Future releases can be distributed as changed-files-only ZIP patches; see [tools/PATCHING.md](tools/PATCHING.md) for package creation and application. Patches validate the installed version and SHA-256 hashes, back up affected files, and never modify SQLite/user-data folders. The Setup installer remains for first installation and recovery.
+The sign-in screen includes **Check for updates**. It checks the latest public GitHub release, downloads the patch matching the installed version, verifies the published SHA-256 checksum, then launches the standalone updater with Windows elevation and restarts the application. The updater validates each file in the patch, backs up affected application files, and never modifies SQLite databases, Firebase configuration, medical documents or local backup folders. The initial Setup installer still includes the updater and remains available for first installation and recovery. See [tools/PATCHING.md](tools/PATCHING.md) for the patch format and safeguards.
 
 ## Build and test locally
 
