@@ -1,4 +1,5 @@
 name: Build Windows Desktop
+# Branch cloud snapshot validation build
 on:
   push:
     branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot ]
