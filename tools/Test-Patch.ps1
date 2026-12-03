@@ -26,7 +26,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-valid-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
-    & $UpdaterPath apply $zip $install
+    & $UpdaterPath apply $zip $install --no-dialog
     if ($LASTEXITCODE -ne 0) { throw "Valid patch was rejected." }
     if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Changed file was not updated." }
     if ((Get-Content (Join-Path $install "InsuranceRefill.Updater-1.0.1.exe") -Raw) -ne "versioned-updater") { throw "Versioned updater was not installed." }
@@ -37,7 +37,7 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($badManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $badZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-bad-hash-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $badZip, [IO.Compression.CompressionLevel]::Optimal, $false)
-    & $UpdaterPath apply $badZip $install
+    & $UpdaterPath apply $badZip $install --no-dialog
     if ($LASTEXITCODE -eq 0) { throw "Invalid hash was accepted." }
     if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Failed patch changed the installed file." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Failed patch changed installed version." }
@@ -46,7 +46,7 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($wrongVersion | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $versionZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-wrong-version-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $versionZip, [IO.Compression.CompressionLevel]::Optimal, $false)
-    & $UpdaterPath apply $versionZip $install
+    & $UpdaterPath apply $versionZip $install --no-dialog
     if ($LASTEXITCODE -eq 0) { throw "Wrong source version was accepted." }
     Write-Host "Patch integration tests passed: apply, data protection, hash rejection, version rejection."
 }
