@@ -34,6 +34,7 @@ public sealed class ExcelImportService
         var firstRow = worksheet.FirstRowUsed()?.RowNumber() ?? 1;
         var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? firstRow;
         var sourceFile = Path.GetFileName(filePath);
+        var payerCodeColumn = headerMap.TryGetValue("Nphies Payer Code", out var payerColumn) ? payerColumn : 0;
 
         for (var rowNumber = firstRow + 1; rowNumber <= lastRow; rowNumber++)
         {
@@ -60,7 +61,8 @@ public sealed class ExcelImportService
                 Description: Text(row, headerMap["Description"]),
                 Quantity: quantity, PreNetValue: preNet,
                 MembershipId: Text(row, headerMap["Membership ID"]),
-                SourceFile: sourceFile));
+                SourceFile: sourceFile,
+                NphiesPayerCode: payerCodeColumn > 0 ? Text(row, payerCodeColumn) : ""));
         }
         return new ExcelImportResult(rows, worksheet.Name, lastRow - firstRow, warnings);
     }
