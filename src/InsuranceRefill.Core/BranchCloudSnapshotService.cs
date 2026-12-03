@@ -262,7 +262,7 @@ public sealed class BranchCloudSnapshotService(Database database)
               "DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;",
               "DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;",
               "DELETE FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE;",
-              "INSERT INTO PurchaseLines SELECT * FROM cloud_snapshot.PurchaseLines;",
+              "INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Description,NphiesPayerCode,Quantity,PreNetValue,ReceiptNumber,TrxMonth,TrxDate,TrxTime,LoyaltyName,LoyaltyPhone,SourceFile,IsMilk,AverageQuantity,NetValueSum,CalculatedDueDate,PayloadJson,UpdatedAt,AutoStatus) SELECT PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Description,NphiesPayerCode,Quantity,PreNetValue,ReceiptNumber,TrxMonth,TrxDate,TrxTime,LoyaltyName,LoyaltyPhone,SourceFile,IsMilk,AverageQuantity,NetValueSum,CalculatedDueDate,PayloadJson,UpdatedAt,AutoStatus FROM cloud_snapshot.PurchaseLines;",
               "INSERT INTO PurchaseLineOverrides SELECT * FROM cloud_snapshot.PurchaseLineOverrides;",
               "INSERT INTO FollowUp SELECT * FROM cloud_snapshot.FollowUp;",
               "INSERT INTO LegacyFollowUpRows SELECT * FROM cloud_snapshot.LegacyFollowUpRows;",
