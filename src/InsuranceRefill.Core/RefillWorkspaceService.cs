@@ -123,7 +123,7 @@ public sealed class RefillWorkspaceService(Database database)
    .OrderBy(x=>x.LoyaltyName,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.TrxTime).ThenBy(x=>x.ItemCode).ToList();
  }
 
- public async Task<IReadOnlyList<PurchaseLineView>> GetDueExploreSnapshotAsync(string fromDate,string toDate,string? branch=null,CancellationToken ct=default)
+ public async Task<IReadOnlyList<PurchaseLineView>> GetDueExplorePeriodSnapshotAsync(string fromDate,string toDate,string? branch=null,CancellationToken ct=default)
  {
   if(!DateOnly.TryParseExact(fromDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var from)||
      !DateOnly.TryParseExact(toDate,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var to))
