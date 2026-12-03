@@ -1,5 +1,5 @@
 name: Build Windows Desktop
-# Branch cloud snapshot validation build - validation diagnostics
+# Branch cloud snapshot validation build - individual SQL statements
 on:
   push:
     branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot ]
