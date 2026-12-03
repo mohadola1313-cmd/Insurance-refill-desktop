@@ -1,5 +1,10 @@
 param([Parameter(Mandatory=$true)][string]$UpdaterPath)
 $ErrorActionPreference = "Stop"
+$updaterVersion = (& $UpdaterPath --version | Select-Object -First 1).Trim()
+if ($LASTEXITCODE -ne 0 -or $updaterVersion -ne "2.0.0") {
+    throw "Expected updater 2.0.0, got '$updaterVersion' (exit $LASTEXITCODE)."
+}
+Write-Host "Updater version check passed: $updaterVersion"
 $root = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-PatchTest-" + [guid]::NewGuid())
 $install = Join-Path $root "install"
 $payload = Join-Path $root "payload"
