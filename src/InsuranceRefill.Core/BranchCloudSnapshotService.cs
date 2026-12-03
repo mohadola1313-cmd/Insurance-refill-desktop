@@ -194,7 +194,9 @@ public sealed class BranchCloudSnapshotService(Database database)
         }
         await tx.CommitAsync(ct);
         var checkpoint=c.CreateCommand();
-        checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;";
+        checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE);";
+        await checkpoint.ExecuteNonQueryAsync(ct);
+        checkpoint.CommandText="PRAGMA journal_mode=DELETE;";
         await checkpoint.ExecuteNonQueryAsync(ct);
     }
 
