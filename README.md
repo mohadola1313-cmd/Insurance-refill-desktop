@@ -31,7 +31,9 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 - Central reference synchronization (separate Firebase project): Admin publishes versioned Master and Milk references; branch devices authenticate against a centrally provisioned Firebase account and download read-only releases into local SQLite. Due Date business rules are not part of this sync; sales history and Follow Up are not included.
 - Branch Cloud Snapshot synchronization: each branch can publish a compressed, branch-isolated SQLite operational snapshot to Firebase Storage. A new device can search for the latest snapshot before loading local sales files, download it with SHA-256 validation, or start locally and synchronize later. If the cloud version changed while the device was offline, the user can replace the cloud copy, download the cloud copy and cancel the local sync, or cancel without changing local data. Local users/passwords are never uploaded.
 - SQLite uses WAL and additive schema migrations to preserve existing local databases.
-- Local database initialization, password change, **Export Local Backup** and **Load Local Backup** controls for Admin. Restore automatically creates a safety backup of the current database before replacing it.
+- Local database initialization, password change, **Save Database Backup** and **Import Database Backup** controls for Admin. Restore automatically creates a safety backup of the current database before replacing it.
+- Admin Branch Cloud Files panel: select a branch, search cloud snapshot metadata to verify existence, upload that branch's current local data, or download the cloud copy. Downloads validate SHA-256 and size, create a safety backup, and replace only the selected branch's operational data.
+- Main workspace displays the installed application version.
 - Windows x64 self-contained publish and Inno Setup installer. The installer creates a Start Menu shortcut and a Desktop shortcut.
 
 ## Download a test build
@@ -45,6 +47,12 @@ A Windows desktop migration of the Insurance Refill Portal using C# WPF, .NET 8 
 The local database is stored at:
 
 `%LOCALAPPDATA%\InsuranceRefill\insurance-refill.db`
+
+## Version 1.0.7 test changes
+
+- Update downloads use unique per-attempt temporary and final filenames to avoid collisions with a previously opened or locked patch file.
+- Update failures identify the stage that failed (download, checksum retrieval, checksum verification, or finalization).
+- The Admin cloud snapshot tools and local database backup/import controls are available from the Data Panel.
 
 ## Incremental application updates
 

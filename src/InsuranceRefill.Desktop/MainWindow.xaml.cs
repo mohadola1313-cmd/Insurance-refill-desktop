@@ -79,6 +79,7 @@ public partial class MainWindow : Window
   {
    MonthTextBox.Text=DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture);
    DashboardMonthTextBox.Text=MonthTextBox.Text;
+   AppVersionText.Text=DesktopUpdateService.GetInstalledVersion();
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
@@ -134,6 +135,10 @@ public partial class MainWindow : Window
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
     var branches=await _workspace.GetBranchesAsync();
+    AdminBranchCloudPanel.Visibility=Visibility.Visible;
+    AdminCloudBranchComboBox.ItemsSource=branches;
+    AdminCloudBranchComboBox.SelectedIndex=branches.Count>0?0:-1;
+    AdminUploadCloudButton.IsEnabled=branches.Count>0;
     _settingBranchScope=true;
     BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
@@ -330,6 +335,80 @@ public partial class MainWindow : Window
   }
   catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
   catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud synchronization failed: {ex.Message}";}
+ }
+
+ private string? SelectedAdminCloudBranch=>AdminCloudBranchComboBox.SelectedItem as string;
+
+ private async void SearchAdminBranchCloud_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin"||_branchCloud is null)return;
+  var branch=SelectedAdminCloudBranch;
+  if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
+  try
+  {
+   AdminBranchCloudStatusText.Text=$"Searching cloud storage for branch {branch}...";
+   AdminDownloadCloudButton.IsEnabled=false;
+   var connection=await GetCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   if(_remoteBranchSnapshot is null)
+   {
+    AdminBranchCloudStatusText.Text=$"No cloud file exists for branch {branch}. You can upload this branch's local data.";
+    return;
+   }
+   AdminDownloadCloudButton.IsEnabled=true;
+   AdminBranchCloudStatusText.Text=$"Cloud file exists for {branch}. Version {_remoteBranchSnapshot.Version}; {_remoteBranchSnapshot.SizeBytes/1024d:N1} KB; updated {_remoteBranchSnapshot.UpdatedAt} by {_remoteBranchSnapshot.UpdatedBy}.";
+  }
+  catch(Exception ex){AdminBranchCloudStatusText.Text=$"Cloud file search failed: {ex.Message}";}
+ }
+
+ private async void UploadAdminBranchCloud_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin"||_branchCloud is null)return;
+  var branch=SelectedAdminCloudBranch;
+  if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
+  try
+  {
+   var connection=await GetCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   var warning=_remoteBranchSnapshot is null
+    ?$"No cloud file exists for {branch}. Upload the local data for this branch as the first cloud snapshot?"
+    :$"A cloud file already exists for {branch} (version {_remoteBranchSnapshot.Version}). Replace it with this device's current local data for that branch?";
+   if(MessageBox.Show(warning,"Upload branch cloud file",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+   AdminBranchCloudStatusText.Text=$"Preparing and uploading branch {branch}...";
+   var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,branch,connection.Identity.IdToken,CurrentUser);
+   _remoteBranchSnapshot=uploaded;
+   AdminDownloadCloudButton.IsEnabled=true;
+   AdminBranchCloudStatusText.Text=$"Upload completed. Branch {branch}, cloud version {uploaded.Version}, {uploaded.SizeBytes/1024d:N1} KB.";
+  }
+  catch(Exception ex){AdminBranchCloudStatusText.Text=$"Cloud upload failed: {ex.Message}";}
+ }
+
+ private async void DownloadAdminBranchCloud_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin"||_branchCloud is null)return;
+  var branch=SelectedAdminCloudBranch;
+  if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
+  try
+  {
+   var connection=await GetCloudConnectionAsync();
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   if(_remoteBranchSnapshot is null)
+   {
+    AdminDownloadCloudButton.IsEnabled=false;
+    AdminBranchCloudStatusText.Text=$"No cloud file exists for branch {branch}.";
+    return;
+   }
+   if(MessageBox.Show(
+      $"Download cloud version {_remoteBranchSnapshot.Version} for branch {branch}? Only this branch's sales, Follow Up, status overrides and saved prescriptions will be replaced. Other branches, local accounts, Master/Milk references and settings remain unchanged. A safety backup is created first.",
+      "Download branch cloud file",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+   AdminBranchCloudStatusText.Text=$"Downloading and validating cloud file for {branch}...";
+   await _branchCloud.DownloadRemoteAsync(connection.Firebase,_remoteBranchSnapshot,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   await RefreshSalesRangeAsync();
+   await LoadCalendarAsync();
+   AdminBranchCloudStatusText.Text=$"Cloud file downloaded successfully for {branch}. Version {_remoteBranchSnapshot?.Version}.";
+  }
+  catch(Exception ex){AdminBranchCloudStatusText.Text=$"Cloud download failed: {ex.Message}";}
  }
 
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
