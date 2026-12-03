@@ -31,6 +31,11 @@
       <TextBlock Text="New branch?" Foreground="#64748B" VerticalAlignment="Center"/>
       <Button Content="Request access" Background="Transparent" Foreground="#2563EB" Padding="8,3" Click="Register_Click"/>
      </StackPanel>
+     <Button x:Name="CheckUpdatesButton" Content="↻  Check for updates" Height="36" Margin="0,14,0,0"
+             Background="#EFF6FF" Foreground="#1D4ED8" BorderBrush="#BFDBFE"
+             Click="CheckForUpdates_Click"/>
+     <TextBlock x:Name="UpdateStatusText" Text="Application updates" Foreground="#64748B"
+                FontSize="11" TextAlignment="Center" Margin="0,6,0,0"/>
     </StackPanel>
    </Border>
   </Grid>
