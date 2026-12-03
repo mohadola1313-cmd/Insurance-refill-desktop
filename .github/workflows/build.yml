@@ -69,12 +69,12 @@ jobs:
           run-id: 47213636203
           github-token: ${{ github.token }}
           path: artifacts/baseline-1.0.11
-      - name: Publish standalone patch updater 2.0.0
+      - name: Publish standalone patch updater 2.1.0
         shell: pwsh
         run: |
           dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
           $updater = Get-Item artifacts/updater/InsuranceRefill.Updater.exe
-          if ($updater.VersionInfo.FileVersion -ne "2.0.0.0") {
+          if ($updater.VersionInfo.FileVersion -ne "2.1.0.0") {
             throw "Unexpected updater file version: $($updater.VersionInfo.FileVersion)"
           }
       - name: Add versioned updater to application payload
@@ -189,7 +189,7 @@ jobs:
             Incremental patches are available from 1.0.8, 1.0.9, 1.0.10 and 1.0.11.
           files: |
             artifacts/installer/InsuranceRefill-Setup-win-x64.exe
-            artifacts/updater-installer/InsuranceRefill-Updater-2.0.0-Setup-win-x64.exe
+            artifacts/updater-installer/InsuranceRefill-Updater-2.1.0-Setup-win-x64.exe
             artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip
             artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.12.zip.sha256
             artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.12.zip
