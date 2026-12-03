@@ -551,13 +551,16 @@ public partial class MainWindow : Window
   var first=DateOnly.ParseExact(month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture);
   var todayText=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
   if(!DateOnly.TryParseExact(SelectedDueDateText.Text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var selectedDate)||SelectedDueDateText.Text[..7]!=month)
+  {
    SelectedDueDateText.Text=month==DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture)?todayText:"none";
-   if(ExploreFromDatePicker.SelectedDate is null||ExploreToDatePicker.SelectedDate is null)
-   {
-    ExploreFromDatePicker.SelectedDate=first.ToDateTime(TimeOnly.MinValue);
-    ExploreToDatePicker.SelectedDate=first.AddDays(DateTime.DaysInMonth(first.Year,first.Month)-1).ToDateTime(TimeOnly.MinValue);
-   }
-   ExplorePeriodText.Text=$"Explore period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
+  }
+  if(ExploreFromDatePicker.SelectedDate is null||ExploreToDatePicker.SelectedDate is null)
+  {
+   ExploreFromDatePicker.SelectedDate=first.ToDateTime(TimeOnly.MinValue);
+   ExploreToDatePicker.SelectedDate=first.AddDays(DateTime.DaysInMonth(first.Year,first.Month)-1).ToDateTime(TimeOnly.MinValue);
+  }
+  ExplorePeriodText.Text=$"Explore period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
+  DetailsExplorePeriodText.Text=$"Period: {ExploreFromDatePicker.SelectedDate:yyyy-MM-dd} → {ExploreToDatePicker.SelectedDate:yyyy-MM-dd}";
   CalendarMonthTitleText.Text=first.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy",CultureInfo.CurrentCulture);
   CalendarDaysPanel.Children.Clear();
   for(var i=0;i<(int)first.DayOfWeek;i++)CalendarDaysPanel.Children.Add(new System.Windows.Controls.Border{Margin=new Thickness(3)});
@@ -587,6 +590,7 @@ public partial class MainWindow : Window
     ExploreFromDatePicker.SelectedDate=DateOnly.ParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue);
     ExploreToDatePicker.SelectedDate=ExploreFromDatePicker.SelectedDate;
     ExplorePeriodText.Text=$"Explore period: {date} → {date}";
+    DetailsExplorePeriodText.Text=$"Period: {date} → {date}";
     foreach(var child in CalendarDaysPanel.Children.OfType<System.Windows.Controls.Button>())
     {
      var childDate=child.Tag as string;var childToday=childDate==todayText;var childSelected=childDate==date;
@@ -626,6 +630,7 @@ public partial class MainWindow : Window
    var periodLines=_exploreSnapshot.Rows.Where(row=>string.CompareOrdinal(row.EffectiveDueDate,fromDate)>=0&&string.CompareOrdinal(row.EffectiveDueDate,toDate)<=0).ToList();
    BindExploreRows(periodLines);
    ExplorePeriodText.Text=$"Explore period: {fromDate} → {toDate}";
+   DetailsExplorePeriodText.Text=$"Period: {fromDate} → {toDate}";
    MainTabs.SelectedIndex=2;
    StatusText.Text=$"Loaded all due purchase lines from {fromDate} through {toDate}, including completed records.";
   }
