@@ -60,21 +60,6 @@ jobs:
             artifacts/patch/InsuranceRefill-Patch-1.0.5-to-1.0.6.zip.sha256
           if-no-files-found: error
           retention-days: 14
-      - name: Publish public update release
-        if: github.ref == 'refs/heads/feature/login-screen-updater-1.0.6'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.6
-          name: Insurance Refill Desktop 1.0.6
-          body: |
-            Incremental update for installations running version 1.0.5.
-            Use the Check for updates control on the sign-in screen to download and apply this update.
-            The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
-          files: |
-            artifacts/patch/InsuranceRefill-Patch-1.0.5-to-1.0.6.zip
-            artifacts/patch/InsuranceRefill-Patch-1.0.5-to-1.0.6.zip.sha256
-          make_latest: true
-          fail_on_unmatched_files: true
       - name: Publish standalone patch updater
         run: dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
       - name: Test incremental patch updater
@@ -108,3 +93,18 @@ jobs:
           path: artifacts/updater/
           if-no-files-found: error
           retention-days: 14
+      - name: Publish public update release
+        if: github.ref == 'refs/heads/feature/login-screen-updater-1.0.6'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.6
+          name: Insurance Refill Desktop 1.0.6
+          body: |
+            Incremental update for installations running version 1.0.5.
+            Use the Check for updates control on the sign-in screen to download and apply this update.
+            The patch preserves the local SQLite database, user accounts, Firebase configuration and medical documents.
+          files: |
+            artifacts/patch/InsuranceRefill-Patch-1.0.5-to-1.0.6.zip
+            artifacts/patch/InsuranceRefill-Patch-1.0.5-to-1.0.6.zip.sha256
+          make_latest: true
+          fail_on_unmatched_files: true
