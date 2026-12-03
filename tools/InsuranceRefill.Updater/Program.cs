@@ -1,8 +1,11 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Security.Principal;
+using System.Windows.Forms;
 
 namespace InsuranceRefill.Updater;
 
@@ -19,6 +22,7 @@ internal static class Program
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
 
+    [STAThread]
     private static int Main(string[] args)
     {
         try
@@ -40,6 +44,50 @@ internal static class Program
             WriteLog("Process path: " + (Environment.ProcessPath ?? "(unknown)"));
             WriteLog("Working directory: " + Environment.CurrentDirectory);
             WriteLog("Arguments: " + string.Join(" ", args));
+
+            if (args.Length == 0
+                || string.Equals(args[0], "--interactive", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(args[0], "--interactive-elevated", StringComparison.OrdinalIgnoreCase))
+            {
+                var alreadyElevated = IsAdministrator();
+                var elevatedRelaunch = args.Contains("--interactive-elevated", StringComparer.OrdinalIgnoreCase);
+                if (!alreadyElevated)
+                {
+                    if (elevatedRelaunch)
+                        throw new InvalidOperationException("Windows did not grant administrator permissions to the updater.");
+
+                    var executable = Environment.ProcessPath
+                        ?? throw new InvalidOperationException("Could not locate the updater executable for elevation.");
+                    var startInfo = new ProcessStartInfo(executable)
+                    {
+                        UseShellExecute = true,
+                        Verb = "runas",
+                        WorkingDirectory = AppContext.BaseDirectory
+                    };
+                    startInfo.ArgumentList.Add("--interactive-elevated");
+                    Process.Start(startInfo);
+                    WriteLog("Interactive updater relaunched with administrator permissions.");
+                    return 0;
+                }
+
+                using var dialog = new OpenFileDialog
+                {
+                    Title = "Select Insurance Refill update patch",
+                    Filter = "Insurance Refill patch (*.zip)|*.zip",
+                    CheckFileExists = true,
+                    Multiselect = false
+                };
+                if (dialog.ShowDialog() != DialogResult.OK)
+                {
+                    WriteLog("Interactive update cancelled before any files were changed.");
+                    return 0;
+                }
+
+                WriteLog("Interactive patch selected: " + dialog.FileName);
+                ApplyPatch(dialog.FileName, AppContext.BaseDirectory, restart: true);
+                WriteLog("Interactive update completed successfully.");
+                return 0;
+            }
 
             if (args.Length < 3 || !string.Equals(args[0], "apply", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Usage: InsuranceRefill.Updater.exe apply <patch.zip> <install-directory> [--restart] [--log <path>]");
@@ -65,6 +113,12 @@ internal static class Program
             catch { }
             return 1;
         }
+    }
+
+    private static bool IsAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
     private static void WriteLog(string message)
