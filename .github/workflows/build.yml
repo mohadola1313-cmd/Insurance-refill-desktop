@@ -126,6 +126,7 @@ jobs:
             Incremental updates are available directly from 1.0.8 and 1.0.9.
             The updater stages and verifies payload files before applying them, keeps rollback backups, and protects the local database and user files.
           files: |
+            artifacts/installer/InsuranceRefill-Setup-win-x64.exe
             artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip
             artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.10.zip.sha256
             artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.10.zip
