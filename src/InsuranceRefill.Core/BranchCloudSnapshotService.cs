@@ -107,7 +107,7 @@ public sealed class BranchCloudSnapshotService(Database database)
     public async Task<BranchCloudSnapshotInfo?> GetRemoteSnapshotAsync(FirebaseRestClient firebase,string branch,string idToken,CancellationToken ct=default)
     {
         branch=NormalizeBranch(branch);
-        var fields=await firebase.GetDocumentAsync($"desktopPortalBranchSnapshots/{Uri.EscapeDataString(branch)}",idToken,ct);
+        var fields=await firebase.GetDocumentAsync($"desktopPortalBranchSnapshots/{branch}",idToken,ct);
         if(fields is null)return null;
         return ReadSnapshotInfo(fields,branch);
     }
@@ -128,7 +128,7 @@ public sealed class BranchCloudSnapshotService(Database database)
             new KeyValuePair<string,object?>("updatedBy",updatedBy),
             new KeyValuePair<string,object?>("objectPath",objectPath)
         ]);
-        await firebase.PatchDocumentAsync($"desktopPortalBranchSnapshots/{Uri.EscapeDataString(branch)}",fields,idToken,ct);
+        await firebase.PatchDocumentAsync($"desktopPortalBranchSnapshots/{branch}",fields,idToken,ct);
         await SaveStateAsync(branch,version,package.Sha256,ct);
         return new BranchCloudSnapshotInfo(branch,version,package.SizeBytes,package.Sha256,
             DateTimeOffset.UtcNow.ToString("O"),updatedBy,objectPath);
