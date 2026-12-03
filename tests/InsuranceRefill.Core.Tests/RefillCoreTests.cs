@@ -27,6 +27,46 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
+ public async Task BranchCloudSnapshotIsolatedAndRestorable()
+ {
+  var sourcePath=TempDb();var targetPath=TempDb();
+  var source=new Database(sourcePath);var target=new Database(targetPath);
+  try
+  {
+   await source.InitializeAsync();await target.InitializeAsync();await SeedReferencesAsync(source);
+   var importer=new ImportEngineService(source);
+   await importer.ImportAsync(new[]{
+    Sale("2026-10-01","002",1m,10m,"branch one") with { Branch="B1" },
+    Sale("2026-10-02","002",2m,20m,"branch two") with { Branch="B2" }
+   },true);
+
+   await using(var c=await source.OpenAsync())
+   {
+    var cmd=c.CreateCommand();
+    cmd.CommandText="INSERT INTO Users(UserId,PasswordHash,PasswordSalt,Role,Approval,Branch,Contact,CreatedAt,UpdatedAt) VALUES('secret-user','hash','salt','user','approved','B1','','now','now');";
+    await cmd.ExecuteNonQueryAsync();
+   }
+
+   var sourceCloud=new BranchCloudSnapshotService(source);
+   var package=await sourceCloud.CreateSnapshotPackageAsync("B1");
+   Assert.True(package.SizeBytes>0);
+   Assert.Equal(package.Sha256,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(package.Data)).ToLowerInvariant());
+
+   var targetCloud=new BranchCloudSnapshotService(target);
+   await targetCloud.ApplySnapshotPackageAsync("B1",package.Data);
+
+   var targetWorkspace=new RefillWorkspaceService(target);
+   Assert.Equal(1,(await targetWorkspace.GetSalesDataRangeAsync("B1")).LineCount);
+   Assert.Equal(0,(await targetWorkspace.GetSalesDataRangeAsync("B2")).LineCount);
+
+   await using var check=await target.OpenAsync();
+   var users=check.CreateCommand();users.CommandText="SELECT COUNT(*) FROM Users;";
+   Assert.Equal(0,Convert.ToInt32(await users.ExecuteScalarAsync()));
+  }
+  finally{DeleteDb(sourcePath);DeleteDb(targetPath);}
+ }
+
+ [Fact]
  public async Task ImportTreatsBranchCaseVariantsAsTheSameIdentity()
  {
   var path=TempDb();var db=new Database(path);
