@@ -15,6 +15,7 @@ public sealed class BranchCloudSnapshotService(Database database)
 {
     private readonly Database _database=database;
     private const long MaxSnapshotBytes=10*1024*1024;
+    private const long MaxLocalBackupBytes=250*1024*1024;
 
     public async Task<BranchCloudSnapshotState?> GetStateAsync(string branch,CancellationToken ct=default)
     {
@@ -46,7 +47,13 @@ public sealed class BranchCloudSnapshotService(Database database)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<(byte[] Data,string Sha256,long SizeBytes)> CreateSnapshotPackageAsync(string branch,CancellationToken ct=default)
+    public Task<(byte[] Data,string Sha256,long SizeBytes)> CreateSnapshotPackageAsync(string branch,CancellationToken ct=default)=>
+        CreateSnapshotPackageCoreAsync(branch,true,ct);
+
+    public Task<(byte[] Data,string Sha256,long SizeBytes)> CreateLocalBackupPackageAsync(string branch,CancellationToken ct=default)=>
+        CreateSnapshotPackageCoreAsync(branch,false,ct);
+
+    private async Task<(byte[] Data,string Sha256,long SizeBytes)> CreateSnapshotPackageCoreAsync(string branch,bool enforceCloudLimit,CancellationToken ct)
     {
         branch=NormalizeBranch(branch);
         var root=Path.Combine(Path.GetTempPath(),"InsuranceRefill","CloudSnapshots",Guid.NewGuid().ToString("N"));
@@ -62,8 +69,9 @@ public sealed class BranchCloudSnapshotService(Database database)
             await using(var gzip=new GZipStream(output,CompressionLevel.Optimal))
                 await input.CopyToAsync(gzip,ct);
             var info=new FileInfo(packagePath);
-            if(info.Length>MaxSnapshotBytes)
-                throw new InvalidOperationException($"The branch snapshot is {info.Length:N0} bytes, which exceeds the {MaxSnapshotBytes:N0}-byte safety limit.");
+            var sizeLimit=enforceCloudLimit?MaxSnapshotBytes:MaxLocalBackupBytes;
+            if(info.Length>sizeLimit)
+                throw new InvalidOperationException($"The branch backup is {info.Length:N0} bytes, which exceeds the {sizeLimit:N0}-byte safety limit.");
             var data=await File.ReadAllBytesAsync(packagePath,ct);
             var hash=Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
             return (data,hash,data.LongLength);
@@ -74,10 +82,17 @@ public sealed class BranchCloudSnapshotService(Database database)
         }
     }
 
-    public async Task ApplySnapshotPackageAsync(string branch,byte[] package,CancellationToken ct=default)
+    public Task ApplySnapshotPackageAsync(string branch,byte[] package,CancellationToken ct=default)=>
+        ApplySnapshotPackageCoreAsync(branch,package,true,ct);
+
+    public Task ApplyLocalBackupPackageAsync(string branch,byte[] package,CancellationToken ct=default)=>
+        ApplySnapshotPackageCoreAsync(branch,package,false,ct);
+
+    private async Task ApplySnapshotPackageCoreAsync(string branch,byte[] package,bool enforceCloudLimit,CancellationToken ct)
     {
         branch=NormalizeBranch(branch);
-        if(package.LongLength>MaxSnapshotBytes)throw new InvalidOperationException("The downloaded branch snapshot exceeds the safety limit.");
+        var sizeLimit=enforceCloudLimit?MaxSnapshotBytes:MaxLocalBackupBytes;
+        if(package.LongLength>sizeLimit)throw new InvalidOperationException($"The branch backup exceeds the {sizeLimit:N0}-byte safety limit.");
         var root=Path.Combine(Path.GetTempPath(),"InsuranceRefill","CloudSnapshots",Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var packagePath=Path.Combine(root,"snapshot.db.gz");
