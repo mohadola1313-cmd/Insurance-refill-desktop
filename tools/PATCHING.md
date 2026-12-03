@@ -21,3 +21,23 @@ The updater validates all relative paths and file hashes before changing any ins
 - SHA-256 detects corruption but does not authenticate the publisher. Production distribution must add Authenticode signing and verify a trusted signature before applying patches.
 - File deletion and database schema migrations are intentionally unsupported in this first patch format; they require a separately reviewed explicit migration plan.
 - The existing Setup installer remains for first installation and recovery. Normal updates should use incremental patch ZIPs.
+
+## Repairing an existing updater installation
+
+For machines still on the original 1.0.8 updater, install the separate
+`InsuranceRefill-Updater-2.0.0-Setup-win-x64.exe` bootstrap package first.
+It replaces only `InsuranceRefill.Updater.exe` in the existing default
+`Program Files\Insurance Refill` folder and writes `updater-version.txt`.
+It does not install or replace the desktop application, `app-version.txt`,
+SQLite, credentials, backups, or user documents.
+
+The bootstrap installer requires Windows administrator approval. Close
+Insurance Refill before running it. After installation, the existing
+`Apply-Patch.ps1` launcher can continue using the same updater filename,
+but it now invokes engine 2.0.0. The updater also supports
+`InsuranceRefill.Updater.exe --version` for a simple version check.
+
+The 1.0.8-to-1.0.10 patch separately carries the versioned
+`InsuranceRefill.Updater-1.0.10.exe` used by the updated desktop app for
+future releases. The patch pipeline explicitly verifies that this file is
+present in the generated archive.
