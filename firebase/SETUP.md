@@ -19,7 +19,7 @@ npm install --prefix functions
 npm test --prefix functions
 firebase use insurance-refill-desktop-a6c63
 firebase functions:secrets:set DESKTOP_AUTH_BOOTSTRAP_SECRET
-firebase deploy --only functions,firestore:rules,storage
+firebase deploy --only functions
 \`\`\`
 
 When prompted for DESKTOP_AUTH_BOOTSTRAP_SECRET, provide a randomly generated one-time secret. Keep it private. The same value is entered in the Admin device's firebase-desktop.json as bootstrapKey for the first Admin enrollment only. The application removes bootstrapKey from that file automatically after successful enrollment.
@@ -28,6 +28,16 @@ The Cloud Function is deployed as desktopAuth in us-central1, with these routes:
 - POST /login: verifies the existing local username/password against the centrally synchronized PBKDF2 verifier and returns a Firebase custom token.
 - POST /bootstrap-admin: enrolls the first local Admin exactly once, protected by the one-time bootstrap secret.
 - POST /sync-users: accepts the Admin's local account directory after verifying the Admin custom-auth token.
+
+Important rollout order:
+1. Deploy the Cloud Function first with the command above. Keep the current Firestore and Storage rules unchanged during the desktop rollout.
+2. Configure the first Admin device and install patch 1.0.5 on it. Then install 1.0.5 on every branch device.
+3. Only after all active devices have moved to 1.0.5, deploy the stricter custom-auth rules:
+   ```powershell
+   firebase deploy --only firestore:rules,storage
+   ```
+
+Do not deploy the stricter rules while any device still runs 1.0.4. Version 1.0.4 uses Firebase Email/Password authentication; the new rules intentionally block that legacy sign-in method.
 
 The backend never stores plaintext passwords. It stores the existing PBKDF2 hash and salt in desktopPortalLocalUsers, a collection that client security rules deny access to. Password verification and custom-token creation happen only in the trusted Cloud Function. Failed sign-ins are rate-limited.
 
@@ -61,6 +71,8 @@ Keep bootstrapKey only on the first Admin device. It is automatically removed af
 3. The app synchronizes the Admin's local account directory to the trusted backend. Only PBKDF2 hashes and salts are synchronized; plaintext passwords are not uploaded.
 4. Whenever the Admin opens the app or closes User Management after creating, approving, rejecting, resetting, or deleting branch accounts, the local account directory is synchronized again.
 5. Branch devices sign in with the same local username and password. The cloud session is obtained automatically after local sign-in; there is no separate Firebase sign-in dialog when searching, uploading, or downloading snapshots.
+
+Use one canonical Admin device as the source of truth for the account directory. Full directory synchronization disables central accounts that are absent from that device's local Users table. Do not run Admin directory synchronization from a second Admin device whose local Users table is incomplete or different.
 
 A branch account must exist and be approved in the Admin device's local Users table before it can authenticate centrally. Branch credentials must match the centrally synchronized account. If an Admin resets a branch password, the branch's next sign-in can verify against the central account and update that branch device's local password verifier automatically.
 
