@@ -1340,29 +1340,66 @@ public partial class MainWindow : Window
 
  private async void BackupDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
-  var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save database backup"};
-  if(dialog.ShowDialog()!=true)return;
-  try{await _database.BackupToAsync(dialog.FileName);StatusText.Text=$"Database backup created: {dialog.FileName}";}
+  if(_database is null||_session is null)return;
+  try
+  {
+   if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+   {
+    var dialog=new SaveFileDialog{Filter="SQLite database (*.db)|*.db",FileName=$"InsuranceRefill-Backup-{DateTime.Now:yyyyMMdd-HHmm}.db",Title="Save full database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    await _database.BackupToAsync(dialog.FileName);
+    StatusText.Text=$"Full database backup created: {dialog.FileName}";
+    return;
+   }
+   if((_session.Role=="user"||_session.Role=="branch")&&_branchCloud is not null&&!string.IsNullOrWhiteSpace(_session.Branch))
+   {
+    var save=new SaveFileDialog{Filter="Insurance Refill branch backup (*.irbranch)|*.irbranch",DefaultExt=".irbranch",AddExtension=true,
+     FileName=$"InsuranceRefill-{_session.Branch}-Backup-{DateTime.Now:yyyyMMdd-HHmm}.irbranch",Title="Save branch database backup"};
+    if(save.ShowDialog()!=true)return;
+    var package=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
+    await File.WriteAllBytesAsync(save.FileName,package.Data);
+    StatusText.Text=$"Branch-only backup saved: {save.FileName} ({package.SizeBytes:N0} bytes, SHA-256 {package.Sha256}). Other branches and local accounts are excluded.";
+    return;
+   }
+   StatusText.Text="Database backup is unavailable for this account role.";
+  }
   catch(Exception ex){StatusText.Text=$"Backup failed: {ex.Message}";}
  }
  private async void RestoreDatabase_Click(object sender,RoutedEventArgs e)
  {
-  if(_database is null||_session?.Role!="admin")return;
-  var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select database backup"};
-  if(dialog.ShowDialog()!=true)return;
-  if(MessageBox.Show("Restore this backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+  if(_database is null||_session is null)return;
   try
   {
-   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
-   Directory.CreateDirectory(folder);
-   var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-   await _database.BackupToAsync(safety);
-   await _database.RestoreFromAsync(dialog.FileName);
-   MessageBox.Show($"Database restored. A safety copy of the previous database is saved at:\n{safety}\n\nThe application will now close. Reopen it to sign in with the restored database accounts.","Restore complete",MessageBoxButton.OK,MessageBoxImage.Information);
-   Application.Current.Shutdown();
+   if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
+   {
+    var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select full database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    if(MessageBox.Show("Restore this full database backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
+    Directory.CreateDirectory(folder);
+    var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+    await _database.BackupToAsync(safety);
+    await _database.RestoreFromAsync(dialog.FileName);
+    MessageBox.Show($"Database restored. A safety copy of the previous database is saved at:\n{safety}\n\nThe application will now close. Reopen it to sign in with the restored database accounts.","Restore complete",MessageBoxButton.OK,MessageBoxImage.Information);
+    Application.Current.Shutdown();
+    return;
+   }
+   if((_session.Role=="user"||_session.Role=="branch")&&_branchCloud is not null&&!string.IsNullOrWhiteSpace(_session.Branch))
+   {
+    var dialog=new OpenFileDialog{Filter="Insurance Refill branch backup (*.irbranch)|*.irbranch",Multiselect=false,Title="Select branch database backup"};
+    if(dialog.ShowDialog()!=true)return;
+    if(MessageBox.Show($"Restore this backup for branch {_session.Branch}? Only this branch's sales, Follow Up, overrides and saved prescriptions will be replaced. Other branches, local users, credentials and Master/Milk references will be preserved. A full safety backup is created first.",
+      "Confirm branch restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    var package=await File.ReadAllBytesAsync(dialog.FileName);
+    await _branchCloud.ApplySnapshotPackageAsync(_session.Branch,package);
+    await RefreshSalesRangeAsync();
+    await LoadCalendarAsync();
+    StatusText.Text=$"Branch {_session.Branch} data restored successfully. Other branches, local accounts and reference data were preserved.";
+    return;
+   }
+   StatusText.Text="Database restore is unavailable for this account role.";
   }
-  catch(Exception ex){StatusText.Text=$"Restore failed. The current database was not intentionally deleted: {ex.Message}";}
+  catch(Exception ex){StatusText.Text=$"Restore failed. Existing local data was not intentionally removed: {ex.Message}";}
  }
 
  private sealed record ExportFilter(DateTime? From,DateTime? To,string Status,string Action,decimal? MinValue,decimal? MaxValue);
