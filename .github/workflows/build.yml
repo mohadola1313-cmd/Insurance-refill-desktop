@@ -43,6 +43,14 @@ jobs:
         run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
+      - name: Download Google Drive 2.0.0 baseline
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47319950004
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-google-drive-2.0.0
       - name: Download version 1.0.8 baseline
         if: github.ref != 'refs/heads/feature/google-drive-version'
         uses: actions/download-artifact@v4
@@ -91,6 +99,9 @@ jobs:
           if ($updater.VersionInfo.FileVersion -ne "2.1.0.0") {
             throw "Unexpected updater file version: $($updater.VersionInfo.FileVersion)"
           }
+      - name: Publish isolated Google Drive patch updater
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        run: dotnet publish tools/InsuranceRefill.GoogleDrive.Updater/InsuranceRefill.GoogleDrive.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater-google-drive
       - name: Add versioned updater to application payload
         if: github.ref != 'refs/heads/feature/google-drive-version'
         shell: pwsh
@@ -184,6 +195,30 @@ jobs:
         if: github.ref != 'refs/heads/feature/google-drive-version'
         shell: pwsh
         run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater/InsuranceRefill.Updater.exe
+      - name: Create Google Drive incremental patch 2.0.0 to 2.0.1
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-google-drive-2.0.0 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 2.0.0 -ToVersion 2.0.1 -OutputDirectory ./artifacts/patch-google-drive-2.0.0 -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
+      - name: Test isolated Google Drive patch updater
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        shell: pwsh
+        run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater-google-drive/InsuranceRefill.GoogleDrive.Updater.exe -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
+      - name: Create Google Drive patch SHA-256
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        shell: pwsh
+        run: |
+          $patch = "artifacts/patch-google-drive-2.0.0/InsuranceRefill-Patch-GoogleDrive-2.0.0-to-2.0.1.zip"
+          $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
+      - name: Upload Google Drive incremental patch
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-GoogleDrive-Patches-2.0.x
+          path: artifacts/patch-google-drive-2.0.0/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify Google Drive installer isolation
         if: github.ref == 'refs/heads/feature/google-drive-version'
         shell: pwsh
@@ -223,6 +258,14 @@ jobs:
         with:
           name: InsuranceRefill-Desktop-win-x64
           path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload isolated Google Drive updater
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-GoogleDrive-Updater-win-x64
+          path: artifacts/updater-google-drive/InsuranceRefill.GoogleDrive.Updater.exe
           if-no-files-found: error
           retention-days: 14
       - name: Upload standalone updater
