@@ -26,7 +26,7 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\artifacts\updater\InsuranceRefill.Updater.exe"; DestDir: "{app}"; DestName: "{#UpdaterExeName}"; Flags: ignoreversion
+Source: "..\artifacts\updater-google-drive\InsuranceRefill.GoogleDrive.Updater.exe"; DestDir: "{app}"; DestName: "{#UpdaterExeName}"; Flags: ignoreversion
 
 [Code]
 function InitializeSetup(): Boolean;
