@@ -26,6 +26,8 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InsuranceRefill-GoogleDrive", "google-oauth-client.json");
 
+    public static string OAuthClientPath => CredentialsPath;
+
     private readonly Database _database = database;
     private readonly BranchCloudSnapshotService _branchSnapshots = branchSnapshots;
 
