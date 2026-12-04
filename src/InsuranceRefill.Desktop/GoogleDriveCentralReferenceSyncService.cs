@@ -12,7 +12,7 @@ using DriveFile = Google.Apis.Drive.v3.Data.File;
 
 namespace InsuranceRefill.Desktop;
 
-public sealed record CentralBranchRegistryEntry(string Branch, string GoogleEmail, string Approval, string UpdatedAt, string UpdatedBy);
+public sealed record CentralBranchRegistryEntry(string Branch, string GoogleEmail, string Approval, string UpdatedAt, string UpdatedBy, string DriveFolderId = "");
 
 /// <summary>
 /// Publishes immutable, hash-verified Master/Milk releases in the Admin-owned Drive folder.
@@ -149,28 +149,77 @@ public sealed class GoogleDriveCentralReferenceSyncService
         var folderId = await EnsureAdminFolderAsync(drive, actualEmail, ct);
         var document = await ReadRegistryAsync(drive, folderId, ct);
         var old = document.Branches.FirstOrDefault(x => string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase));
+        var branchFolderId = old?.DriveFolderId;
+        if (string.IsNullOrWhiteSpace(branchFolderId))
+            branchFolderId = await EnsureBranchFolderAsync(drive, folderId, branch, ct);
 
-        // Grant access before publishing an approved registry entry. If sharing fails,
-        // the branch remains unapproved in the authoritative registry.
+        // Approved branches get Viewer access to shared reference data and Writer
+        // access only to their own Admin-owned snapshot folder.
         if (approval == "approved")
-            await GrantViewerPermissionAsync(drive, folderId, googleEmail, ct);
+        {
+            await GrantPermissionAsync(drive, folderId, googleEmail, "reader", ct);
+            await GrantPermissionAsync(drive, branchFolderId, googleEmail, "writer", ct);
+        }
 
         var now = DateTimeOffset.UtcNow.ToString("O");
         var next = document.Branches
             .Where(x => !string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase))
-            .Append(new CentralBranchRegistryEntry(branch, googleEmail, approval, now, updatedBy))
+            .Append(new CentralBranchRegistryEntry(branch, googleEmail, approval, now, updatedBy, branchFolderId))
             .OrderBy(x => x.Branch, StringComparer.OrdinalIgnoreCase)
             .ToList();
         await WriteRegistryAsync(drive, folderId, new RegistryDocument(1, now, updatedBy, next), ct);
 
-        // Revoke the old address only after the new registry document is committed.
+        // Revoke old or non-approved access only after the authoritative registry is committed.
         if (old is not null && !string.Equals(old.GoogleEmail, googleEmail, StringComparison.OrdinalIgnoreCase))
-            await RevokeViewerPermissionAsync(drive, folderId, old.GoogleEmail, ct);
+        {
+            await RevokePermissionAsync(drive, folderId, old.GoogleEmail, ct);
+            if (!string.IsNullOrWhiteSpace(old.DriveFolderId))
+                await RevokePermissionAsync(drive, old.DriveFolderId, old.GoogleEmail, ct);
+        }
         if (approval != "approved")
-            await RevokeViewerPermissionAsync(drive, folderId, googleEmail, ct);
+        {
+            await RevokePermissionAsync(drive, folderId, googleEmail, ct);
+            await RevokePermissionAsync(drive, branchFolderId, googleEmail, ct);
+        }
     }
 
     public async Task ValidateBranchAccessAsync(string branch, string googleEmail, CancellationToken ct = default)
+    {
+        _ = await GetApprovedBranchEntryAsync(branch, googleEmail, ct);
+    }
+
+    public async Task<string> GetApprovedBranchFolderIdAsync(string branch, string googleEmail, CancellationToken ct = default)
+    {
+        var entry = await GetApprovedBranchEntryAsync(branch, googleEmail, ct);
+        return entry.DriveFolderId;
+    }
+
+    public async Task<string> GetAdminBranchFolderIdAsync(string branch, CancellationToken ct = default)
+    {
+        branch = NormalizeBranch(branch);
+        var drive = await ConnectAsync(AdminEmail, isAdmin: true, ct);
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        EnsureAdmin(actualEmail);
+        var rootId = await EnsureAdminFolderAsync(drive, actualEmail, ct);
+        var registry = await ReadRegistryAsync(drive, rootId, ct);
+        var entry = registry.Branches.FirstOrDefault(x => string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase));
+        if (entry is null || !string.Equals(entry.Approval, "approved", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(entry.DriveFolderId))
+            throw new UnauthorizedAccessException($"Branch '{branch}' is not approved or has no central Drive folder.");
+        return entry.DriveFolderId;
+    }
+
+    internal Task<DriveService> ConnectBranchWriteAsync(string email, CancellationToken ct = default) =>
+        ConnectAsync(NormalizeEmail(email), isAdmin: false, ct, writeAccess: true);
+
+    internal async Task<DriveService> ConnectAdminDriveAsync(CancellationToken ct = default)
+    {
+        var drive = await ConnectAsync(AdminEmail, isAdmin: true, ct);
+        EnsureAdmin(await GetSignedInEmailAsync(drive, ct));
+        return drive;
+    }
+
+    private async Task<CentralBranchRegistryEntry> GetApprovedBranchEntryAsync(string branch, string googleEmail, CancellationToken ct)
     {
         branch = NormalizeBranch(branch);
         googleEmail = NormalizeEmail(googleEmail);
@@ -189,8 +238,11 @@ public sealed class GoogleDriveCentralReferenceSyncService
         var entry = registry.Branches.FirstOrDefault(x => string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase));
         if (entry is null ||
             !string.Equals(entry.Approval, "approved", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(entry.GoogleEmail, actualEmail, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(entry.GoogleEmail, actualEmail, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(entry.DriveFolderId))
             throw new UnauthorizedAccessException("This branch is not approved in the central Admin registry, or its registered Google email does not match.");
+        await EnsureWriterPermissionAsync(drive, entry.DriveFolderId, actualEmail, ct);
+        return entry;
     }
 
     private static async Task<RegistryDocument> ReadRegistryAsync(DriveService drive, string folderId, CancellationToken ct)
@@ -212,7 +264,7 @@ public sealed class GoogleDriveCentralReferenceSyncService
         return CreateOrReplaceJsonFileAsync(drive, folderId, "branch-registry.json", bytes, ct);
     }
 
-    private static async Task GrantViewerPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
+    private static async Task GrantPermissionAsync(DriveService drive, string folderId, string email, string role, CancellationToken ct)
     {
         var request = drive.Permissions.List(folderId);
         request.Fields = "permissions(id,type,emailAddress,role)";
@@ -221,8 +273,8 @@ public sealed class GoogleDriveCentralReferenceSyncService
             string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
-            if (string.Equals(existing.Role, "reader", StringComparison.OrdinalIgnoreCase)) return;
-            await drive.Permissions.Update(new Google.Apis.Drive.v3.Data.Permission { Role = "reader" }, folderId, existing.Id)
+            if (string.Equals(existing.Role, role, StringComparison.OrdinalIgnoreCase)) return;
+            await drive.Permissions.Update(new Google.Apis.Drive.v3.Data.Permission { Role = role }, folderId, existing.Id)
                 .ExecuteAsync(ct);
             return;
         }
@@ -230,12 +282,12 @@ public sealed class GoogleDriveCentralReferenceSyncService
         await drive.Permissions.Create(new Google.Apis.Drive.v3.Data.Permission
         {
             Type = "user",
-            Role = "reader",
+            Role = role,
             EmailAddress = email
         }, folderId).ExecuteAsync(ct);
     }
 
-    private static async Task RevokeViewerPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
+    private static async Task RevokePermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
     {
         var request = drive.Permissions.List(folderId);
         request.Fields = "permissions(id,type,emailAddress,role)";
@@ -244,6 +296,42 @@ public sealed class GoogleDriveCentralReferenceSyncService
             string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
         if (existing?.Id is not null)
             await drive.Permissions.Delete(folderId, existing.Id).ExecuteAsync(ct);
+    }
+
+    private static async Task EnsureWriterPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
+    {
+        var request = drive.Permissions.List(folderId);
+        request.Fields = "permissions(id,type,emailAddress,role)";
+        var permissions = await request.ExecuteAsync(ct);
+        var access = permissions.Permissions?.FirstOrDefault(x =>
+            string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
+        if (access is null || !string.Equals(access.Role, "writer", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The branch does not have Writer access to its dedicated snapshot folder.");
+    }
+
+    private static async Task<string> EnsureBranchFolderAsync(DriveService drive, string rootId, string branch, CancellationToken ct)
+    {
+        var safe = string.Concat(branch.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_'));
+        var name = "branch-" + (safe.Length > 60 ? safe[..60] : safe);
+        var escaped = name.Replace("\\", "\\\\").Replace("'", "\\'");
+        var list = drive.Files.List();
+        list.Q = $"name='{escaped}' and mimeType='application/vnd.google-apps.folder' and '{rootId}' in parents and trashed=false";
+        list.PageSize = 100;
+        list.Fields = "files(id,name,mimeType,owners(emailAddress))";
+        var result = await list.ExecuteAsync(ct);
+        var existing = (result.Files ?? []).FirstOrDefault();
+        if (existing?.Id is not null)
+        {
+            EnsureFolderOwner(existing, AdminEmail);
+            return existing.Id;
+        }
+        var created = await drive.Files.Create(new DriveFile
+        {
+            Name = name,
+            MimeType = "application/vnd.google-apps.folder",
+            Parents = [rootId]
+        }).ExecuteAsync(ct);
+        return created.Id ?? throw new InvalidOperationException("Google Drive did not create the branch snapshot folder.");
     }
 
     private static string NormalizeBranch(string branch)
@@ -325,14 +413,14 @@ public sealed class GoogleDriveCentralReferenceSyncService
         }
     }
 
-    private async Task<DriveService> ConnectAsync(string email, bool isAdmin, CancellationToken ct)
+    private async Task<DriveService> ConnectAsync(string email, bool isAdmin, CancellationToken ct, bool writeAccess = false)
     {
         if (!System.IO.File.Exists(_credentialsPath))
             throw new FileNotFoundException("Google OAuth Desktop client configuration is missing.", _credentialsPath);
         Directory.CreateDirectory(_tokenRoot);
         await using var stream = new FileStream(_credentialsPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var secrets = GoogleClientSecrets.FromStream(stream);
-        var scope = isAdmin ? DriveService.Scope.Drive : DriveService.Scope.DriveReadonly;
+        var scope = isAdmin || writeAccess ? DriveService.Scope.Drive : DriveService.Scope.DriveReadonly;
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToLowerInvariant() + "|" + scope))).ToLowerInvariant();
         var tokenPath = Path.Combine(_tokenRoot, key);
         var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
