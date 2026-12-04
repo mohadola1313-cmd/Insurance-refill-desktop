@@ -199,6 +199,7 @@ public sealed class BranchCloudSnapshotService(Database database)
           "DELETE FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE;",
           "DELETE FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE;",
           "DELETE FROM Users;",
+          "DELETE FROM BranchDriveBackupState WHERE Branch<>$branch COLLATE NOCASE;",
           "DELETE FROM ImportRuns;",
           "DELETE FROM MasterRefreshRuns;",
           "DELETE FROM MilkRefreshRuns;",
