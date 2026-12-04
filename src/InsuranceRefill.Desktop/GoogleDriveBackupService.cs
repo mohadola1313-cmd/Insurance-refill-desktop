@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Drive.v3;
@@ -16,16 +17,17 @@ public sealed record BranchDriveBackupState(string Branch,string Email,string Fo
 /// Required branch database backup to the branch's own Google Drive account.
 /// A new cloud object is staged and verified before the previous object is removed.
 /// </summary>
-public sealed class GoogleDriveBackupService(Database database)
+public sealed class GoogleDriveBackupService(Database database, BranchCloudSnapshotService branchSnapshots)
 {
     private const string AppFolderName = "Insurance Refill Desktop Backups";
-    private const string BackupMimeType = "application/vnd.sqlite3";
+    private const string BackupMimeType = "application/gzip";
     private const long MaxDatabaseBytes = 250L * 1024 * 1024;
     private static readonly string CredentialsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InsuranceRefill", "google-oauth-client.json");
 
     private readonly Database _database = database;
+    private readonly BranchCloudSnapshotService _branchSnapshots = branchSnapshots;
 
     public async Task<BranchDriveAccount> VerifyAndRegisterBranchAccountAsync(
         string branch, string email, CancellationToken ct = default)
@@ -91,19 +93,18 @@ public sealed class GoogleDriveBackupService(Database database)
         Directory.CreateDirectory(backupRoot);
         var safeBranch = SafeFilePart(branch);
         var stagingLocal = Path.Combine(backupRoot, $".{safeBranch}-{Guid.NewGuid():N}.staging.db");
-        var finalLocal = Path.Combine(backupRoot, $"{safeBranch}-latest.db");
+        var finalLocal = Path.Combine(backupRoot, $"{safeBranch}-latest.db.gz");
         string? stagedDriveId = null;
         var cloudObjectPromoted = false;
 
         try
         {
-            await _database.BackupToAsync(stagingLocal, ct);
-            await ValidateSqliteAsync(stagingLocal, ct);
-            var fileInfo = new FileInfo(stagingLocal);
-            if (fileInfo.Length <= 0 || fileInfo.Length > MaxDatabaseBytes)
-                throw new InvalidOperationException("The local database backup is empty or exceeds the 250 MB safety limit.");
-
-            var hash = await HashFileAsync(stagingLocal, ct);
+            var package = await _branchSnapshots.CreateLocalBackupPackageAsync(branch, ct);
+            if (package.Data.Length <= 0 || package.Data.LongLength > MaxDatabaseBytes)
+                throw new InvalidOperationException("The branch backup is empty or exceeds the 250 MB safety limit.");
+            await File.WriteAllBytesAsync(stagingLocal, package.Data, ct);
+            await ValidateCompressedBranchDatabaseAsync(stagingLocal, ct);
+            var hash = package.Sha256;
             var metadata = new Google.Apis.Drive.v3.Data.File
             {
                 Name = $".{safeBranch}-{Guid.NewGuid():N}.staging.db",
@@ -282,19 +283,33 @@ public sealed class GoogleDriveBackupService(Database database)
             throw new InvalidOperationException("The branch backup state could not be committed locally.");
     }
 
-    private static async Task ValidateSqliteAsync(string path, CancellationToken ct)
+    private static async Task ValidateCompressedBranchDatabaseAsync(string packagePath, CancellationToken ct)
     {
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        var tempDb = Path.Combine(Path.GetTempPath(), "InsuranceRefill", "DriveBackupValidation", Guid.NewGuid().ToString("N") + ".db");
+        Directory.CreateDirectory(Path.GetDirectoryName(tempDb)!);
+        try
         {
-            DataSource = path,
-            Mode = SqliteOpenMode.ReadOnly
-        }.ToString());
-        await connection.OpenAsync(ct);
-        var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA integrity_check;";
-        var result = Convert.ToString(await command.ExecuteScalarAsync(ct));
-        if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The generated local SQLite backup did not pass integrity_check.");
+            await using (var input = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            await using (var gzip = new GZipStream(input, CompressionMode.Decompress))
+            await using (var output = new FileStream(tempDb, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await gzip.CopyToAsync(output, ct);
+
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = tempDb,
+                Mode = SqliteOpenMode.ReadOnly
+            }.ToString());
+            await connection.OpenAsync(ct);
+            var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA integrity_check;";
+            var result = Convert.ToString(await command.ExecuteScalarAsync(ct));
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The generated branch SQLite backup did not pass integrity_check.");
+        }
+        finally
+        {
+            try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
+        }
     }
 
     private static async Task<string> HashFileAsync(string path, CancellationToken ct)
