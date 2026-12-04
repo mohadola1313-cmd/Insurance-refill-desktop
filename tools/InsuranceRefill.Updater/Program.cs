@@ -13,6 +13,13 @@ internal static class Program
 {
     private const string AppProcessName = "InsuranceRefill.Desktop";
     private const string UpdaterVersion = "2.1.0";
+#if GOOGLE_DRIVE_VERSION
+    private const string ExpectedPatchTrack = "google-drive";
+    private const string ExpectedProductId = "InsuranceRefill.Desktop.GoogleDrive";
+#else
+    private const string ExpectedPatchTrack = "production";
+    private const string ExpectedProductId = "InsuranceRefill.Desktop";
+#endif
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static bool _showDialogs = true;
     private static string _logPath = Path.Combine(
@@ -165,6 +172,10 @@ internal static class Program
         using (var stream = manifestEntry.Open())
             manifest = JsonSerializer.Deserialize<PatchManifest>(stream, JsonOptions)
                 ?? throw new InvalidDataException("Patch manifest is invalid.");
+
+        if (!string.Equals(manifest.Track, ExpectedPatchTrack, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(manifest.ProductId, ExpectedProductId, StringComparison.Ordinal))
+            throw new InvalidDataException("This patch belongs to a different Insurance Refill product/update channel. No files were changed.");
 
         if (string.IsNullOrWhiteSpace(manifest.ToVersion) || string.IsNullOrWhiteSpace(manifest.FromVersion))
             throw new InvalidDataException("Patch versions are required.");
@@ -462,6 +473,8 @@ internal static class Program
 
     private sealed class PatchManifest
     {
+        public string Track { get; set; } = "";
+        public string ProductId { get; set; } = "";
         public string FromVersion { get; set; } = "";
         public string ToVersion { get; set; } = "";
         public List<PatchFile> Files { get; set; } = [];
