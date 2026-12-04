@@ -94,7 +94,7 @@ public partial class MainWindow : Window
     var setup=new AdminSetupWindow(_authService){Owner=this};
     if(setup.ShowDialog()!=true||!setup.Completed){Close();return;}
    }
-   var login=new LoginWindow(_authService){Owner=this};
+   var login=new LoginWindow(_authService,_database){Owner=this};
    if(login.ShowDialog()!=true||login.Session is null){Close();return;}
    _session=login.Session;
    // Expand the main workspace only after successful sign-in; keep the normal Windows title bar and taskbar.
@@ -126,6 +126,20 @@ public partial class MainWindow : Window
    _workspace=new RefillWorkspaceService(_database);
    _branchCloud=new BranchCloudSnapshotService(_database);
    _legacyMigration=new LegacyFollowUpMigrationService(_database);
+   if(!string.IsNullOrWhiteSpace(_session.Branch))
+   {
+    var driveBackup=new GoogleDriveBackupService(_database,_branchCloud);
+    var driveState=await driveBackup.GetStateAsync(_session.Branch);
+    if(driveState is null||await driveBackup.IsBackupDueAsync(_session.Branch))
+    {
+     var driveSetup=new BranchDriveSetupWindow(_database,_branchCloud,_session.Branch){Owner=this};
+     if(driveSetup.ShowDialog()!=true)
+     {
+      MessageBox.Show("A verified Google Drive backup is required before this branch can use the application.","Required backup",MessageBoxButton.OK,MessageBoxImage.Warning);
+      Close();return;
+     }
+    }
+   }
    var master=await _masterManager.GetCurrentAsync();
    _milkCount=await _milkManager.GetCountAsync();
    MasterSummaryText.Text=master.Count==0?"No Master stored. Initial setup required.":$"Stored Master: {master.Count:N0} codes.";
