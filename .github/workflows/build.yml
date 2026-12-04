@@ -1,5 +1,6 @@
 name: Build Windows Desktop
 # Google Drive version is built and tested on its isolated feature branch.
+# Backup service validates a branch-only compressed SQLite snapshot before promotion.
 on:
   push:
     branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10, feature/explore-period-payer-local-backup-1.0.11, fix/updater-locked-files-1.0.13, feature/google-drive-version ]
