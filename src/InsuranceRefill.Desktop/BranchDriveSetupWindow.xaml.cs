@@ -12,13 +12,14 @@ public partial class BranchDriveSetupWindow : Window
     private readonly string _branch;
     private string? _oauthSourcePath;
 
-    public BranchDriveSetupWindow(Database database, BranchCloudSnapshotService snapshots, string branch)
+    public BranchDriveSetupWindow(Database database, BranchCloudSnapshotService snapshots, string branch, string? initialEmail = null)
     {
         InitializeComponent();
         _database = database;
         _snapshots = snapshots;
         _branch = branch;
         BranchText.Text = "Branch: " + branch;
+        if (!string.IsNullOrWhiteSpace(initialEmail)) EmailBox.Text = initialEmail;
         Loaded += async (_, _) =>
         {
             try
@@ -71,8 +72,18 @@ public partial class BranchDriveSetupWindow : Window
                 throw new FileNotFoundException("Select the Google OAuth Desktop client JSON file.", GoogleDriveBackupService.OAuthClientPath);
 
             var service = new GoogleDriveBackupService(_database, _snapshots);
-            await service.VerifyAndRegisterBranchAccountAsync(_branch, EmailBox.Text);
-            var state = await service.BackupNowAsync(_branch);
+            var existing = await service.GetStateAsync(_branch);
+            BranchDriveBackupState state;
+            if (existing is not null && !string.Equals(existing.Email, EmailBox.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                BackupStatusText.Text = "Checking Admin approval for the new Google email and migrating the current local database...";
+                state = await service.ChangeRegisteredAccountAsync(_branch, EmailBox.Text, new GoogleDriveCentralReferenceSyncService());
+            }
+            else
+            {
+                await service.VerifyAndRegisterBranchAccountAsync(_branch, EmailBox.Text);
+                state = await service.BackupNowAsync(_branch);
+            }
             BackupStatusText.Text = "Backup verified successfully.\nUTC: " + state.LastSuccessfulBackupUtc +
                 "\nSHA-256: " + state.LastSha256;
             MessageBox.Show("Google Drive account verified and the local/cloud backup completed successfully.",
