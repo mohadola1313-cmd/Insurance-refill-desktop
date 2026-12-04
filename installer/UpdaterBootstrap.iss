@@ -1,13 +1,13 @@
 #define UpdaterVersion "2.1.0"
-#define UpdaterName "Insurance Refill Updater"
+#define UpdaterName "Insurance Refill Google Drive Updater"
 #define UpdaterExeName "InsuranceRefill.Updater.exe"
 
 [Setup]
-AppId={{9EFCAB31-7D45-4B29-9C88-6C8A92D8F721}
+AppId={{A2B8C4D6-1E3F-4A5B-8C7D-9E0F1A2B3C4D}
 AppName={#UpdaterName}
 AppVersion={#UpdaterVersion}
 AppPublisher="Mohamed Adel"
-DefaultDirName={autopf}\Insurance Refill
+DefaultDirName={autopf}\Insurance Refill Google Drive Version
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 Uninstallable=no
@@ -15,7 +15,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\artifacts\updater-installer
-OutputBaseFilename=InsuranceRefill-Updater-2.1.0-Setup-win-x64
+OutputBaseFilename=InsuranceRefill-GoogleDrive-Updater-2.1.0-Setup-win-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
