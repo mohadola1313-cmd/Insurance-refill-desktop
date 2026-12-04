@@ -1,7 +1,7 @@
 name: Build Windows Desktop
 on:
   push:
-    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10, feature/explore-period-payer-local-backup-1.0.11, fix/updater-locked-files-1.0.13 ]
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10, feature/explore-period-payer-local-backup-1.0.11, fix/updater-locked-files-1.0.13, feature/google-drive-version ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
