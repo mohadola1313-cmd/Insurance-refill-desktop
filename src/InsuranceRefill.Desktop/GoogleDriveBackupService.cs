@@ -176,7 +176,9 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
 
             var finalName = $"{safeBranch}-latest.db";
             var rename = new Google.Apis.Drive.v3.Data.File { Name = finalName };
-            await drive.Files.Update(rename, stagedDriveId).ExecuteAsync(ct);
+            var renameRequest = drive.Files.Update(rename, stagedDriveId);
+            renameRequest.Fields = "id,name";
+            await renameRequest.ExecuteAsync(ct);
             cloudObjectPromoted = true;
 
             var completedAt = DateTimeOffset.UtcNow.ToString("O");
@@ -266,7 +268,9 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
             MimeType = "application/vnd.google-apps.folder",
             Parents = parentId == "root" ? null : [parentId]
         };
-        var created = await drive.Files.Create(folder).ExecuteAsync(ct);
+        var createRequest = drive.Files.Create(folder);
+        createRequest.Fields = "id,name,mimeType";
+        var created = await createRequest.ExecuteAsync(ct);
         return created.Id ?? throw new InvalidOperationException($"Google Drive did not create the folder '{name}'.");
     }
 
