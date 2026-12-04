@@ -51,6 +51,39 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         return account;
     }
 
+    public async Task<BranchDriveBackupState> ChangeRegisteredAccountAsync(
+        string branch, string newEmail, GoogleDriveCentralReferenceSyncService central, CancellationToken ct = default)
+    {
+        branch = NormalizeBranch(branch);
+        newEmail = NormalizeEmail(newEmail);
+        var previous = await GetStateAsync(branch, ct)
+            ?? throw new InvalidOperationException("This branch has no existing Google Drive account to change.");
+
+        if (string.Equals(previous.Email, newEmail, StringComparison.OrdinalIgnoreCase))
+            return await BackupNowAsync(branch, ct);
+
+        var newDrive = await ConnectAsync(branch, newEmail, ct);
+        var actualEmail = (await newDrive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim();
+        if (!string.Equals(actualEmail, newEmail, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Google authenticated with a different account than the new branch email.");
+
+        // Admin must approve and share the new email before the local account is switched.
+        await central.ValidateBranchAccessAsync(branch, newEmail, ct);
+        var newFolderId = await EnsureBranchFolderAsync(newDrive, branch, ct);
+        await SaveAccountAsync(new BranchDriveAccount(branch, newEmail, newFolderId), ct);
+        try
+        {
+            // Uploads the current local database to the new Drive, reads it back,
+            // verifies SHA-256, then commits the new account and backup timestamp.
+            return await BackupNowAsync(branch, ct);
+        }
+        catch
+        {
+            await SaveAccountAsync(new BranchDriveAccount(previous.Branch, previous.Email, previous.FolderId), CancellationToken.None);
+            throw;
+        }
+    }
+
     public async Task<BranchDriveBackupState?> GetStateAsync(string branch, CancellationToken ct = default)
     {
         await using var connection = await _database.OpenAsync(ct);
