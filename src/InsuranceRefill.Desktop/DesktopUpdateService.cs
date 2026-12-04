@@ -16,11 +16,11 @@ internal sealed class DesktopUpdateService
 
     internal static string GetUpdateLogPath() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InsuranceRefill", "Logs", "updater-check.log");
+        "InsuranceRefill-GoogleDrive", "Logs", "updater-check.log");
 
     internal static string GetUpdaterLogPath() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InsuranceRefill", "Logs", "updater.log");
+        "InsuranceRefill-GoogleDrive", "Logs", "updater.log");
 
     private static string QuoteArgument(string value) =>
         "\"" + value.Replace("\"", "\\\"") + "\"";
@@ -102,7 +102,7 @@ internal sealed class DesktopUpdateService
 
         var downloadDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InsuranceRefill", "Updates", "Downloads");
+            "InsuranceRefill-GoogleDrive", "Updates", "Downloads");
         Directory.CreateDirectory(downloadDirectory);
         // Every check gets isolated filenames. A previous package may still be open by
         // Explorer, antivirus, or another updater process; never overwrite that file.
