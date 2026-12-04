@@ -763,7 +763,7 @@ public partial class MainWindow : Window
    var archiveMessage="";
    try
    {
-    var archiveFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","SalesImports");
+    var archiveFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill-GoogleDrive","SalesImports");
     Directory.CreateDirectory(archiveFolder);
     foreach(var source in _pendingSalesFiles.Where(File.Exists))
     {
@@ -1380,7 +1380,7 @@ public partial class MainWindow : Window
     var dialog=new OpenFileDialog{Filter="SQLite database (*.db)|*.db",Multiselect=false,Title="Select full database backup"};
     if(dialog.ShowDialog()!=true)return;
     if(MessageBox.Show("Restore this full database backup? All current local data will be replaced. A safety backup of the current database will be created first, then the app will close.","Confirm database restore",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","Backups");
+    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill-GoogleDrive","Backups");
     Directory.CreateDirectory(folder);
     var safety=Path.Combine(folder,$"BeforeRestore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
     await _database.BackupToAsync(safety);
