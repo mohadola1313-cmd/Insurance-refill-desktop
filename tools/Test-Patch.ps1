@@ -1,5 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$UpdaterPath)
+param([Parameter(Mandatory=$true)][string]$UpdaterPath,[ValidateSet("production","google-drive")][string]$Track="production",[string]$ProductId="")
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($ProductId)) { $ProductId = if ($Track -eq "google-drive") { "InsuranceRefill.Desktop.GoogleDrive" } else { "InsuranceRefill.Desktop" } }
 $versionOutput = & $UpdaterPath --version
 $versionExitCode = $LASTEXITCODE
 $updaterVersion = (($versionOutput | Select-Object -First 1) -as [string]).Trim()
@@ -22,7 +23,7 @@ try {
     $hash = (Get-FileHash -LiteralPath $newFile -Algorithm SHA256).Hash
     $updaterHash = (Get-FileHash -LiteralPath $versionedUpdater -Algorithm SHA256).Hash
     $manifest = [ordered]@{
-        fromVersion="1.0.0"; toVersion="1.0.1"
+        track=$Track; productId=$ProductId; fromVersion="1.0.0"; toVersion="1.0.1"
         files=@(
             [ordered]@{path="Core.dll";sha256=$hash},
             [ordered]@{path="InsuranceRefill.Updater-1.0.1.exe";sha256=$updaterHash}
@@ -45,7 +46,7 @@ try {
     [IO.File]::WriteAllText($newFile, "new-core-after-lock", [Text.UTF8Encoding]::new($false))
     $lockHash = (Get-FileHash -LiteralPath $newFile -Algorithm SHA256).Hash
     $lockManifest = [ordered]@{
-        fromVersion="1.0.1"; toVersion="1.0.2"
+        track=$Track; productId=$ProductId; fromVersion="1.0.1"; toVersion="1.0.2"
         files=@([ordered]@{path="Core.dll";sha256=$lockHash})
     }
     [IO.File]::WriteAllText($manifestPath, ($lockManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
@@ -65,7 +66,7 @@ try {
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.2") { throw "Version marker was not advanced after locked-file retry." }
     Write-Host "Locked-file retry test passed."
 
-    $badManifest = [ordered]@{ fromVersion="1.0.2"; toVersion="1.0.3"; files=@([ordered]@{path="Core.dll";sha256=("0" * 64)}) }
+    $badManifest = [ordered]@{ track=$Track; productId=$ProductId; fromVersion="1.0.2"; toVersion="1.0.3"; files=@([ordered]@{path="Core.dll";sha256=("0" * 64)}) }
     [IO.File]::WriteAllText($manifestPath, ($badManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $badZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-bad-hash-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $badZip, [IO.Compression.CompressionLevel]::Optimal, $false)
@@ -74,7 +75,7 @@ try {
     if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core-after-lock") { throw "Failed patch changed the installed file." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.2") { throw "Failed patch changed installed version." }
 
-    $wrongVersion = [ordered]@{ fromVersion="9.9.9"; toVersion="10.0.0"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
+    $wrongVersion = [ordered]@{ track=$Track; productId=$ProductId; fromVersion="9.9.9"; toVersion="10.0.0"; files=@([ordered]@{path="Core.dll";sha256=$hash}) }
     [IO.File]::WriteAllText($manifestPath, ($wrongVersion | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $versionZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-wrong-version-" + [guid]::NewGuid() + ".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($root, $versionZip, [IO.Compression.CompressionLevel]::Optimal, $false)
