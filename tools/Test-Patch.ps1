@@ -41,6 +41,22 @@ try {
     if ((Get-Content (Join-Path $install "insurance-refill.db") -Raw) -ne "DO-NOT-TOUCH") { throw "Database was modified." }
     if ((Get-Content (Join-Path $install "app-version.txt") -Raw) -ne "1.0.1") { throw "Version marker was not updated." }
 
+    # A patch from the other product channel must be rejected before any file is changed.
+    $otherTrack = if ($Track -eq "google-drive") { "production" } else { "google-drive" }
+    $otherProductId = if ($otherTrack -eq "google-drive") { "InsuranceRefill.Desktop.GoogleDrive" } else { "InsuranceRefill.Desktop" }
+    $wrongChannelManifest = [ordered]@{
+        track=$otherTrack; productId=$otherProductId; fromVersion="1.0.1"; toVersion="1.0.2"
+        files=@([ordered]@{path="Core.dll";sha256=$hash})
+    }
+    [IO.File]::WriteAllText($manifestPath, ($wrongChannelManifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $wrongChannelZip = Join-Path ([IO.Path]::GetTempPath()) ("InsuranceRefill-wrong-channel-" + [guid]::NewGuid() + ".zip")
+    [IO.Compression.ZipFile]::CreateFromDirectory($root, $wrongChannelZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    & $UpdaterPath apply $wrongChannelZip $install --no-dialog
+    if ($LASTEXITCODE -eq 0) { throw "Updater accepted a patch from the other product channel." }
+    if ((Get-Content (Join-Path $install "Core.dll") -Raw) -ne "new-core") { throw "Cross-channel rejection changed the installed application." }
+    Remove-Item $wrongChannelZip -Force
+    Write-Host "Cross-channel patch rejection test passed."
+
     # Hold the target DLL with a read-only sharing mode while the updater starts.
     # The updater must wait for the lock to clear, then complete the patch without rollback.
     [IO.File]::WriteAllText($newFile, "new-core-after-lock", [Text.UTF8Encoding]::new($false))
@@ -85,6 +101,6 @@ try {
 }
 finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-    @($zip, $lockZip, $badZip, $versionZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
+    @($zip, $lockZip, $badZip, $versionZip, $wrongChannelZip) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 $global:LASTEXITCODE = 0
