@@ -40,7 +40,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         if (existing is not null && !string.Equals(existing.Email, email, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Changing the registered Google Drive email requires Admin approval. This branch's existing Drive account was not changed.");
         var drive = await ConnectAsync(branch, email, ct);
-        var actualEmail = (await drive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim();
+        var actualEmail = await GetAuthenticatedEmailAsync(drive, ct);
         if (!string.Equals(actualEmail, email, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 $"Google authenticated as '{actualEmail ?? "unknown"}', not '{email}'. Sign in with the branch's registered Google account.");
@@ -63,7 +63,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
             return await BackupNowAsync(branch, ct);
 
         var newDrive = await ConnectAsync(branch, newEmail, ct);
-        var actualEmail = (await newDrive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim();
+        var actualEmail = await GetAuthenticatedEmailAsync(newDrive, ct);
         if (!string.Equals(actualEmail, newEmail, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Google authenticated with a different account than the new branch email.");
 
@@ -114,7 +114,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
             ?? throw new InvalidOperationException("This branch has no verified Google Drive account. Complete branch Drive registration first.");
 
         var drive = await ConnectAsync(branch, state.Email, ct);
-        var actualEmail = (await drive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim();
+        var actualEmail = await GetAuthenticatedEmailAsync(drive, ct);
         if (!string.Equals(actualEmail, state.Email, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("The connected Google account does not match this branch's registered Drive email.");
 
@@ -210,6 +210,14 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         {
             try { if (File.Exists(stagingLocal)) File.Delete(stagingLocal); } catch { }
         }
+    }
+
+    private static async Task<string?> GetAuthenticatedEmailAsync(DriveService drive, CancellationToken ct)
+    {
+        var request = drive.About.Get();
+        request.Fields = "user(emailAddress)";
+        var about = await request.ExecuteAsync(ct);
+        return about.User?.EmailAddress?.Trim();
     }
 
     private async Task<DriveService> ConnectAsync(string branch, string email, CancellationToken ct)
