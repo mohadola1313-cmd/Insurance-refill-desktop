@@ -34,7 +34,14 @@ public partial class LoginWindow : Window
                 var backup = new GoogleDriveBackupService(_database, localSnapshots);
                 var driveState = await backup.GetStateAsync(session.Branch);
                 if (driveState is null)
-                    throw new UnauthorizedAccessException("Register and verify this branch's Google Drive account before signing in.");
+                {
+                    var setup = new BranchDriveSetupWindow(_database, localSnapshots, session.Branch) { Owner = this };
+                    if (setup.ShowDialog() != true)
+                        throw new UnauthorizedAccessException("Google Drive setup is required before this branch can sign in.");
+                    driveState = await backup.GetStateAsync(session.Branch);
+                }
+                if (driveState is null)
+                    throw new UnauthorizedAccessException("The branch Google Drive account could not be registered.");
 
                 var central = new GoogleDriveCentralReferenceSyncService();
                 await central.ValidateBranchAccessAsync(session.Branch, driveState.Email);
