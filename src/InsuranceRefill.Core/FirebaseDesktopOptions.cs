@@ -7,7 +7,7 @@ public sealed record FirebaseDesktopOptions(string ProjectId,string ApiKey,strin
     public FirebaseDesktopOptions(string projectId,string apiKey):this(projectId,apiKey,null,null,null) { }
     public static string ConfigurationPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InsuranceRefill","firebase-desktop.json");
+        "InsuranceRefill-GoogleDrive","firebase-desktop.json");
 
     public static FirebaseDesktopOptions Load(string? path=null)
     {
