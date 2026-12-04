@@ -227,7 +227,7 @@ jobs:
           $script = Get-Content installer/InsuranceRefill.iss -Raw
           if ($script -notmatch 'D6F8B2A1-7C43-4E9D-9A61-2F5C8B0E7314') { throw "Google Drive installer AppId is not isolated." }
           if ($script -notmatch 'Insurance Refill Google Drive Version') { throw "Google Drive install directory is not isolated." }
-          if ($script -notmatch "'2.0.0'") { throw "Google Drive version marker is incorrect." }
+          if ($script -notmatch "'2.0.1'") { throw "Google Drive version marker is incorrect." }
           $main = Get-Content src/InsuranceRefill.Desktop/MainWindow.xaml.cs -Raw
           if ($main -notmatch 'InsuranceRefill-GoogleDrive') { throw "Google Drive local database path is not isolated." }
           if ($main -match 'LocalApplicationData\),\s*"InsuranceRefill"') { throw "Production local data path remains in MainWindow." }
