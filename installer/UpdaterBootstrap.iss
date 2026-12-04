@@ -1,6 +1,6 @@
 #define UpdaterVersion "2.1.0"
 #define UpdaterName "Insurance Refill Google Drive Updater"
-#define UpdaterExeName "InsuranceRefill.Updater.exe"
+#define UpdaterExeName "InsuranceRefill.GoogleDrive.Updater.exe"
 
 [Setup]
 AppId={{A2B8C4D6-1E3F-4A5B-8C7D-9E0F1A2B3C4D}
