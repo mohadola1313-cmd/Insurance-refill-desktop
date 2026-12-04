@@ -8,7 +8,7 @@
   <StackPanel>
    <TextBlock Text="Google Drive backup is required" FontSize="22" FontWeight="Bold"/>
    <TextBlock x:Name="BranchText" Foreground="#475569" Margin="0,7,0,18"/>
-   <TextBlock Text="The branch database will be packaged locally, uploaded to this branch's own Google Drive, downloaded and verified with SHA-256, then promoted. The previous backup is kept until verification succeeds." TextWrapping="Wrap" Foreground="#475569"/>
+   <TextBlock Text="The branch database is packaged locally, uploaded to the selected branch Google Drive, downloaded and verified with SHA-256, then promoted. If the email changed, Admin must approve it first; the old backup remains untouched until the new backup is verified." TextWrapping="Wrap" Foreground="#475569"/>
   </StackPanel>
   <StackPanel Grid.Row="1" Margin="0,18,0,10">
    <TextBlock Text="Branch Google email"/>
@@ -20,7 +20,7 @@
   </StackPanel>
   <TextBlock x:Name="BackupStatusText" Grid.Row="3" Text="No verified backup is registered for this branch." Foreground="#B45309" TextWrapping="Wrap" Margin="0,0,0,16"/>
   <StackPanel Grid.Row="5">
-   <Button x:Name="BackupButton" Content="Verify Google Account &amp; Complete Backup" Padding="12,10" Click="Backup_Click"/>
+   <Button x:Name="BackupButton" Content="Verify Google Account / Migrate Backup" Padding="12,10" Click="Backup_Click"/>
    <Button Content="Cancel and exit application" Padding="9,7" Margin="0,9,0,0" Click="Cancel_Click"/>
   </StackPanel>
  </Grid>
