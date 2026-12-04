@@ -82,7 +82,7 @@ public partial class MainWindow : Window
    MonthTextBox.Text=DateTime.Today.ToString("yyyy-MM",CultureInfo.InvariantCulture);
    DashboardMonthTextBox.Text=MonthTextBox.Text;
    AppVersionText.Text=DesktopUpdateService.GetInstalledVersion();
-   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill");
+   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill-GoogleDrive");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
    var localCentralVersion=await CentralReferenceSyncService.GetLocalVersionAsync(_database);
