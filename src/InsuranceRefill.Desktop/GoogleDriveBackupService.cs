@@ -93,6 +93,7 @@ public sealed class GoogleDriveBackupService(Database database)
         var stagingLocal = Path.Combine(backupRoot, $".{safeBranch}-{Guid.NewGuid():N}.staging.db");
         var finalLocal = Path.Combine(backupRoot, $"{safeBranch}-latest.db");
         string? stagedDriveId = null;
+        var cloudObjectPromoted = false;
 
         try
         {
@@ -137,20 +138,26 @@ public sealed class GoogleDriveBackupService(Database database)
             var finalName = $"{safeBranch}-latest.db";
             var rename = new Google.Apis.Drive.v3.Data.File { Name = finalName };
             await drive.Files.Update(rename, stagedDriveId).ExecuteAsync(ct);
-
-            var oldFiles = await FindPreviousBackupsAsync(drive, folderId, branch, ct);
-            foreach (var old in oldFiles.Where(x => x.Id != stagedDriveId))
-                await drive.Files.Delete(old.Id).ExecuteAsync(ct);
+            cloudObjectPromoted = true;
 
             var completedAt = DateTimeOffset.UtcNow.ToString("O");
             await SaveSuccessfulBackupAsync(branch, state.Email, folderId, completedAt, hash, stagedDriveId, ct);
+
+            // Cleanup is deliberately after the new cloud and local copies are committed.
+            // A cleanup failure must never delete the newly promoted backup.
+            var oldFiles = await FindPreviousBackupsAsync(drive, folderId, branch, ct);
+            foreach (var old in oldFiles.Where(x => x.Id != stagedDriveId))
+            {
+                try { await drive.Files.Delete(old.Id).ExecuteAsync(ct); } catch { }
+            }
+
             return (await GetStateAsync(branch, ct))!;
         }
         catch
         {
             // A failed attempt never updates the successful-backup timestamp.
             // Keep the previous verified cloud copy and previous state available for retry.
-            if (!string.IsNullOrWhiteSpace(stagedDriveId))
+            if (!cloudObjectPromoted && !string.IsNullOrWhiteSpace(stagedDriveId))
             {
                 try { await drive.Files.Delete(stagedDriveId).ExecuteAsync(CancellationToken.None); } catch { }
             }
