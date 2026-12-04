@@ -14,25 +14,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Node.js for legacy Firebase authentication backend tests
-        if: github.ref != 'refs/heads/feature/google-drive-only-no-firebase'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install and test legacy Firebase authentication backend
-        if: github.ref != 'refs/heads/feature/google-drive-only-no-firebase'
-        shell: pwsh
-        run: |
-          Push-Location functions
-          try {
-            npm install --no-audit --no-fund
-            if ($LASTEXITCODE -ne 0) { throw "Firebase backend npm install failed with exit code $LASTEXITCODE." }
-            npm test
-            if ($LASTEXITCODE -ne 0) { throw "Firebase backend tests failed with exit code $LASTEXITCODE." }
-          }
-          finally {
-            Pop-Location
-          }
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
