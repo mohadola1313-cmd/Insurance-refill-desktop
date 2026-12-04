@@ -254,6 +254,23 @@ jobs:
             artifacts/updater-installer/*.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Publish Google Drive pre-release with isolated patch
+        if: github.ref == 'refs/heads/feature/google-drive-version'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: google-drive-v2.0.1
+          name: Insurance Refill Google Drive Version 2.0.1
+          body: |
+            Experimental Google Drive channel release.
+            This release and its patch are isolated from production version 1.0.13.
+            Patch identity is validated by the dedicated Google Drive updater.
+          draft: false
+          prerelease: true
+          files: |
+            artifacts/patch-google-drive-2.0.0/InsuranceRefill-Patch-GoogleDrive-2.0.0-to-2.0.1.zip
+            artifacts/patch-google-drive-2.0.0/InsuranceRefill-Patch-GoogleDrive-2.0.0-to-2.0.1.zip.sha256
+            artifacts/installer/InsuranceRefill-GoogleDrive-Setup-win-x64.exe
+            artifacts/updater-installer/InsuranceRefill-GoogleDrive-Updater-2.1.0-Setup-win-x64.exe
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
