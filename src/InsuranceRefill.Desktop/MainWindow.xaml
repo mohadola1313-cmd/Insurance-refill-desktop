@@ -50,6 +50,7 @@
     <TextBlock Text="Data scope:" VerticalAlignment="Center" Margin="0,0,6,0"/>
     <ComboBox x:Name="BranchScopeComboBox" Width="190" Padding="5" SelectionChanged="BranchScope_SelectionChanged"/>
     <Button x:Name="ManageUsersButton" Content="Manage Branch Users" Padding="10,6" Margin="12,0,6,0" Click="ManageUsers_Click" Visibility="Collapsed"/>
+    <Button x:Name="ManageCentralBranchesButton" Content="Central Branch Registry" Padding="10,6" Margin="6,0,6,0" Click="ManageCentralBranches_Click" Visibility="Collapsed"/>
     <Button Content="Central Reference Sync" Padding="10,6" Margin="6,0,6,0" Click="CloudReferenceSync_Click"/>
     <TextBlock Text="Central version:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,4,0"/>
     <TextBlock x:Name="CentralReferenceVersionText" Text="Not synced" Foreground="#1D4ED8" FontWeight="SemiBold" VerticalAlignment="Center"/>
