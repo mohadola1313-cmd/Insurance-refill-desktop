@@ -85,6 +85,7 @@ public sealed class GoogleDriveBranchSnapshotService(
         };
 
         string? uploadedId = null;
+        var committed = false;
         try
         {
             await using var stream = new MemoryStream(package.Data, writable: false);
@@ -106,21 +107,26 @@ public sealed class GoogleDriveBranchSnapshotService(
             };
             await drive.Files.Update(promote, uploadedId).ExecuteAsync(ct);
             await localSnapshots.SaveStateAsync(branch, version, package.Sha256, ct);
+            committed = true;
 
             // Keep the previous verified snapshot until the new one has been uploaded,
             // read back, promoted, and committed to local synchronization state.
-            var previous = await ListSnapshotsAsync(drive, folderId, branch, ct);
-            foreach (var item in previous.Where(x => !string.Equals(x.Id, uploadedId, StringComparison.Ordinal)))
+            try
             {
-                try { await drive.Files.Delete(item.Id).ExecuteAsync(ct); } catch { }
+                var previous = await ListSnapshotsAsync(drive, folderId, branch, ct);
+                foreach (var item in previous.Where(x => !string.Equals(x.Id, uploadedId, StringComparison.Ordinal)))
+                {
+                    try { await drive.Files.Delete(item.Id).ExecuteAsync(ct); } catch { }
+                }
             }
+            catch { /* Cleanup failure must not invalidate the committed snapshot. */ }
 
             return new BranchCloudSnapshotInfo(branch, version, package.SizeBytes, package.Sha256,
                 updatedAt, updatedBy, uploadedId);
         }
         catch
         {
-            if (!string.IsNullOrWhiteSpace(uploadedId))
+            if (!committed && !string.IsNullOrWhiteSpace(uploadedId))
             {
                 try { await drive.Files.Delete(uploadedId).ExecuteAsync(CancellationToken.None); } catch { }
             }
@@ -135,7 +141,9 @@ public sealed class GoogleDriveBranchSnapshotService(
         if (string.IsNullOrWhiteSpace(remote.ObjectPath))
             throw new InvalidDataException("The branch snapshot does not contain a Drive file ID.");
 
-        var metadata = await drive.Files.Get(remote.ObjectPath).ExecuteAsync(ct);
+        var getMetadata = drive.Files.Get(remote.ObjectPath);
+        getMetadata.Fields = "id,parents,appProperties";
+        var metadata = await getMetadata.ExecuteAsync(ct);
         if (metadata.Parents?.Contains(folderId, StringComparer.Ordinal) != true ||
             metadata.AppProperties is null ||
             !metadata.AppProperties.TryGetValue("contentType", out var contentType) || contentType != SnapshotContentType ||
@@ -160,7 +168,6 @@ public sealed class GoogleDriveBranchSnapshotService(
             .FirstOrDefault();
         if (latest is null) return null;
 
-        var props = latest.AppProperties!;
         var version = ReadProperty(latest, "version");
         var hash = ReadProperty(latest, "sha256");
         var updatedAt = ReadProperty(latest, "updatedAt");
