@@ -4,11 +4,12 @@ namespace InsuranceRefill.Desktop;
 public partial class LoginWindow:Window
 {
  private readonly AuthService _auth;
+ private readonly Database _database;
  public UserSession? Session{get;private set;}
  public FirebaseIdentity? CloudIdentity{get;private set;}
  public string PasswordForCloud{get;private set;}="";
  public void ClearCloudPassword(){PasswordForCloud="";PasswordBox.Clear();}
- public LoginWindow(AuthService auth){InitializeComponent();_auth=auth;UserIdBox.Focus();}
+ public LoginWindow(AuthService auth,Database database){InitializeComponent();_auth=auth;_database=database;UserIdBox.Focus();}
  private async void Login_Click(object sender,RoutedEventArgs e)
  {
   var password=PasswordBox.Password;
@@ -35,7 +36,7 @@ public partial class LoginWindow:Window
   }
   catch(Exception ex){MessageBox.Show(ex.Message,"Sign in",MessageBoxButton.OK,MessageBoxImage.Warning);}
  }
- private void Register_Click(object sender,RoutedEventArgs e){var w=new RegisterBranchWindow(_auth){Owner=this};w.ShowDialog();}
+ private void Register_Click(object sender,RoutedEventArgs e){var w=new RegisterBranchWindow(_auth,_database){Owner=this};w.ShowDialog();}
 
  private int _updateCheckInProgress;
 
