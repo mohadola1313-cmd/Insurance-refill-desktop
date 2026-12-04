@@ -31,7 +31,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: InsuranceRefill-Desktop-win-x64
-          run-id: 47410181657
+          run-id: 47413415979
           github-token: ${{ github.token }}
           path: artifacts/baseline-google-drive-2.0.3
       - name: Download version 1.0.8 baseline
@@ -183,7 +183,7 @@ jobs:
         if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
         shell: pwsh
         run: |
-          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-google-drive-2.0.3 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 2.0.3 -ToVersion 2.0.4 -OutputDirectory ./artifacts/patch-google-drive-2.0.3 -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-google-drive-2.0.3 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 2.0.4 -ToVersion 2.0.5 -OutputDirectory ./artifacts/patch-google-drive-2.0.3 -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
       - name: Test isolated Google Drive patch updater
         if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
         shell: pwsh
@@ -192,7 +192,7 @@ jobs:
         if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
         shell: pwsh
         run: |
-          $patch = "artifacts/patch-google-drive-2.0.3/InsuranceRefill-Patch-GoogleDrive-2.0.3-to-2.0.4.zip"
+          $patch = "artifacts/patch-google-drive-2.0.3/InsuranceRefill-Patch-GoogleDrive-2.0.4-to-2.0.5.zip"
           $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
       - name: Upload Google Drive incremental patch
@@ -210,7 +210,7 @@ jobs:
           $script = Get-Content installer/InsuranceRefill.iss -Raw
           if ($script -notmatch 'D6F8B2A1-7C43-4E9D-9A61-2F5C8B0E7314') { throw "Google Drive installer AppId is not isolated." }
           if ($script -notmatch 'Insurance Refill Google Drive Version') { throw "Google Drive install directory is not isolated." }
-          if ($script -notmatch "'2.0.4'") { throw "Google Drive version marker is incorrect." }
+          if ($script -notmatch "'2.0.5'") { throw "Google Drive version marker is incorrect." }
           $main = Get-Content src/InsuranceRefill.Desktop/MainWindow.xaml.cs -Raw
           if ($main -notmatch 'InsuranceRefill-GoogleDrive') { throw "Google Drive local database path is not isolated." }
           if ($main -match 'LocalApplicationData\),\s*"InsuranceRefill"') { throw "Production local data path remains in MainWindow." }
