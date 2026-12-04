@@ -12,6 +12,8 @@ using DriveFile = Google.Apis.Drive.v3.Data.File;
 
 namespace InsuranceRefill.Desktop;
 
+public sealed record CentralBranchRegistryEntry(string Branch, string GoogleEmail, string Approval, string UpdatedAt, string UpdatedBy);
+
 /// <summary>
 /// Publishes immutable, hash-verified Master/Milk releases in the Admin-owned Drive folder.
 /// Branch accounts can only read releases; they must be shared on the folder as Viewer.
@@ -120,6 +122,136 @@ public sealed class GoogleDriveCentralReferenceSyncService
             throw new InvalidDataException("Central reference row counts failed validation. Existing local reference tables were not changed.");
 
         return new CentralReferenceSnapshot(pointer.Version, release.PublishedAt, master, milk);
+    }
+
+    public async Task<IReadOnlyList<CentralBranchRegistryEntry>> GetBranchRegistryAsync(CancellationToken ct = default)
+    {
+        var drive = await ConnectAsync(AdminEmail, isAdmin: true, ct);
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        EnsureAdmin(actualEmail);
+        var folderId = await EnsureAdminFolderAsync(drive, actualEmail, ct);
+        var document = await ReadRegistryAsync(drive, folderId, ct);
+        return document.Branches.OrderBy(x => x.Branch, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task UpsertBranchAsync(
+        string branch, string googleEmail, string approval, string updatedBy, CancellationToken ct = default)
+    {
+        branch = NormalizeBranch(branch);
+        googleEmail = NormalizeEmail(googleEmail);
+        approval = (approval ?? "").Trim().ToLowerInvariant();
+        if (approval is not ("pending" or "approved" or "rejected"))
+            throw new ArgumentException("Approval must be pending, approved, or rejected.", nameof(approval));
+
+        var drive = await ConnectAsync(AdminEmail, isAdmin: true, ct);
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        EnsureAdmin(actualEmail);
+        var folderId = await EnsureAdminFolderAsync(drive, actualEmail, ct);
+        var document = await ReadRegistryAsync(drive, folderId, ct);
+        var old = document.Branches.FirstOrDefault(x => string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase));
+
+        // Grant access before publishing an approved registry entry. If sharing fails,
+        // the branch remains unapproved in the authoritative registry.
+        if (approval == "approved")
+            await GrantViewerPermissionAsync(drive, folderId, googleEmail, ct);
+
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var next = document.Branches
+            .Where(x => !string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase))
+            .Append(new CentralBranchRegistryEntry(branch, googleEmail, approval, now, updatedBy))
+            .OrderBy(x => x.Branch, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        await WriteRegistryAsync(drive, folderId, new RegistryDocument(1, now, updatedBy, next), ct);
+
+        // Revoke the old address only after the new registry document is committed.
+        if (old is not null && !string.Equals(old.GoogleEmail, googleEmail, StringComparison.OrdinalIgnoreCase))
+            await RevokeViewerPermissionAsync(drive, folderId, old.GoogleEmail, ct);
+        if (approval != "approved")
+            await RevokeViewerPermissionAsync(drive, folderId, googleEmail, ct);
+    }
+
+    public async Task ValidateBranchAccessAsync(string branch, string googleEmail, CancellationToken ct = default)
+    {
+        branch = NormalizeBranch(branch);
+        googleEmail = NormalizeEmail(googleEmail);
+        var drive = await ConnectAsync(googleEmail, isAdmin: false, ct);
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        if (!string.Equals(actualEmail, googleEmail, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The authenticated Google account does not match this branch's registered email.");
+
+        var folder = await FindAdminFolderAsync(drive, ct);
+        await EnsureViewerPermissionAsync(drive, folder.Id!, actualEmail, ct);
+        var registryFile = await FindFileAsync(drive, folder.Id!, "branch-registry.json", ct)
+            ?? throw new UnauthorizedAccessException("The central branch registry has not been published. Ask Admin to register this branch.");
+        var bytes = await DownloadBytesAsync(drive, registryFile.Id!, ct);
+        var registry = JsonSerializer.Deserialize<RegistryDocument>(bytes, JsonOptions)
+            ?? throw new InvalidDataException("The central branch registry is invalid.");
+        var entry = registry.Branches.FirstOrDefault(x => string.Equals(x.Branch, branch, StringComparison.OrdinalIgnoreCase));
+        if (entry is null ||
+            !string.Equals(entry.Approval, "approved", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(entry.GoogleEmail, actualEmail, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("This branch is not approved in the central Admin registry, or its registered Google email does not match.");
+    }
+
+    private static async Task<RegistryDocument> ReadRegistryAsync(DriveService drive, string folderId, CancellationToken ct)
+    {
+        var file = await FindFileAsync(drive, folderId, "branch-registry.json", ct);
+        if (file is null)
+            return new RegistryDocument(1, DateTimeOffset.UtcNow.ToString("O"), AdminEmail, []);
+        var bytes = await DownloadBytesAsync(drive, file.Id!, ct);
+        var document = JsonSerializer.Deserialize<RegistryDocument>(bytes, JsonOptions)
+            ?? throw new InvalidDataException("The central branch registry file is invalid.");
+        if (document.SchemaVersion != 1 || document.Branches is null)
+            throw new InvalidDataException("The central branch registry schema is unsupported.");
+        return document;
+    }
+
+    private static Task WriteRegistryAsync(DriveService drive, string folderId, RegistryDocument document, CancellationToken ct)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
+        return CreateOrReplaceJsonFileAsync(drive, folderId, "branch-registry.json", bytes, ct);
+    }
+
+    private static async Task GrantViewerPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
+    {
+        var request = drive.Permissions.List(folderId);
+        request.Fields = "permissions(id,type,emailAddress,role)";
+        var result = await request.ExecuteAsync(ct);
+        var existing = result.Permissions?.FirstOrDefault(x =>
+            string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            if (string.Equals(existing.Role, "reader", StringComparison.OrdinalIgnoreCase)) return;
+            await drive.Permissions.Update(new Google.Apis.Drive.v3.Data.Permission { Role = "reader" }, folderId, existing.Id)
+                .ExecuteAsync(ct);
+            return;
+        }
+
+        await drive.Permissions.Create(new Google.Apis.Drive.v3.Data.Permission
+        {
+            Type = "user",
+            Role = "reader",
+            EmailAddress = email
+        }, folderId).ExecuteAsync(ct);
+    }
+
+    private static async Task RevokeViewerPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
+    {
+        var request = drive.Permissions.List(folderId);
+        request.Fields = "permissions(id,type,emailAddress,role)";
+        var result = await request.ExecuteAsync(ct);
+        var existing = result.Permissions?.FirstOrDefault(x =>
+            string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
+        if (existing?.Id is not null)
+            await drive.Permissions.Delete(folderId, existing.Id).ExecuteAsync(ct);
+    }
+
+    private static string NormalizeBranch(string branch)
+    {
+        branch = (branch ?? "").Trim();
+        if (branch.Length is < 2 or > 50 || branch.Any(ch => char.IsControl(ch) || ch is '/' or '\\'))
+            throw new ArgumentException("A valid branch name is required.", nameof(branch));
+        return branch;
     }
 
     public static async Task<string> GetLocalVersionAsync(Database database, CancellationToken ct = default)
@@ -361,6 +493,8 @@ public sealed class GoogleDriveCentralReferenceSyncService
 
     private static string Sha256(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
+    private sealed record RegistryDocument(int SchemaVersion, string UpdatedAt, string UpdatedBy,
+        IReadOnlyList<CentralBranchRegistryEntry> Branches);
     private sealed record PointerDocument(string Version, string PublishedAt, string ReleaseFileId, string Sha256, int MasterCount, int MilkCount);
     private sealed record ReleaseDocument(string Version, string PublishedAt, string PublishedBy, int MasterCount, int MilkCount,
         IReadOnlyList<MasterCode> Master, IReadOnlyList<MasterCode> Milk);
