@@ -204,6 +204,7 @@ public partial class MainWindow : Window
     BranchScopeComboBox.SelectedIndex=0;BranchScopeComboBox.IsEnabled=true;
     _settingBranchScope=false;
     ManageUsersButton.Visibility=Visibility.Visible;
+    ManageCentralBranchesButton.Visibility=Visibility.Visible;
    }
    else
    {
@@ -254,6 +255,13 @@ public partial class MainWindow : Window
   _settingBranchScope=false;
   await LoadCalendarAsync();
  }
+ private void ManageCentralBranches_Click(object sender,RoutedEventArgs e)
+ {
+  if(_session?.Role!="admin")return;
+  var window=new CentralBranchRegistryWindow{Owner=this};
+  window.ShowDialog();
+ }
+
  private async Task<(FirebaseRestClient Firebase,FirebaseIdentity Identity)> GetCloudConnectionAsync()
  {
   if(_session is null)throw new InvalidOperationException("You are not signed in.");
