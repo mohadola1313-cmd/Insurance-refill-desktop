@@ -59,6 +59,33 @@ public sealed class AuthService(Database database)
     ?"Your branch registration is waiting for Admin approval.":"This account is not approved.");
   return new UserSession(userId,role,branch,contact);
  }
+ public async Task<UserSession> LoginForCentralValidationAsync(string userId,string password,CancellationToken ct=default)
+ {
+  userId=NormalizeUserId(userId);var now=DateTimeOffset.UtcNow;
+  if(Attempts.TryGetValue(userId,out var attempt)&&attempt.LockedUntil>now)
+   throw new InvalidOperationException($"Too many failed attempts. Try again after {attempt.LockedUntil.LocalDateTime:t}.");
+  await using var c=await database.OpenAsync(ct);var q=c.CreateCommand();
+  q.CommandText="SELECT PasswordHash,PasswordSalt,Role,Approval,Branch,Contact FROM Users WHERE UserId=$id COLLATE NOCASE;";
+  q.Parameters.AddWithValue("$id",userId);
+  await using var rd=await q.ExecuteReaderAsync(ct);
+  if(!await rd.ReadAsync(ct)||!Verify(password,rd.IsDBNull(0)?"":rd.GetString(0),rd.IsDBNull(1)?"":rd.GetString(1)))
+  {
+   var count=Attempts.TryGetValue(userId,out var old)?old.Count+1:1;
+   Attempts[userId]=(count,count>=5?now.AddMinutes(15):DateTimeOffset.MinValue);
+   throw new InvalidOperationException("Incorrect User ID or password.");
+  }
+  var role=rd.GetString(2);var approval=rd.GetString(3);var branch=rd.GetString(4);var contact=rd.GetString(5);
+  Attempts.TryRemove(userId,out _);
+  if(string.Equals(role,"admin",StringComparison.OrdinalIgnoreCase)&&
+     !string.Equals(approval,"approved",StringComparison.OrdinalIgnoreCase))
+   throw new InvalidOperationException("The local Admin account is not approved.");
+  if(!string.Equals(role,"admin",StringComparison.OrdinalIgnoreCase)&&
+     !string.Equals(role,"user",StringComparison.OrdinalIgnoreCase)&&
+     !string.Equals(role,"branch",StringComparison.OrdinalIgnoreCase))
+   throw new InvalidOperationException("This account has an unsupported role.");
+  return new UserSession(userId,role,branch,contact);
+ }
+
  public async Task<UserSession> UpdateLocalCredentialFromCloudAsync(string userId,string password,string cloudRole,string cloudBranch,CancellationToken ct=default)
  {
   userId=NormalizeUserId(userId);ValidatePassword(password);
