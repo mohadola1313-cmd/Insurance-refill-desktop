@@ -60,28 +60,54 @@ internal sealed class DesktopUpdateService
     public async Task<DesktopUpdatePackage?> CheckAndDownloadAsync(
         string installedVersion, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
-        if (IsGoogleDriveExperimentalBuild)
-            throw new InvalidOperationException("Automatic updates are disabled in the experimental Google Drive build. Install a newer verified build from its dedicated test branch; production 1.0.x patches must never be applied to this installation.");
-
         if (!Version.TryParse(installedVersion, out var current))
             throw new InvalidOperationException("The installed application version could not be identified.");
 
-        WriteUpdateLog($"Service: check started; installed version={installedVersion}.");
-        progress?.Report("Checking the latest published release...");
+        WriteUpdateLog($"Service: check started; installed version={installedVersion}; channel={(IsGoogleDriveExperimentalBuild ? "google-drive" : "production")}.");
+        progress?.Report("Checking the latest update for this installation...");
+
+        var releasesUrl = IsGoogleDriveExperimentalBuild
+            ? $"https://api.github.com/repos/{Repository}/releases?per_page=100"
+            : $"https://api.github.com/repos/{Repository}/releases/latest";
         using var releaseResponse = await Http.GetAsync(
-            $"https://api.github.com/repos/{Repository}/releases/latest",
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            releasesUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         WriteUpdateLog($"Service: GitHub release API responded {(int)releaseResponse.StatusCode} {releaseResponse.StatusCode}.");
         if (releaseResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
-            throw new InvalidOperationException("No public update release is available yet.");
+            throw new InvalidOperationException("No update release is available for this installation channel.");
         releaseResponse.EnsureSuccessStatusCode();
 
         await using var releaseStream = await releaseResponse.Content.ReadAsStreamAsync(cancellationToken);
-        using var release = await JsonDocument.ParseAsync(releaseStream, cancellationToken: cancellationToken);
-        var root = release.RootElement;
-        var tag = root.GetProperty("tag_name").GetString()?.TrimStart('v', 'V')
+        using var releaseDocument = await JsonDocument.ParseAsync(releaseStream, cancellationToken: cancellationToken);
+        JsonElement root;
+        if (IsGoogleDriveExperimentalBuild)
+        {
+            var candidates = releaseDocument.RootElement.EnumerateArray()
+                .Where(item => item.TryGetProperty("prerelease", out var pre) && pre.GetBoolean())
+                .Where(item => item.TryGetProperty("tag_name", out var tagValue)
+                    && (tagValue.GetString() ?? "").StartsWith("google-drive-v", StringComparison.OrdinalIgnoreCase))
+                .Select(item => new
+                {
+                    Release = item,
+                    VersionText = item.GetProperty("tag_name").GetString()!["google-drive-v".Length..]
+                })
+                .Where(item => Version.TryParse(item.VersionText, out _))
+                .OrderByDescending(item => Version.Parse(item.VersionText))
+                .ToList();
+            if (candidates.Count == 0)
+                throw new InvalidOperationException("No Google Drive pre-release is available yet.");
+            root = candidates[0].Release;
+        }
+        else
+        {
+            root = releaseDocument.RootElement;
+        }
+
+        var tagName = root.GetProperty("tag_name").GetString()
             ?? throw new InvalidDataException("The published release has no version tag.");
-        if (!Version.TryParse(tag, out var latest))
+        var versionText = IsGoogleDriveExperimentalBuild
+            ? tagName["google-drive-v".Length..]
+            : tagName.TrimStart('v', 'V');
+        if (!Version.TryParse(versionText, out var latest))
             throw new InvalidDataException("The published release version is invalid.");
         WriteUpdateLog($"Service: latest published version={latest}; installed={current}.");
         if (latest <= current)
@@ -90,7 +116,8 @@ internal sealed class DesktopUpdateService
             return null;
         }
 
-        var patchName = $"InsuranceRefill-Patch-{installedVersion}-to-{tag}.zip";
+        var trackPrefix = IsGoogleDriveExperimentalBuild ? "GoogleDrive-" : "";
+        var patchName = $"InsuranceRefill-Patch-{trackPrefix}{installedVersion}-to-{latest}.zip";
         var checksumName = patchName + ".sha256";
         var assets = root.GetProperty("assets").EnumerateArray().ToDictionary(
             item => item.GetProperty("name").GetString() ?? "",
@@ -99,7 +126,7 @@ internal sealed class DesktopUpdateService
 
         if (!assets.TryGetValue(patchName, out var patchUrl) || string.IsNullOrWhiteSpace(patchUrl))
             throw new InvalidOperationException(
-                $"Version {tag} is published, but there is no direct patch from {installedVersion}. " +
+                $"Version {latest} is published, but there is no direct patch from {installedVersion}. " +
                 "Install the required intermediate version first, then check again.");
         if (!assets.TryGetValue(checksumName, out var checksumUrl) || string.IsNullOrWhiteSpace(checksumUrl))
             throw new InvalidDataException("The update release is missing its SHA-256 verification file.");
@@ -166,10 +193,8 @@ internal sealed class DesktopUpdateService
     public void LaunchUpdater(DesktopUpdatePackage package)
     {
         var installDirectory = Path.GetFullPath(AppContext.BaseDirectory);
-        var legacyUpdaterPath = Path.Combine(installDirectory, "InsuranceRefill.Updater.exe");
-        var versionedUpdaterPath = Path.Combine(
-            installDirectory, "InsuranceRefill.Updater-" + GetInstalledVersion() + ".exe");
-        var updaterPath = File.Exists(versionedUpdaterPath) ? versionedUpdaterPath : legacyUpdaterPath;
+        var updaterPath = Path.Combine(installDirectory,
+            IsGoogleDriveExperimentalBuild ? "InsuranceRefill.GoogleDrive.Updater.exe" : "InsuranceRefill.Updater.exe");
         var scriptPath = Path.Combine(installDirectory, "Apply-Patch.ps1");
         var logPath = GetUpdaterLogPath();
 
