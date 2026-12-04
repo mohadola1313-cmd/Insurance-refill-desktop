@@ -1,21 +1,21 @@
-#define MyAppName "Insurance Refill"
-#define MyAppVersion "1.0.13"
+#define MyAppName "Insurance Refill - Google Drive Version"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "Mohamed Adel"
 #define MyAppExeName "InsuranceRefill.Desktop.exe"
 
 [Setup]
-AppId={{7A96BC3A-8D58-4B45-9A2B-7E3E2F4B1D91}
+AppId={{D6F8B2A1-7C43-4E9D-9A61-2F5C8B0E7314}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\Insurance Refill
+DefaultDirName={autopf}\Insurance Refill Google Drive Version
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 OutputDir=..\artifacts\installer
-OutputBaseFilename=InsuranceRefill-Setup-win-x64
+OutputBaseFilename=InsuranceRefill-GoogleDrive-Setup-win-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -43,5 +43,5 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Insurance Refill"; Flags
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '1.0.13', False);
+    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '2.0.0', False);
 end;
