@@ -54,3 +54,25 @@ A Drive-only desktop architecture can avoid Firebase/Blaze, but it cannot honest
 
 ## Current status
 This file records the migration contract and audit. It does not claim that Firebase has already been removed or that the application is ready to deploy.
+
+
+## Implementation status (December 2026)
+
+Implemented on `feature/google-drive-only-no-firebase`:
+- Isolated Google Drive build and Patch pipeline.
+- Versioned Master/Milk releases in the Admin-owned central Drive folder with SHA-256 read-back verification.
+- Admin-controlled branch registry and Drive permission provisioning (root Viewer, branch snapshot subfolder Writer).
+- Branch-isolated snapshot transport through Admin-owned branch folders; local snapshot packaging, validation and transactional apply remain in Core.
+- MainWindow branch snapshot and central reference paths no longer call Firebase.
+- Branch sign-in checks the central Drive registry and registered Google email.
+- Daily verified branch backup continues to use the branch's own Drive account.
+
+Still requiring live-account validation:
+- First Admin OAuth consent and ownership of the central folder.
+- Admin add/approve/reject flows and Drive permission propagation.
+- Branch sign-in, email mismatch and revoked-access scenarios.
+- Snapshot upload/download/conflict scenarios across two separate Windows devices.
+- Email-change migration and recovery workflow.
+- Final repository-wide Firebase removal and release validation.
+
+CI success verifies compilation, automated Core tests, Patch creation/updater tests and Installer packaging only. It does not prove live Google Drive authorization or sharing behavior.

@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
 namespace InsuranceRefill.Core;
@@ -119,71 +118,6 @@ public sealed class BranchCloudSnapshotService(Database database)
             try{Directory.Delete(root,true);}catch{}
         }
     }
-
-    public async Task<BranchCloudSnapshotInfo?> GetRemoteSnapshotAsync(FirebaseRestClient firebase,string branch,string idToken,CancellationToken ct=default)
-    {
-        branch=NormalizeBranch(branch);
-        var fields=await firebase.GetDocumentAsync($"desktopPortalBranchSnapshots/{branch}",idToken,ct);
-        if(fields is null)return null;
-        return ReadSnapshotInfo(fields,branch);
-    }
-
-    public async Task<BranchCloudSnapshotInfo> UploadCurrentAsync(FirebaseRestClient firebase,string branch,string idToken,string updatedBy,CancellationToken ct=default)
-    {
-        branch=NormalizeBranch(branch);
-        var package=await CreateSnapshotPackageAsync(branch,ct);
-        var version=DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..8];
-        var objectPath=BuildObjectPath(branch);
-        await firebase.PutStorageObjectAsync(objectPath,package.Data,"application/gzip",idToken,ct);
-        var fields=FirebaseRestClient.EncodeFields([
-            new KeyValuePair<string,object?>("branch",branch),
-            new KeyValuePair<string,object?>("version",version),
-            new KeyValuePair<string,object?>("sha256",package.Sha256),
-            new KeyValuePair<string,object?>("sizeBytes",package.SizeBytes),
-            new KeyValuePair<string,object?>("updatedAt",DateTimeOffset.UtcNow.ToString("O")),
-            new KeyValuePair<string,object?>("updatedBy",updatedBy),
-            new KeyValuePair<string,object?>("objectPath",objectPath)
-        ]);
-        await firebase.PatchDocumentAsync($"desktopPortalBranchSnapshots/{branch}",fields,idToken,ct);
-        await SaveStateAsync(branch,version,package.Sha256,ct);
-        return new BranchCloudSnapshotInfo(branch,version,package.SizeBytes,package.Sha256,
-            DateTimeOffset.UtcNow.ToString("O"),updatedBy,objectPath);
-    }
-
-    public async Task DownloadRemoteAsync(FirebaseRestClient firebase,BranchCloudSnapshotInfo remote,string idToken,CancellationToken ct=default)
-    {
-        var package=await firebase.GetStorageObjectAsync(remote.ObjectPath,idToken,ct);
-        var hash=Convert.ToHexString(SHA256.HashData(package)).ToLowerInvariant();
-        if(!string.Equals(hash,remote.Sha256,StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The cloud snapshot hash does not match its metadata. The download was rejected.");
-        if(package.LongLength!=remote.SizeBytes)
-            throw new InvalidOperationException("The cloud snapshot size does not match its metadata. The download was rejected.");
-        await ApplySnapshotPackageAsync(remote.Branch,package,ct);
-        await SaveStateAsync(remote.Branch,remote.Version,remote.Sha256,ct);
-    }
-
-    private static BranchCloudSnapshotInfo ReadSnapshotInfo(JsonObject fields,string expectedBranch)
-    {
-        static string Required(JsonObject o,string name)
-        {
-            var value=o[name]?.GetValue<string>();
-            if(string.IsNullOrWhiteSpace(value))throw new InvalidOperationException($"Cloud snapshot metadata is missing {name}.");
-            return value;
-        }
-        var branch=Required(fields,"branch");
-        if(!string.Equals(branch,expectedBranch,StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Cloud snapshot branch does not match the signed-in branch.");
-        var version=Required(fields,"version");
-        var hash=Required(fields,"sha256");
-        var objectPath=Required(fields,"objectPath");
-        var updatedAt=Required(fields,"updatedAt");
-        var updatedBy=Required(fields,"updatedBy");
-        var sizeNode=fields["sizeBytes"]?.GetValue<long>()??0;
-        if(sizeNode<=0||sizeNode>MaxSnapshotBytes)throw new InvalidOperationException("Cloud snapshot metadata contains an invalid size.");
-        return new BranchCloudSnapshotInfo(branch,version,sizeNode,hash,updatedAt,updatedBy,objectPath);
-    }
-
-    public static string BuildObjectPath(string branch)=>$"branchSnapshots/{NormalizeBranch(branch)}/snapshot.db.gz";
 
     private async Task SanitizeSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
     {

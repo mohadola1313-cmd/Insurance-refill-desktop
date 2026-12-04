@@ -43,7 +43,7 @@ public partial class UserManagementWindow:Window
    await _database.BackupToAsync(backupPath);
    var removedLines=await _workspace.DeleteBranchDataAsync(branch);
    await ReloadAsync();
-   MessageBox.Show($"Branch {branch} was deleted from this device.\nRemoved purchase lines: {removedLines:N0}\nBackup: {backupPath}\n\nThe central Firebase Authentication identity, if one exists, is not deleted by this local operation.",
+   MessageBox.Show($"Branch {branch} was deleted from this device.\nRemoved purchase lines: {removedLines:N0}\nBackup: {backupPath}\n\nThe central Google Drive branch registry is not deleted by this local operation.",
     "Branch deleted",MessageBoxButton.OK,MessageBoxImage.Information);
   }
   catch(Exception ex){MessageBox.Show($"Branch deletion failed. No partial database deletion was committed.\n\n{ex.Message}","Delete branch",MessageBoxButton.OK,MessageBoxImage.Error);}
