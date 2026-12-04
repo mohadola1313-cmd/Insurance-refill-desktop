@@ -1,0 +1,65 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function customSignedIn() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'custom';
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid)).data;
+    }
+
+    function enabledUser() {
+      return customSignedIn()
+        && exists(/databases/$(database)/documents/desktopPortalUsers/$(request.auth.uid))
+        && userProfile().enabled == true;
+    }
+
+    function isAdmin() {
+      return enabledUser() && userProfile().role == 'admin';
+    }
+
+    function ownBranch(branch) {
+      return enabledUser() && userProfile().role == 'branch'
+        && userProfile().branch == branch;
+    }
+
+    match /desktopPortalUsers/{uid} {
+      allow read: if customSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAdmin() && request.resource.data.role == 'branch';
+      allow update: if isAdmin()
+        && resource.data.role == 'branch'
+        && request.resource.data.role == 'branch';
+      allow delete: if isAdmin() && resource.data.role == 'branch';
+    }
+
+    match /desktopPortalReference/{documentId} {
+      allow read: if enabledUser();
+      allow write: if isAdmin();
+    }
+
+    match /desktopPortalReleases/{releaseId} {
+      allow read: if enabledUser();
+      allow write: if isAdmin();
+      match /{nestedCollection}/{documentId} {
+        allow read: if enabledUser();
+        allow write: if isAdmin();
+      }
+    }
+
+    match /desktopPortalBranchSnapshots/{branch} {
+      allow read: if isAdmin() || ownBranch(branch);
+      allow create, update: if isAdmin() || ownBranch(branch);
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

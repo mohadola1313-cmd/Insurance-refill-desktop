@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function customSignedIn() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'custom';
+    }
+
+    function profile() {
+      return firestore.get(/databases/(default)/documents/desktopPortalUsers/$(request.auth.uid)).data;
+    }
+
+    function enabledUser() {
+      return customSignedIn()
+        && firestore.exists(/databases/(default)/documents/desktopPortalUsers/$(request.auth.uid))
+        && profile().enabled == true;
+    }
+
+    function isAdmin() {
+      return enabledUser() && profile().role == 'admin';
+    }
+
+    function isOwnBranch(branch) {
+      return enabledUser() && profile().role == 'branch'
+        && profile().branch == branch;
+    }
+
+    match /branchSnapshots/{branch}/{fileName} {
+      allow read: if isAdmin() || isOwnBranch(branch);
+      allow write: if (isAdmin() || isOwnBranch(branch))
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<Window x:Class="InsuranceRefill.Desktop.UserManagementWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Branch User Management" Height="650" Width="900" WindowStartupLocation="CenterOwner">
+ <Grid Margin="16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel><TextBlock Text="Branch Accounts" FontSize="21" FontWeight="Bold"/><TextBlock Text="Approve or reject self-registration requests, or create an approved branch account." Foreground="Gray" Margin="0,3,0,10"/></StackPanel>
+  <DataGrid x:Name="UsersGrid" Grid.Row="1" AutoGenerateColumns="True" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"/>
+  <WrapPanel Grid.Row="2" Margin="0,10,0,10"><Button Content="Refresh" Padding="12,6" Margin="0,0,6,0" Click="Refresh_Click"/><Button Content="Approve selected" Padding="12,6" Margin="0,0,6,0" Click="Approve_Click"/><Button Content="Reject selected" Padding="12,6" Margin="0,0,6,0" Click="Reject_Click"/><Button Content="Delete branch + all local data" Padding="12,6" Background="#7F1D1D" Foreground="White" Click="DeleteBranch_Click"/></WrapPanel>
+  <Border Grid.Row="3" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="7" Padding="12">
+   <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel Grid.Column="0" Margin="0,0,8,0"><TextBlock Text="New Branch"/><TextBox x:Name="NewBranchBox" Padding="6"/></StackPanel>
+    <StackPanel Grid.Column="1" Margin="0,0,8,0"><TextBlock Text="Temporary Password"/><PasswordBox x:Name="NewPasswordBox" Padding="6"/></StackPanel>
+    <StackPanel Grid.Column="2" Margin="0,0,8,0"><TextBlock Text="Contact"/><TextBox x:Name="NewContactBox" Padding="6"/></StackPanel>
+    <Button Grid.Column="3" Content="Create approved account" Padding="12,6" VerticalAlignment="Bottom" Click="Create_Click"/>
+   </Grid>
+  </Border>
+  <Border Grid.Row="4" BorderBrush="#D8DDE7" BorderThickness="1" CornerRadius="7" Padding="12" Margin="0,10,0,0">
+   <WrapPanel VerticalAlignment="Center"><TextBlock Text="Reset selected account password:" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="ResetPasswordBox" Width="190" Padding="6" Margin="0,0,8,0"/><Button Content="Set temporary password" Padding="12,6" Click="ResetPassword_Click"/></WrapPanel>
+  </Border>
+ </Grid>
+</Window>
