@@ -12,7 +12,7 @@ internal sealed record DesktopUpdatePackage(string Version, string PatchPath);
 internal sealed class DesktopUpdateService
 {
     private const string Repository = "mohadola1313-cmd/Insurance-refill-desktop";
-    private const bool IsGoogleDriveExperimentalBuild = true;
+    private static readonly bool IsGoogleDriveExperimentalBuild = true;
     private static readonly HttpClient Http = CreateClient();
 
     internal static string GetUpdateLogPath() => Path.Combine(
@@ -142,13 +142,13 @@ internal sealed class DesktopUpdateService
             Path.GetFileNameWithoutExtension(patchName) + "-" + uniqueSuffix + ".zip");
         var temporaryPath = patchPath + ".download";
         var stage = "preparing a unique download file";
-        WriteUpdateLog($"Service: update {tag} is newer; preparing patch download.");
+        WriteUpdateLog($"Service: update {latest} is newer; preparing patch download.");
 
         try
         {
             stage = "downloading the patch";
             WriteUpdateLog("Service: downloading patch asset.");
-            progress?.Report($"Downloading version {tag}...");
+            progress?.Report($"Downloading version {latest}...");
             using var patchResponse = await Http.GetAsync(patchUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             patchResponse.EnsureSuccessStatusCode();
             await using (var input = await patchResponse.Content.ReadAsStreamAsync(cancellationToken))
@@ -177,9 +177,9 @@ internal sealed class DesktopUpdateService
             stage = "finalizing the verified download";
             WriteUpdateLog("Service: checksum verified; finalizing patch file.");
             File.Move(temporaryPath, patchPath);
-            WriteUpdateLog($"Service: patch {tag} downloaded and verified successfully.");
-            progress?.Report($"Version {tag} downloaded and verified.");
-            return new DesktopUpdatePackage(tag, patchPath);
+            WriteUpdateLog($"Service: patch {latest} downloaded and verified successfully.");
+            progress?.Report($"Version {latest} downloaded and verified.");
+            return new DesktopUpdatePackage(latest.ToString(), patchPath);
         }
         catch (Exception ex)
         {
