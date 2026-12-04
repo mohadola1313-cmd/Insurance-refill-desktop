@@ -12,7 +12,7 @@ public sealed class MedicalDocumentsService(Database database)
 {
  private const long MaxFileBytes=25L*1024*1024;
  private static readonly HashSet<string> AllowedExtensions=new(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".png",".pdf"};
- public string StorageRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill","MedicalDocuments");
+ public string StorageRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill-GoogleDrive","MedicalDocuments");
 
  public async Task InitializeAsync(CancellationToken ct=default)
  {
