@@ -118,6 +118,12 @@ public partial class MainWindow : Window
    }
    catch(Exception cloudEx){_cloudAuthError=cloudEx.Message;}
    finally{localLoginPassword=string.Empty;}
+   if(_cloudAuthError is not null)
+   {
+    MessageBox.Show("An internet connection and central cloud authentication are required for the Google Drive version.\n\n"+_cloudAuthError,
+     "Internet connection required",MessageBoxButton.OK,MessageBoxImage.Warning);
+    Close();return;
+   }
 
    _masterManager=new MasterManagerService(_database);
    _milkManager=new MilkManagerService(_database);
@@ -130,7 +136,7 @@ public partial class MainWindow : Window
    {
     var driveBackup=new GoogleDriveBackupService(_database,_branchCloud);
     var driveState=await driveBackup.GetStateAsync(_session.Branch);
-    if(driveState is null||await driveBackup.IsBackupDueAsync(_session.Branch))
+    if(driveState is null||await driveBackup.IsBackupDueAsync(_session.Branch)||!File.Exists(GoogleDriveBackupService.OAuthClientPath))
     {
      var driveSetup=new BranchDriveSetupWindow(_database,_branchCloud,_session.Branch){Owner=this};
      if(driveSetup.ShowDialog()!=true)
@@ -138,6 +144,11 @@ public partial class MainWindow : Window
       MessageBox.Show("A verified Google Drive backup is required before this branch can use the application.","Required backup",MessageBoxButton.OK,MessageBoxImage.Warning);
       Close();return;
      }
+    }
+    else
+    {
+     // Even when the 24-hour backup is not due, verify the registered Drive identity online.
+     await driveBackup.VerifyAndRegisterBranchAccountAsync(_session.Branch,driveState.Email);
     }
    }
    var master=await _masterManager.GetCurrentAsync();
