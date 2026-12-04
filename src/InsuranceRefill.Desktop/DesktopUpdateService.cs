@@ -12,6 +12,7 @@ internal sealed record DesktopUpdatePackage(string Version, string PatchPath);
 internal sealed class DesktopUpdateService
 {
     private const string Repository = "mohadola1313-cmd/Insurance-refill-desktop";
+    private const bool IsGoogleDriveExperimentalBuild = true;
     private static readonly HttpClient Http = CreateClient();
 
     internal static string GetUpdateLogPath() => Path.Combine(
@@ -59,6 +60,9 @@ internal sealed class DesktopUpdateService
     public async Task<DesktopUpdatePackage?> CheckAndDownloadAsync(
         string installedVersion, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        if (IsGoogleDriveExperimentalBuild)
+            throw new InvalidOperationException("Automatic updates are disabled in the experimental Google Drive build. Install a newer verified build from its dedicated test branch; production 1.0.x patches must never be applied to this installation.");
+
         if (!Version.TryParse(installedVersion, out var current))
             throw new InvalidOperationException("The installed application version could not be identified.");
 
