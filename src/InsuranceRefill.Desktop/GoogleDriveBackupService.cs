@@ -184,11 +184,15 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
 
             // Cleanup is deliberately after the new cloud and local copies are committed.
             // A cleanup failure must never delete the newly promoted backup.
-            var oldFiles = await FindPreviousBackupsAsync(drive, folderId, branch, ct);
-            foreach (var old in oldFiles.Where(x => x.Id != stagedDriveId))
+            try
             {
-                try { await drive.Files.Delete(old.Id).ExecuteAsync(ct); } catch { }
+                var oldFiles = await FindPreviousBackupsAsync(drive, folderId, branch, ct);
+                foreach (var old in oldFiles.Where(x => x.Id != stagedDriveId))
+                {
+                    try { await drive.Files.Delete(old.Id).ExecuteAsync(ct); } catch { }
+                }
             }
+            catch { /* Cleanup failure must not invalidate the verified backup. */ }
 
             return (await GetStateAsync(branch, ct))!;
         }
