@@ -182,7 +182,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         var tokenKey = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(branch + "|" + email))).ToLowerInvariant();
         var tokenPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InsuranceRefill", "GoogleDriveBackupTokens", tokenKey);
+            "InsuranceRefill-GoogleDrive", "GoogleDriveBackupTokens", tokenKey);
         var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
             secrets.Secrets, [DriveService.Scope.Drive], "branch-backup-" + tokenKey,
             ct, new FileDataStore(tokenPath, true));
@@ -285,7 +285,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
 
     private static async Task ValidateCompressedBranchDatabaseAsync(string packagePath, CancellationToken ct)
     {
-        var tempDb = Path.Combine(Path.GetTempPath(), "InsuranceRefill", "DriveBackupValidation", Guid.NewGuid().ToString("N") + ".db");
+        var tempDb = Path.Combine(Path.GetTempPath(), "InsuranceRefill-GoogleDrive", "DriveBackupValidation", Guid.NewGuid().ToString("N") + ".db");
         Directory.CreateDirectory(Path.GetDirectoryName(tempDb)!);
         try
         {
