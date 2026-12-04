@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrWhiteSpace($LogPath)) {
- $LogPath = Join-Path $env:LOCALAPPDATA "InsuranceRefill\Updates\Update-Log.txt"
+ $LogPath = Join-Path $env:LOCALAPPDATA "InsuranceRefill-GoogleDrive\Updates\Update-Log.txt"
 }
 $exitCode = 0
 function Write-UpdateLog {
