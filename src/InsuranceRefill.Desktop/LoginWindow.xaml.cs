@@ -44,7 +44,24 @@ public partial class LoginWindow : Window
                     throw new UnauthorizedAccessException("The branch Google Drive account could not be registered.");
 
                 var central = new GoogleDriveCentralReferenceSyncService();
-                await central.ValidateBranchAccessAsync(session.Branch, driveState.Email);
+                try
+                {
+                    await central.ValidateBranchAccessAsync(session.Branch, driveState.Email);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    var change = MessageBox.Show(
+                        "The registered Google account does not currently have approved access to the Admin Drive. If Admin has approved a new email for this branch, you can migrate the latest local database to that account now.\n\nContinue?",
+                        "Branch Google account changed", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (change != MessageBoxResult.Yes) throw;
+
+                    var setup = new BranchDriveSetupWindow(_database, localSnapshots, session.Branch, driveState.Email) { Owner = this };
+                    if (setup.ShowDialog() != true)
+                        throw new UnauthorizedAccessException("The branch Google Drive account was not changed.");
+                    driveState = await backup.GetStateAsync(session.Branch)
+                        ?? throw new UnauthorizedAccessException("The new branch Google Drive account was not saved.");
+                    await central.ValidateBranchAccessAsync(session.Branch, driveState.Email);
+                }
 
                 // The central Drive registry is authoritative. Local approval is only a cache.
                 await _auth.SetApprovalAsync(session.UserId, approved: true);
