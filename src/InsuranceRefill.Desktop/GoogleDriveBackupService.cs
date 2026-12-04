@@ -24,7 +24,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
     private const long MaxDatabaseBytes = 250L * 1024 * 1024;
     private static readonly string CredentialsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InsuranceRefill", "google-oauth-client.json");
+        "InsuranceRefill-GoogleDrive", "google-oauth-client.json");
 
     private readonly Database _database = database;
     private readonly BranchCloudSnapshotService _branchSnapshots = branchSnapshots;
@@ -89,7 +89,7 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
 
         var backupRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InsuranceRefill", "Backups");
+            "InsuranceRefill-GoogleDrive", "Backups");
         Directory.CreateDirectory(backupRoot);
         var safeBranch = SafeFilePart(branch);
         var stagingLocal = Path.Combine(backupRoot, $".{safeBranch}-{Guid.NewGuid():N}.staging.db");
