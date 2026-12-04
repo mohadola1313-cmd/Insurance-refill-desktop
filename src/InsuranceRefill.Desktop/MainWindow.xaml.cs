@@ -40,10 +40,7 @@ public partial class MainWindow : Window
  private string? _activeInvoiceKey;
  private List<InvoiceCardSummary> _allCards=[];
  private BranchCloudSnapshotService? _branchCloud;
- private FirebaseRestClient? _firebaseClient;
- private FirebaseIdentity? _cloudIdentity;
- private DateTimeOffset _cloudIdentityExpiresAt;
- private string? _cloudAuthError;
+ private GoogleDriveBranchSnapshotService? _branchDriveSnapshots;
  private BranchCloudSnapshotInfo? _remoteBranchSnapshot;
  private readonly ExploreSnapshot _exploreSnapshot=new();
  private readonly HashSet<string> _snapshotCompleteInvoices=new(StringComparer.Ordinal);
@@ -101,38 +98,13 @@ public partial class MainWindow : Window
    _session=login.Session;
    // Expand the main workspace only after successful sign-in; keep the normal Windows title bar and taskbar.
    WindowState=WindowState.Maximized;
-   var localLoginPassword=login.PasswordForCloud;
-   login.ClearCloudPassword();
-   try
-   {
-    var firebaseOptions=FirebaseDesktopOptions.Load();
-    _firebaseClient=new FirebaseRestClient(firebaseOptions);
-    var localCredentials=await _authService.GetCloudCredentialsAsync();
-    var bootstrapAdmin=string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase)
-      ?localCredentials.FirstOrDefault(x=>string.Equals(x.UserId,_session.UserId,StringComparison.OrdinalIgnoreCase)&&string.Equals(x.Role,"admin",StringComparison.OrdinalIgnoreCase))
-      :null;
-    _cloudIdentity=login.CloudIdentity??await _firebaseClient.AuthenticateLocalUserAsync(
-      _session.UserId,localLoginPassword,firebaseOptions.BootstrapKey,bootstrapAdmin);
-    _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
-    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
-      await _firebaseClient.SyncLocalUsersAsync(_cloudIdentity.IdToken,localCredentials);
-    _cloudAuthError=null;
-   }
-   catch(Exception cloudEx){_cloudAuthError=cloudEx.Message;}
-   finally{localLoginPassword=string.Empty;}
-   if(_cloudAuthError is not null)
-   {
-    MessageBox.Show("An internet connection and central cloud authentication are required for the Google Drive version.\n\n"+_cloudAuthError,
-     "Internet connection required",MessageBoxButton.OK,MessageBoxImage.Warning);
-    Close();return;
-   }
-
    _masterManager=new MasterManagerService(_database);
    _milkManager=new MilkManagerService(_database);
    _validator=new ImportValidator(new ReferenceCodeRepository(_database));
    _importEngine=new ImportEngineService(_database);
    _workspace=new RefillWorkspaceService(_database);
    _branchCloud=new BranchCloudSnapshotService(_database);
+   _branchDriveSnapshots=new GoogleDriveBranchSnapshotService(_branchCloud,new GoogleDriveCentralReferenceSyncService());
    _legacyMigration=new LegacyFollowUpMigrationService(_database);
    if(!string.IsNullOrWhiteSpace(_session.Branch))
    {
@@ -221,9 +193,7 @@ public partial class MainWindow : Window
    }
    await RefreshSalesRangeAsync();
    await LoadCalendarAsync();
-   StatusText.Text=_cloudAuthError is null
-    ?"Database ready. Local sign-in is connected to the central cloud identity."
-    :$"Local database ready. Cloud authentication is unavailable: {_cloudAuthError}";
+   StatusText.Text="Database ready. Local SQLite and Google Drive services are ready.";
   }
   catch(Exception ex){StatusText.Text=$"Database initialization failed: {ex.Message}";}
  }
@@ -238,16 +208,6 @@ public partial class MainWindow : Window
   if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
   var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
-  if(_firebaseClient is not null&&_cloudIdentity is not null)
-  {
-   try
-   {
-    var cloud=await GetCloudConnectionAsync();
-    await cloud.Firebase.SyncLocalUsersAsync(cloud.Identity.IdToken,await _authService.GetCloudCredentialsAsync());
-    _cloudAuthError=null;
-   }
-   catch(Exception ex){_cloudAuthError=ex.Message;StatusText.Text=$"User changes were saved locally, but cloud account synchronization failed: {ex.Message}";}
-  }
   var branches=await _workspace.GetBranchesAsync();
   _settingBranchScope=true;
   BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -262,35 +222,28 @@ public partial class MainWindow : Window
   window.ShowDialog();
  }
 
- private async Task<(FirebaseRestClient Firebase,FirebaseIdentity Identity)> GetCloudConnectionAsync()
+ private async Task<string> GetBranchDriveEmailAsync(string branch)
  {
-  if(_session is null)throw new InvalidOperationException("You are not signed in.");
-  if((_session.Role=="user"||_session.Role=="branch")&&string.IsNullOrWhiteSpace(_session.Branch))
-   throw new InvalidOperationException("The signed-in account has no branch.");
-  if(_firebaseClient is null)_firebaseClient=new FirebaseRestClient(FirebaseDesktopOptions.Load());
-  if(_cloudIdentity is null)
-   throw new InvalidOperationException("Automatic cloud authentication did not complete after local sign-in. "+(_cloudAuthError??"Sign out and sign in again."));
-  if(DateTimeOffset.UtcNow>=_cloudIdentityExpiresAt.AddMinutes(-2))
-  {
-   _cloudIdentity=await _firebaseClient.RefreshIdentityAsync(_cloudIdentity);
-   _cloudIdentityExpiresAt=DateTimeOffset.UtcNow.AddSeconds(Math.Max(60,_cloudIdentity.ExpiresIn));
-  }
-  return (_firebaseClient,_cloudIdentity);
+  if(_database is null||_branchCloud is null)throw new InvalidOperationException("The branch database is not initialized.");
+  var backup=new GoogleDriveBackupService(_database,_branchCloud);
+  var state=await backup.GetStateAsync(branch);
+  if(state is null)throw new InvalidOperationException("This branch has no registered Google Drive backup account. Complete branch Drive setup first.");
+  return state.Email;
  }
 
  private async void SearchBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
  {
-  if(_session is null||_database is null||_branchCloud is null)return;
+  if(_session is null||_database is null||_branchCloud is null||_branchDriveSnapshots is null)return;
   try
   {
    if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Select a branch account to use branch cloud snapshots.";return;}
-   BranchCloudSnapshotStatusText.Text="Checking the latest cloud snapshot...";
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   BranchCloudSnapshotStatusText.Text="Checking the latest Admin Drive snapshot for this branch...";
+   var email=await GetBranchDriveEmailAsync(_session.Branch);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetRemoteSnapshotAsync(_session.Branch,email);
    if(_remoteBranchSnapshot is null)
    {
     DownloadBranchCloudButton.IsEnabled=false;
-    BranchCloudSnapshotStatusText.Text="No cloud snapshot exists for this branch. You can load local sales files and then choose Sync local database to cloud.";
+    BranchCloudSnapshotStatusText.Text="No central snapshot exists for this branch. Load sales files, then choose Sync local database to cloud.";
     return;
    }
    DownloadBranchCloudButton.IsEnabled=true;
@@ -300,108 +253,100 @@ public partial class MainWindow : Window
    {
     var localRange=await _workspace!.GetSalesDataRangeAsync(_session.Branch);
     if(localRange.LineCount==0&&MessageBox.Show(
-       "A cloud snapshot exists for this branch and this device has no local sales data. Download the cloud copy now?",
+       "A central snapshot exists for this branch and this device has no local sales data. Download the cloud copy now?",
        "Cloud snapshot found",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
-      await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+      await DownloadBranchCloudSnapshotCoreAsync(email);
    }
   }
-  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Google Drive sign-in cancelled. Local data was not changed.";}
   catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud snapshot search failed: {ex.Message}";}
  }
 
  private async void DownloadBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
  {
-  if(_session is null||_branchCloud is null)return;
+  if(_session is null||_branchCloud is null||_branchDriveSnapshots is null)return;
   try
   {
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
-   if(_remoteBranchSnapshot is null){DownloadBranchCloudButton.IsEnabled=false;BranchCloudSnapshotStatusText.Text="No cloud snapshot exists.";return;}
+   var email=await GetBranchDriveEmailAsync(_session.Branch);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetRemoteSnapshotAsync(_session.Branch,email);
+   if(_remoteBranchSnapshot is null){DownloadBranchCloudButton.IsEnabled=false;BranchCloudSnapshotStatusText.Text="No central snapshot exists.";return;}
    var answer=MessageBox.Show(
-    "Download the cloud copy for this branch? Existing local branch sales, Follow Up, status overrides and saved prescription snapshots will be replaced by the cloud copy. A safety backup is created first.",
+    "Download the central cloud copy for this branch? Existing local branch sales, Follow Up, status overrides and saved prescription snapshots will be replaced by the cloud copy. A safety backup is created first.",
     "Download cloud copy",MessageBoxButton.YesNo,MessageBoxImage.Warning);
    if(answer!=MessageBoxResult.Yes)return;
-   await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+   await DownloadBranchCloudSnapshotCoreAsync(email);
   }
-  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Google Drive sign-in cancelled. Local data was not changed.";}
   catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud download failed: {ex.Message}";}
  }
 
- private async Task DownloadBranchCloudSnapshotCoreAsync(FirebaseRestClient firebase,FirebaseIdentity identity)
+ private async Task DownloadBranchCloudSnapshotCoreAsync(string branchEmail)
  {
-  if(_session is null||_branchCloud is null||_remoteBranchSnapshot is null)return;
-  BranchCloudSnapshotStatusText.Text="Downloading and validating the cloud snapshot...";
-  await _branchCloud.DownloadRemoteAsync(firebase,_remoteBranchSnapshot,identity.IdToken);
-  _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(firebase,_session.Branch,identity.IdToken);
+  if(_session is null||_branchCloud is null||_branchDriveSnapshots is null||_remoteBranchSnapshot is null)return;
+  BranchCloudSnapshotStatusText.Text="Downloading and validating the Admin Drive snapshot...";
+  await _branchDriveSnapshots.DownloadRemoteAsync(_remoteBranchSnapshot,branchEmail);
+  _remoteBranchSnapshot=await _branchDriveSnapshots.GetRemoteSnapshotAsync(_session.Branch,branchEmail);
   await RefreshSalesRangeAsync();
   await LoadCalendarAsync();
-  BranchCloudSnapshotStatusText.Text=$"Cloud snapshot downloaded successfully. Version {_remoteBranchSnapshot?.Version}. Local branch data is now aligned with the cloud copy.";
+  BranchCloudSnapshotStatusText.Text=$"Cloud snapshot downloaded successfully. Version {_remoteBranchSnapshot?.Version}. Local branch data is now aligned with the central Drive copy.";
   DownloadBranchCloudButton.IsEnabled=true;
  }
 
  private async void SyncBranchCloudSnapshot_Click(object sender,RoutedEventArgs e)
  {
-  if(_session is null||_workspace is null||_branchCloud is null)return;
+  if(_session is null||_workspace is null||_branchCloud is null||_branchDriveSnapshots is null)return;
   try
   {
    if(_session.Role!="user"&&_session.Role!="branch"){BranchCloudSnapshotStatusText.Text="Branch cloud synchronization requires a branch account.";return;}
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken);
+   var email=await GetBranchDriveEmailAsync(_session.Branch);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetRemoteSnapshotAsync(_session.Branch,email);
    var local=await _branchCloud.CreateSnapshotPackageAsync(_session.Branch);
    var state=await _branchCloud.GetStateAsync(_session.Branch);
-
    if(_remoteBranchSnapshot is null)
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchDriveSnapshots.UploadCurrentAsync(_session.Branch,email,CurrentUser);
     _remoteBranchSnapshot=uploaded;
-    BranchCloudSnapshotStatusText.Text=$"Local branch database uploaded as cloud version {uploaded.Version}.";
+    BranchCloudSnapshotStatusText.Text=$"Local branch database uploaded to the Admin Drive folder as version {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
     return;
    }
-
    if(state is not null&&string.Equals(state.BaseCloudVersion,_remoteBranchSnapshot.Version,StringComparison.Ordinal)&&
       string.Equals(state.LastLocalHash,local.Sha256,StringComparison.OrdinalIgnoreCase))
    {
-    BranchCloudSnapshotStatusText.Text="The local database is already synchronized with the current cloud snapshot.";
+    BranchCloudSnapshotStatusText.Text="The local database is already synchronized with the current central snapshot.";
     return;
    }
-
    if(state is not null&&string.Equals(state.BaseCloudVersion,_remoteBranchSnapshot.Version,StringComparison.Ordinal))
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchDriveSnapshots.UploadCurrentAsync(_session.Branch,email,CurrentUser);
     _remoteBranchSnapshot=uploaded;
     BranchCloudSnapshotStatusText.Text=$"Local changes uploaded successfully as cloud version {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
     return;
    }
-
    if(state is not null&&string.Equals(state.LastLocalHash,local.Sha256,StringComparison.OrdinalIgnoreCase))
    {
-    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    await DownloadBranchCloudSnapshotCoreAsync(email);
     return;
    }
-
    var baseVersion=state?.BaseCloudVersion??"(none)";
    var dialog=new BranchCloudConflictDialog(_session.Branch,_remoteBranchSnapshot.Version,baseVersion){Owner=this};
    dialog.ShowDialog();
    if(dialog.Choice==BranchCloudConflictChoice.ReplaceCloud)
    {
-    var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,_session.Branch,connection.Identity.IdToken,CurrentUser);
+    var uploaded=await _branchDriveSnapshots.UploadCurrentAsync(_session.Branch,email,CurrentUser);
     _remoteBranchSnapshot=uploaded;
-    BranchCloudSnapshotStatusText.Text=$"Conflict resolved by replacing the cloud copy with this device. New cloud version: {uploaded.Version}.";
+    BranchCloudSnapshotStatusText.Text=$"Conflict resolved by replacing the central snapshot with this device. New cloud version: {uploaded.Version}.";
     DownloadBranchCloudButton.IsEnabled=true;
    }
    else if(dialog.Choice==BranchCloudConflictChoice.DownloadCloud)
    {
-    await DownloadBranchCloudSnapshotCoreAsync(connection.Firebase,connection.Identity);
+    await DownloadBranchCloudSnapshotCoreAsync(email);
     BranchCloudSnapshotStatusText.Text+=" Local synchronization was cancelled after downloading the cloud version.";
    }
-   else
-   {
-    BranchCloudSnapshotStatusText.Text="Synchronization cancelled. The local database was not changed.";
-   }
+   else BranchCloudSnapshotStatusText.Text="Synchronization cancelled. The local database was not changed.";
   }
-  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Cloud sign-in cancelled. Local data was not changed.";}
+  catch(OperationCanceledException){BranchCloudSnapshotStatusText.Text="Google Drive sign-in cancelled. Local data was not changed.";}
   catch(Exception ex){BranchCloudSnapshotStatusText.Text=$"Cloud synchronization failed: {ex.Message}";}
  }
 
@@ -409,41 +354,39 @@ public partial class MainWindow : Window
 
  private async void SearchAdminBranchCloud_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_branchCloud is null)return;
+  if(_session?.Role!="admin"||_branchDriveSnapshots is null)return;
   var branch=SelectedAdminCloudBranch;
   if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
   try
   {
-   AdminBranchCloudStatusText.Text=$"Searching cloud storage for branch {branch}...";
+   AdminBranchCloudStatusText.Text=$"Searching the Admin Drive folder for branch {branch}...";
    AdminDownloadCloudButton.IsEnabled=false;
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetAdminRemoteSnapshotAsync(branch);
    if(_remoteBranchSnapshot is null)
    {
-    AdminBranchCloudStatusText.Text=$"No cloud file exists for branch {branch}. You can upload this branch's local data.";
+    AdminBranchCloudStatusText.Text=$"No central snapshot exists for branch {branch}. You can upload this branch's local data.";
     return;
    }
    AdminDownloadCloudButton.IsEnabled=true;
-   AdminBranchCloudStatusText.Text=$"Cloud file exists for {branch}. Version {_remoteBranchSnapshot.Version}; {_remoteBranchSnapshot.SizeBytes/1024d:N1} KB; updated {_remoteBranchSnapshot.UpdatedAt} by {_remoteBranchSnapshot.UpdatedBy}.";
+   AdminBranchCloudStatusText.Text=$"Central snapshot exists for {branch}. Version {_remoteBranchSnapshot.Version}; {_remoteBranchSnapshot.SizeBytes/1024d:N1} KB; updated {_remoteBranchSnapshot.UpdatedAt} by {_remoteBranchSnapshot.UpdatedBy}.";
   }
   catch(Exception ex){AdminBranchCloudStatusText.Text=$"Cloud file search failed: {ex.Message}";}
  }
 
  private async void UploadAdminBranchCloud_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_branchCloud is null)return;
+  if(_session?.Role!="admin"||_branchDriveSnapshots is null)return;
   var branch=SelectedAdminCloudBranch;
   if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
   try
   {
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetAdminRemoteSnapshotAsync(branch);
    var warning=_remoteBranchSnapshot is null
-    ?$"No cloud file exists for {branch}. Upload the local data for this branch as the first cloud snapshot?"
-    :$"A cloud file already exists for {branch} (version {_remoteBranchSnapshot.Version}). Replace it with this device's current local data for that branch?";
+    ?$"No central snapshot exists for {branch}. Upload the local data for this branch as the first cloud snapshot?"
+    :$"A central snapshot already exists for {branch} (version {_remoteBranchSnapshot.Version}). Replace it with this device's current local data for that branch?";
    if(MessageBox.Show(warning,"Upload branch cloud file",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-   AdminBranchCloudStatusText.Text=$"Preparing and uploading branch {branch}...";
-   var uploaded=await _branchCloud.UploadCurrentAsync(connection.Firebase,branch,connection.Identity.IdToken,CurrentUser);
+   AdminBranchCloudStatusText.Text=$"Preparing and uploading branch {branch} to its Admin Drive folder...";
+   var uploaded=await _branchDriveSnapshots.UploadAdminSnapshotAsync(branch,CurrentUser);
    _remoteBranchSnapshot=uploaded;
    AdminDownloadCloudButton.IsEnabled=true;
    AdminBranchCloudStatusText.Text=$"Upload completed. Branch {branch}, cloud version {uploaded.Version}, {uploaded.SizeBytes/1024d:N1} KB.";
@@ -453,28 +396,27 @@ public partial class MainWindow : Window
 
  private async void DownloadAdminBranchCloud_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_branchCloud is null)return;
+  if(_session?.Role!="admin"||_branchDriveSnapshots is null)return;
   var branch=SelectedAdminCloudBranch;
   if(string.IsNullOrWhiteSpace(branch)){AdminBranchCloudStatusText.Text="Select a branch first.";return;}
   try
   {
-   var connection=await GetCloudConnectionAsync();
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetAdminRemoteSnapshotAsync(branch);
    if(_remoteBranchSnapshot is null)
    {
     AdminDownloadCloudButton.IsEnabled=false;
-    AdminBranchCloudStatusText.Text=$"No cloud file exists for branch {branch}.";
+    AdminBranchCloudStatusText.Text=$"No central snapshot exists for branch {branch}.";
     return;
    }
    if(MessageBox.Show(
       $"Download cloud version {_remoteBranchSnapshot.Version} for branch {branch}? Only this branch's sales, Follow Up, status overrides and saved prescriptions will be replaced. Other branches, local accounts, Master/Milk references and settings remain unchanged. A safety backup is created first.",
       "Download branch cloud file",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-   AdminBranchCloudStatusText.Text=$"Downloading and validating cloud file for {branch}...";
-   await _branchCloud.DownloadRemoteAsync(connection.Firebase,_remoteBranchSnapshot,connection.Identity.IdToken);
-   _remoteBranchSnapshot=await _branchCloud.GetRemoteSnapshotAsync(connection.Firebase,branch,connection.Identity.IdToken);
+   AdminBranchCloudStatusText.Text=$"Downloading and validating central snapshot for {branch}...";
+   await _branchDriveSnapshots.DownloadAdminRemoteAsync(_remoteBranchSnapshot);
+   _remoteBranchSnapshot=await _branchDriveSnapshots.GetAdminRemoteSnapshotAsync(branch);
    await RefreshSalesRangeAsync();
    await LoadCalendarAsync();
-   AdminBranchCloudStatusText.Text=$"Cloud file downloaded successfully for {branch}. Version {_remoteBranchSnapshot?.Version}.";
+   AdminBranchCloudStatusText.Text=$"Central snapshot downloaded successfully for {branch}. Version {_remoteBranchSnapshot?.Version}.";
   }
   catch(Exception ex){AdminBranchCloudStatusText.Text=$"Cloud download failed: {ex.Message}";}
  }
