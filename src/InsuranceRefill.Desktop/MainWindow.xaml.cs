@@ -56,6 +56,7 @@ public partial class MainWindow : Window
  private const int CardsPerPage=3;
  private int _milkCount;
  private bool _settingBranchScope;
+ private System.Windows.Threading.DispatcherTimer? _driveBackupTimer;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
  private string? CurrentBranchScope
  {
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
  {
   InitializeComponent();
   Loaded+=MainWindow_Loaded;
+  Closed+=(_,_)=>_driveBackupTimer?.Stop();
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
  }
@@ -150,6 +152,35 @@ public partial class MainWindow : Window
      // Even when the 24-hour backup is not due, verify the registered Drive identity online.
      await driveBackup.VerifyAndRegisterBranchAccountAsync(_session.Branch,driveState.Email);
     }
+
+    // Re-check every 10 minutes so an application left open cannot bypass the 24-hour backup rule.
+    _driveBackupTimer=new System.Windows.Threading.DispatcherTimer
+    {
+     Interval=TimeSpan.FromMinutes(10)
+    };
+    _driveBackupTimer.Tick+=async (_,_) =>
+    {
+     _driveBackupTimer?.Stop();
+     try
+     {
+      if(await driveBackup.IsBackupDueAsync(_session.Branch))
+      {
+       var completed=await driveBackup.BackupNowAsync(_session.Branch);
+       StatusText.Text=$"Required Google Drive backup completed at {completed.LastSuccessfulBackupUtc}.";
+      }
+     }
+     catch(Exception backupEx)
+     {
+      MessageBox.Show("The required 24-hour Google Drive backup could not be completed. The application will close until a verified backup can be created.\\n\\n"+backupEx.Message,
+       "Required backup failed",MessageBoxButton.OK,MessageBoxImage.Error);
+      Close();
+     }
+     finally
+     {
+      if(IsLoaded&&IsVisible)_driveBackupTimer?.Start();
+     }
+    };
+    _driveBackupTimer.Start();
    }
    var master=await _masterManager.GetCurrentAsync();
    _milkCount=await _milkManager.GetCountAsync();
