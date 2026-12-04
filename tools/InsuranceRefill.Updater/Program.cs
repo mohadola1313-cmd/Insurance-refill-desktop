@@ -17,7 +17,7 @@ internal static class Program
     private static bool _showDialogs = true;
     private static string _logPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InsuranceRefill", "Logs", "updater.log");
+        "InsuranceRefill-GoogleDrive", "Logs", "updater.log");
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
@@ -201,7 +201,7 @@ internal static class Program
         WaitForApplicationToExit();
 
         var updateRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InsuranceRefill", "Updates", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+            "InsuranceRefill-GoogleDrive", "Updates", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
         var stageRoot = Path.Combine(updateRoot, "staged");
         var backupRoot = Path.Combine(updateRoot, "backup");
         Directory.CreateDirectory(stageRoot);
