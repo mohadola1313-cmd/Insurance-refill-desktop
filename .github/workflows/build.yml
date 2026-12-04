@@ -1,5 +1,6 @@
 name: Build Windows Desktop
 # Google Drive version is built and tested on its isolated feature branch.
+# Current isolated patch target: 2.0.4 -> 2.0.5 (never production 1.0.13).
 # Backup service validates a branch-only compressed SQLite snapshot before promotion.
 on:
   push:
