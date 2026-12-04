@@ -87,7 +87,7 @@ public partial class MainWindow : Window
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InsuranceRefill-GoogleDrive");
    _database=new Database(Path.Combine(folder,"insurance-refill.db"));
    await _database.InitializeAsync();
-   var localCentralVersion=await CentralReferenceSyncService.GetLocalVersionAsync(_database);
+   var localCentralVersion=await GoogleDriveCentralReferenceSyncService.GetLocalVersionAsync(_database);
    CentralReferenceVersionText.Text=string.IsNullOrWhiteSpace(localCentralVersion)?"Not synced":localCentralVersion;
    DatabaseLocationText.Text=_database.DatabasePath;
    _authService=new AuthService(_database);
@@ -474,17 +474,10 @@ public partial class MainWindow : Window
  private async void CloudReferenceSync_Click(object sender,RoutedEventArgs e)
  {
   if(_session is null||_database is null||_masterManager is null||_milkManager is null)return;
-  var syncStage="Loading Firebase configuration";
+  var syncStage="Preparing Google Drive central reference service";
   try
   {
-   var options=FirebaseDesktopOptions.Load();
-   var firebase=new FirebaseRestClient(options);
-   syncStage="Using the authenticated local account's central cloud session";
-   var connection=await GetCloudConnectionAsync();
-   firebase=connection.Firebase;
-   syncStage="Preparing central reference service";
-   var sync=new CentralReferenceSyncService(firebase);
-
+   var sync=new GoogleDriveCentralReferenceSyncService();
    if(string.Equals(_session.Role,"admin",StringComparison.OrdinalIgnoreCase))
    {
     AdminReferenceAccessHint.Visibility=Visibility.Collapsed;
@@ -499,38 +492,44 @@ public partial class MainWindow : Window
      StatusText.Text=$"Central Admin verified. {missing} reference is not loaded yet. Use the {missing} upload tool(s), then select Central Reference Sync again to publish.";
      return;
     }
-    if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the central cloud? All enabled branches will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-    StatusText.Text="Publishing versioned Master and Milk reference data...";
-    syncStage="Uploading central Master/Milk chunks and publishing release";
-    var version=await sync.PublishAsync(master,milk,connection.Identity.IdToken,_session.UserId);
+    if(MessageBox.Show($"Publish the current Master ({master.Count:N0} codes) and Milk ({milk.Count:N0} codes) to the Admin Google Drive central folder? Branch accounts with Viewer access will receive this version on their next sync.","Publish central reference",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+    StatusText.Text="Publishing versioned Master and Milk reference data to Google Drive...";
+    syncStage="Uploading and verifying the immutable Google Drive release";
+    var version=await sync.PublishAsync(master,milk,_session.UserId);
     CentralReferenceVersionText.Text=version;
-    await CentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
-    StatusText.Text=$"Central reference published successfully. Version: {version}.";
+    await GoogleDriveCentralReferenceSyncService.SaveLocalVersionAsync(_database,version,DateTimeOffset.UtcNow.ToString("O"));
+    StatusText.Text=$"Central reference published successfully to Google Drive. Version: {version}.";
     MessageBox.Show($"Published central reference version:\n{version}","Central publish complete",MessageBoxButton.OK,MessageBoxImage.Information);
    }
    else
    {
-    StatusText.Text="Checking for the latest central reference release...";
-    syncStage="Downloading current Firestore release metadata and chunks";
-    var snapshot=await sync.DownloadCurrentAsync(connection.Identity.IdToken);
-    if(snapshot is null)throw new InvalidOperationException("No central reference has been published yet. Ask the Admin to publish Master and Milk.");
+    if(_branchCloud is null||string.IsNullOrWhiteSpace(_session.Branch))
+     throw new InvalidOperationException("The signed-in branch has no registered Google Drive account.");
+    var backupService=new GoogleDriveBackupService(_database,_branchCloud);
+    var branchDrive=await backupService.GetStateAsync(_session.Branch);
+    if(branchDrive is null)
+     throw new InvalidOperationException("Register this branch's Google Drive account before downloading central references.");
+    StatusText.Text="Checking for the latest Admin-published Google Drive reference release...";
+    syncStage="Locating the Admin-owned central folder and verifying Viewer access";
+    var snapshot=await sync.DownloadCurrentAsync(branchDrive.Email);
+    if(snapshot is null)throw new InvalidOperationException("No central reference has been published yet, or the Admin central folder has not been shared with this branch as Viewer.");
     if(string.Equals(snapshot.Version,CentralReferenceVersionText.Text,StringComparison.Ordinal))return;
     if(MessageBox.Show($"Apply central reference version {snapshot.Version}?\nMaster: {snapshot.Master.Count:N0} codes\nMilk: {snapshot.Milk.Count:N0} codes\n\nBoth local reference tables will be replaced together. Sales history and Follow Up will remain untouched.","Download central reference",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-    syncStage="Applying validated references to local SQLite";
+    syncStage="Applying hash-verified references to local SQLite";
     await sync.ApplyToLocalAsync(_database,snapshot);
     _milkCount=snapshot.Milk.Count;
     MasterSummaryText.Text=$"Central Master: {snapshot.Master.Count:N0} codes.";
     MilkSummaryText.Text=$"Central Milk: {_milkCount:N0} codes.";
     CentralReferenceVersionText.Text=snapshot.Version;
-    StatusText.Text=$"Central reference {snapshot.Version} applied. Sales and Follow Up were preserved.";
+    StatusText.Text=$"Central reference {snapshot.Version} applied from Google Drive. Sales and Follow Up were preserved.";
     await LoadCalendarAsync();
    }
   }
   catch(Exception ex)
-   {
-    StatusText.Text=$"Central reference sync failed during: {syncStage}. {ex.Message}";
-    MessageBox.Show($"Central reference synchronization could not be completed.\n\nStage: {syncStage}\n\n{ex.Message}\n\nReview the details and retry. Downloaded references are validated before applying, and local updates are committed atomically.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
-   }
+  {
+   StatusText.Text=$"Central reference sync failed during: {syncStage}. {ex.Message}";
+   MessageBox.Show($"Central reference synchronization could not be completed.\n\nStage: {syncStage}\n\n{ex.Message}\n\nThe downloaded release is verified before any local changes are committed.","Central reference sync",MessageBoxButton.OK,MessageBoxImage.Warning);
+  }
  }
 
  private void SignOut_Click(object sender,RoutedEventArgs e)=>Close();
