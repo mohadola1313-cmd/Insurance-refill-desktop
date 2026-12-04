@@ -92,6 +92,7 @@ jobs:
           github-token: ${{ github.token }}
           path: artifacts/baseline-1.0.12
       - name: Publish standalone patch updater 2.1.0
+        if: github.ref != 'refs/heads/feature/google-drive-version'
         shell: pwsh
         run: |
           dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
@@ -269,6 +270,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload standalone updater
+        if: github.ref != 'refs/heads/feature/google-drive-version'
         uses: actions/upload-artifact@v4
         with:
           name: InsuranceRefill-Patch-Updater-win-x64
