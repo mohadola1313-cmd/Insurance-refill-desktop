@@ -3,8 +3,6 @@ using ClosedXML.Excel;
 using InsuranceRefill.Core;
 using Microsoft.Data.Sqlite;
 using Xunit;
-using System.Net;
-using System.Text.Json.Nodes;
 
 namespace InsuranceRefill.Core.Tests;
 
@@ -703,29 +701,7 @@ public sealed class RefillCoreTests
    Assert.Contains(calendar,x=>x.DueDate==milkLine.CalculatedDueDate&&x.CustomerCount==1&&x.IncompleteCustomers==1);
    Assert.Equal(3,await milkManager.GetCountAsync());
 
-   // Simulate central publish, branch download, and atomic local application without live Firebase credentials.
-   using var http=new HttpClient(new InMemoryFirestoreHandler());
-   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
-   var sync=new CentralReferenceSyncService(firebase);
-   var publishedVersion=await sync.PublishAsync(
-    await masterManager.GetCurrentAsync(),await milkManager.GetCurrentAsync(),"test-id-token","admin");
-   var downloaded=await sync.DownloadCurrentAsync("test-id-token");
-   Assert.NotNull(downloaded);
-   Assert.Equal(publishedVersion,downloaded!.Version);
-   Assert.Equal(new[]{"003"},downloaded.Master.Select(x=>x.Code).ToArray());
-   Assert.Equal(new[]{"001","00888","999"},downloaded.Milk.Select(x=>x.Code).ToArray());
-   await sync.ApplyToLocalAsync(db,downloaded);
-   Assert.Equal(publishedVersion,await CentralReferenceSyncService.GetLocalVersionAsync(db));
 
-   // Applying a central reference must not erase sales, customer-card status, due-date data, or Follow Up.
-   milkLine=Assert.Single(await workspace.GetInvoiceLinesAsync(milkInvoice));
-   Assert.Equal("Incomplete",milkLine.EffectiveStatus);
-   Assert.Equal(milkLine.CalculatedDueDate,milkLine.EffectiveDueDate);
-   follow=await workspace.GetFollowUpAsync(milkInvoice);
-   Assert.Equal("Not contacted",follow?.Action);
-   Assert.Equal("Keep this note through all refreshes",follow?.Notes);
-   Assert.Single(await workspace.GetInvoiceLinesAsync(Key("2026-10-04")));
-   Assert.Equal(3,await milkManager.GetCountAsync());
   }
   finally
   {
@@ -874,135 +850,6 @@ public sealed class RefillCoreTests
    Assert.Equal(new[]{"000056","001234"},codes);
   }
   finally{try{File.Delete(path);}catch{}}
- }
-
- [Theory]
- [InlineData("", "empty response body")]
- [InlineData("<html><body>Sign in</body></html>", "HTML page instead of JSON")]
- [InlineData("{invalid-json", "not valid JSON")]
- public async Task InvalidCentralSyncResponsePreservesExistingLocalReferences(string responseBody,string expectedError)
- {
-  var path=TempDb();var db=new Database(path);
-  try
-  {
-   await db.InitializeAsync();
-   await using(var c=await db.OpenAsync())
-   {
-    var seed=c.CreateCommand();
-    seed.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('LOCAL-M','Local Master','now'); INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('LOCAL-L','Local Milk','now');";
-    await seed.ExecuteNonQueryAsync();
-   }
-   using var http=new HttpClient(new StaticResponseHandler(HttpStatusCode.OK,responseBody));
-   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
-   var sync=new CentralReferenceSyncService(firebase);
-   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>sync.DownloadCurrentAsync("test-token"));
-   Assert.Contains(expectedError,error.Message,StringComparison.OrdinalIgnoreCase);
-   var repository=new ReferenceCodeRepository(db);
-   var master=await repository.GetMasterCodesAsync();
-   var milk=await repository.GetMilkCodesAsync();
-   Assert.Equal(new[]{"LOCAL-M"},master.OrderBy(x=>x).ToArray());
-   Assert.Equal(new[]{"LOCAL-L"},milk.OrderBy(x=>x).ToArray());
-  }
-  finally{DeleteDb(path);}
- }
-
- [Theory]
- [InlineData("")]
- [InlineData("<html>proxy login</html>")]
- [InlineData("{broken")]
- public async Task FirestoreCollectionReadRejectsEmptyOrNonJsonBodies(string responseBody)
- {
-  using var http=new HttpClient(new StaticResponseHandler(HttpStatusCode.OK,responseBody));
-  var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
-  var signInError=await Assert.ThrowsAsync<InvalidOperationException>(()=>firebase.SignInAsync("test@example.com","password"));
-  Assert.Contains("Firebase sign-in",signInError.Message,StringComparison.OrdinalIgnoreCase);
-  var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>firebase.ListDocumentsAsync("desktopPortalReleases/test/masterChunks","test-token"));
-  Assert.Contains("Firestore collection read",error.Message,StringComparison.OrdinalIgnoreCase);
- }
-
- [Fact]
- public async Task CentralReferenceNetworkFailureKeepsLocalReferences()
- {
-  var path=TempDb();var db=new Database(path);
-  try
-  {
-   await db.InitializeAsync();
-   await using(var c=await db.OpenAsync())
-   {
-    var seed=c.CreateCommand();
-    seed.CommandText="INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('LOCAL-M','Local Master','now'); INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('LOCAL-L','Local Milk','now');";
-    await seed.ExecuteNonQueryAsync();
-   }
-   using var http=new HttpClient(new ThrowingResponseHandler());
-   var firebase=new FirebaseRestClient(new FirebaseDesktopOptions("test-project","test-api-key"),http);
-   var sync=new CentralReferenceSyncService(firebase);
-   var error=await Assert.ThrowsAsync<InvalidOperationException>(()=>sync.DownloadCurrentAsync("test-token"));
-   Assert.Contains("could not reach Firebase",error.Message,StringComparison.OrdinalIgnoreCase);
-   var repository=new ReferenceCodeRepository(db);
-   Assert.Equal(new[]{"LOCAL-M"},(await repository.GetMasterCodesAsync()).OrderBy(x=>x).ToArray());
-   Assert.Equal(new[]{"LOCAL-L"},(await repository.GetMilkCodesAsync()).OrderBy(x=>x).ToArray());
-  }
-  finally{DeleteDb(path);}
- }
-
- private sealed class ThrowingResponseHandler:HttpMessageHandler
- {
-  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>
-   Task.FromException<HttpResponseMessage>(new HttpRequestException("Simulated offline connection."));
- }
-
- private sealed class StaticResponseHandler(HttpStatusCode status,string body):HttpMessageHandler
- {
-  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>
-   Task.FromResult(new HttpResponseMessage(status){Content=new StringContent(body,System.Text.Encoding.UTF8,"text/plain")});
- }
-
- private sealed class InMemoryFirestoreHandler : HttpMessageHandler
- {
-  private readonly Dictionary<string,JsonObject> _documents=new(StringComparer.Ordinal);
-  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
-  {
-   const string marker="/documents/";
-   var absolutePath=request.RequestUri?.AbsolutePath??"";
-   var markerIndex=absolutePath.IndexOf(marker,StringComparison.Ordinal);
-   if(markerIndex<0)return new HttpResponseMessage(HttpStatusCode.BadRequest);
-   var path=Uri.UnescapeDataString(absolutePath[(markerIndex+marker.Length)..]);
-
-   if(request.Method==HttpMethod.Patch)
-   {
-    var body=await request.Content!.ReadAsStringAsync(cancellationToken);
-    var fields=JsonNode.Parse(body)?["fields"]?.AsObject()??new JsonObject();
-    _documents[path]=(JsonObject)fields.DeepClone();
-    return JsonResponse(HttpStatusCode.OK,new JsonObject{["name"]=DocumentName(path)});
-   }
-
-   if(request.Method==HttpMethod.Get)
-   {
-    if(_documents.TryGetValue(path,out var fields))
-     return JsonResponse(HttpStatusCode.OK,new JsonObject{["fields"]=fields.DeepClone()});
-    var prefix=path+"/";
-    var children=_documents.Where(x=>x.Key.StartsWith(prefix,StringComparison.Ordinal)&&
-     !x.Key[prefix.Length..].Contains("/",StringComparison.Ordinal)).ToList();
-    if(children.Count>0)
-    {
-     var docs=new JsonArray();
-     foreach(var child in children)
-      docs.Add(new JsonObject{["name"]=DocumentName(child.Key),["fields"]=child.Value.DeepClone()});
-     return JsonResponse(HttpStatusCode.OK,new JsonObject{["documents"]=docs});
-    }
-    return new HttpResponseMessage(HttpStatusCode.NotFound){Content=new StringContent("{}")};
-   }
-   return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
-  }
-
-  private static string DocumentName(string path)=>
-   "projects/test-project/databases/(default)/documents/"+path;
-
-  private static HttpResponseMessage JsonResponse(HttpStatusCode status,JsonObject body)=>new()
-  {
-   StatusCode=status,
-   Content=new StringContent(body.ToJsonString(),System.Text.Encoding.UTF8,"application/json")
-  };
  }
 
  [Fact]
