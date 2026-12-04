@@ -36,6 +36,9 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
     {
         branch = NormalizeBranch(branch);
         email = NormalizeEmail(email);
+        var existing = await GetStateAsync(branch, ct);
+        if (existing is not null && !string.Equals(existing.Email, email, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Changing the registered Google Drive email requires Admin approval. This branch's existing Drive account was not changed.");
         var drive = await ConnectAsync(branch, email, ct);
         var actualEmail = (await drive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim();
         if (!string.Equals(actualEmail, email, StringComparison.OrdinalIgnoreCase))
