@@ -1,5 +1,5 @@
 #define MyAppName "Insurance Refill - Google Drive Version"
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.0.2"
 #define MyAppPublisher "Mohamed Adel"
 #define MyAppExeName "InsuranceRefill.Desktop.exe"
 
@@ -43,5 +43,5 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Insurance Refill"; Flags
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '2.0.1', False);
+    SaveStringToFile(ExpandConstant('{app}\app-version.txt'), '2.0.2', False);
 end;
