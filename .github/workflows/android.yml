@@ -55,17 +55,8 @@ jobs:
         run: gradle -p android testDebugUnitTest
       - name: Compile Android SQLite instrumentation tests
         run: gradle -p android assembleDebugAndroidTest
-      - name: Run milestone Android SQLite instrumentation suite
-        if: contains(github.event.head_commit.message, '[phase2-emulator]')
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_2
-          script: gradle -p android connectedDebugAndroidTest
-        env:
-          ANDROID_I_WANT_MY_TCG: yes
+      # Emulator execution is intentionally disabled for Phase 3 by user instruction.
+      # Keep the instrumentation APK compile-only; never boot an emulator or run connectedDebugAndroidTest here.
       - name: Assemble debug APK
         run: gradle -p android assembleDebug
       - name: Verify APK signature, package metadata and SHA-256
