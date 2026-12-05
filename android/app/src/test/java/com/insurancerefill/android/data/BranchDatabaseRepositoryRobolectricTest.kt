@@ -66,11 +66,13 @@ class BranchDatabaseRepositoryRobolectricTest {
     fun reopensExistingLocalBranchDatabaseAfterSnapshotBootstrap() {
         val source = fixture()
         val repository = BranchDatabaseRepository(app)
-        repository.openFromValidatedSnapshot(source, "P0661").close()
+        val initialCount = repository.openFromValidatedSnapshot(source, "P0661").use {
+            it.purchaseLineCount()
+        }
         assertTrue(repository.hasLocalDatabase("P0661"))
         repository.openExistingBranchDatabase("P0661").use { session ->
             assertEquals("P0661", session.branch)
-            assertEquals(0L, session.purchaseLineCount())
+            assertEquals(initialCount, session.purchaseLineCount())
         }
     }
 
@@ -86,7 +88,7 @@ class BranchDatabaseRepositoryRobolectricTest {
 
     private fun fixture(): File {
         val input = requireNotNull(javaClass.classLoader?.getResourceAsStream("desktop-2.0.8-p0661.db"))
-        val file = File.createTempFile("desktop-207-phase3-", ".db", app.cacheDir)
+        val file = File.createTempFile("desktop-208-phase3-", ".db", app.cacheDir)
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
         return file
     }
