@@ -3,6 +3,7 @@ package com.insurancerefill.android.data
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
+import java.net.URI
 import java.text.DecimalFormat
 import java.time.LocalDate
 import java.time.LocalTime
@@ -96,8 +97,7 @@ class XlsxWorkbookReader {
             it.name == "Relationship" && it.attributes["Id"] == relationId
         } ?: error("تعذر تحديد مسار ورقة العمل.")
         val target = relation.attributes["Target"] ?: error("مسار ورقة العمل فارغ.")
-        return if (target.startsWith("/")) target.removePrefix("/")
-        else if (target.startsWith("xl/")) target else "xl/$target"
+        return URI("xl/workbook.xml").resolve(target).normalize().path.removePrefix("/")
     }
 
     private fun readSharedStrings(zip: ZipFile): List<String> {
@@ -224,8 +224,10 @@ class XlsxWorkbookReader {
     private fun normalizeTime(value: String): String {
         val raw = value.trim()
         raw.toDoubleOrNull()?.let { serial ->
-            val seconds = (serial * 86400.0).toLong().coerceIn(0, 86399)
-            return LocalTime.ofSecondOfDay(seconds).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+            val seconds = if (serial <= 1.0) (serial * 86400.0).toLong()
+                else if (serial <= 24.0) (serial * 3600.0).toLong()
+                else 86399L
+            return LocalTime.ofSecondOfDay(seconds.coerceIn(0, 86399)).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         }
         return RefillRules.parseTime(raw).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     }
