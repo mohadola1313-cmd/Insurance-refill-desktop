@@ -335,7 +335,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             db.rawQuery(
                 """SELECT DISTINCT InvoiceKey FROM PurchaseLines
                    WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
-                     AND FullTrxTime<? AND AutoStatus<>'Complete' AND InvoiceKey<>''""",
+                     AND FullTrxTime<? AND InvoiceKey<>''""",
                 arrayOf(session.branch, membershipId, itemCode, newestFullTime)
             ).use { cursor ->
                 while (cursor.moveToNext()) affectedInvoices += cursor.getString(0)
@@ -358,7 +358,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                      SELECT 1 FROM PurchaseLines p
                      WHERE p.InvoiceKey=FollowUp.InvoiceKey
                        AND p.Branch=FollowUp.Branch COLLATE NOCASE
-                       AND p.AutoStatus!='Complete'
+                       AND COALESCE(p.AutoStatus,'')!='Complete'
                    ) THEN 'Complete' ELSE 'Incomplete' END
                    WHERE InvoiceKey=? AND Branch=? COLLATE NOCASE
                      AND EXISTS(SELECT 1 FROM PurchaseLines p
@@ -368,7 +368,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                          SELECT 1 FROM PurchaseLines p
                          WHERE p.InvoiceKey=FollowUp.InvoiceKey
                            AND p.Branch=FollowUp.Branch COLLATE NOCASE
-                           AND p.AutoStatus!='Complete'
+                           AND COALESCE(p.AutoStatus,'')!='Complete'
                      ) THEN 'Complete' ELSE 'Incomplete' END""",
                 arrayOf(invoiceKey, session.branch)
             )
