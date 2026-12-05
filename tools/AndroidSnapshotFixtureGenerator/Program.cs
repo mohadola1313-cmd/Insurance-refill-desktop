@@ -138,8 +138,15 @@ try
             // Verify the real Desktop sanitizer did not leave any foreign medical row.
             await using (var verifySanitization = tamperedConnection.CreateCommand())
             {
+                verifySanitization.CommandText = "SELECT DocumentID, '[' || Branch || ']' FROM MedicalDocuments;";
+                await using var rows = await verifySanitization.ExecuteReaderAsync();
+                while (await rows.ReadAsync())
+                    Console.WriteLine($"Sanitized medical row: {rows.GetString(0)} Branch={rows.GetString(1)}");
+            }
+            await using (var verifySanitization = tamperedConnection.CreateCommand())
+            {
                 verifySanitization.CommandText =
-                    "SELECT COUNT(*) FROM MedicalDocuments WHERE Branch <> 'P0661' COLLATE NOCASE;";
+                    "SELECT COUNT(*) FROM MedicalDocuments WHERE UPPER(TRIM(COALESCE(Branch,''))) <> UPPER(TRIM('P0661'));";
                 var foreignRows = Convert.ToInt64(await verifySanitization.ExecuteScalarAsync());
                 if (foreignRows != 0)
                     throw new InvalidOperationException(
