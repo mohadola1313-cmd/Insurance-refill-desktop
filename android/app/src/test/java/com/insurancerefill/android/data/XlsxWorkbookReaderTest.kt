@@ -25,10 +25,12 @@ class XlsxWorkbookReaderTest {
                       ${(0..12).joinToString("") { col -> sharedCell("${column(col)}1", itos(col)) }}
                     </row>
                     <row r="2">
-                      ${(13..23).mapIndexed { index, value ->
-                        if (index == 8) numericCell("K2", "2") else sharedCell("${column(index)}2", value)
-                      }.joinToString("")}
-                      ${sharedCell("L2", "1.5")}
+                      ${(13..20).mapIndexed { index, value -> sharedCell("${column(index)}2", value) }.joinToString("")}
+                      ${sharedCell("I2", 21)}
+                      ${sharedCell("J2", 22)}
+                      ${numericCell("K2", "2")}
+                      ${numericCell("L2", "1.5")}
+                      ${sharedCell("M2", 23)}
                     </row>
                   </sheetData>
                 </worksheet>
