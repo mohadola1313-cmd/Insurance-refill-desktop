@@ -28,7 +28,9 @@ jobs:
         run: |
           mkdir -p /tmp/desktop-snapshot-fixture android/app/src/test/resources
           dotnet run --project tools/AndroidSnapshotFixtureGenerator/AndroidSnapshotFixtureGenerator.csproj --configuration Release -- /tmp/desktop-snapshot-fixture/snapshot.db.gz
+          dotnet run --project tools/AndroidSnapshotFixtureGenerator/AndroidSnapshotFixtureGenerator.csproj --configuration Release -- /tmp/desktop-snapshot-fixture/medical-leak.db.gz --include-medical-leak
           gzip -dc /tmp/desktop-snapshot-fixture/snapshot.db.gz > android/app/src/test/resources/desktop-2.0.7-p0661.db
+          gzip -dc /tmp/desktop-snapshot-fixture/medical-leak.db.gz > android/app/src/test/resources/desktop-2.0.7-medical-leak.db
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -61,6 +63,8 @@ jobs:
           path: |
             /tmp/desktop-snapshot-fixture/snapshot.db.gz
             /tmp/desktop-snapshot-fixture/snapshot.db.gz.sha256
+            /tmp/desktop-snapshot-fixture/medical-leak.db.gz
+            /tmp/desktop-snapshot-fixture/medical-leak.db.gz.sha256
           if-no-files-found: error
           retention-days: 7
       - name: Upload debug APK
