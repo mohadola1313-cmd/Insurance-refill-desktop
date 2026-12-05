@@ -4,13 +4,15 @@ Native Android client built with Kotlin and Jetpack Compose. This is an independ
 
 ## Current stage
 
-- Native Android project skeleton.
-- Arabic-first RTL dashboard shell and Material 3 bottom navigation.
-- Explore, Follow-up and Settings are placeholders.
-- A Phase 3 local SQLite repository foundation is now implemented on an isolated, app-private copy of a validated Desktop snapshot. Transactional branch-bound purchase-line upsert is available; the full import engine is still in progress.\n- No production authentication, Google Drive integration, branch-session lock, Excel import workflow, scanner or production workflow is connected yet.
-- Phase 2 read-only foundation passed CI: Desktop-generated clean and clean-medical fixtures are accepted, tampered cross-branch medical data and unreviewed SQLite versions are rejected, and instrumentation tests compile.
-- Debug APK 0.1.0 built and its v2 signature and SHA-256 were verified. Emulator execution remains a later milestone; no live branch data is opened or modified.
+- Native Android project using Kotlin + Jetpack Compose, Arabic-first RTL.
+- Phase 2 read-only snapshot inspection is closed with the documented emulator-test waiver.
+- Phase 3 implements a branch-bound app-private SQLite repository, safe snapshot bootstrap/reopen, native XLSX parsing, incremental Master/Milk reference refresh, import preview, and transactional sales import.
+- The Import tab is connected to the native UI. It accepts a Desktop snapshot, Master/Milk workbooks and sales XLSX files through Android's document picker.
+- Import parity covers the Desktop 2.0.8 keys, duplicate merge, older-upload rejection, invoice recalculation, milk/non-milk due-date rules, upload-time automatic completion and preservation of manual Follow Up data.
+- Phase 3 CI/JVM/Robolectric validation is in progress. Emulator/device execution remains explicitly disabled by user instruction; instrumentation APK compilation is still required.
+- No authentication, Google Drive transport, branch lease/lock, recovery, scanner or medical-document synchronization is enabled. No live branch database has been used.
 
+See [Phase 3 implementation record](../docs/PHASE_3_ANDROID_LOCAL_DATA.md) for the pinned Desktop 2.0.8 source references, safety boundaries and exit criteria.
 ## Phase 1 — Desktop parity audit
 
 The audited Windows reference is Desktop 2.0.8 at commit `e101bd65b0faaa746142cb020b55427fecb2ac1f`.
@@ -19,7 +21,7 @@ The audited Windows reference is Desktop 2.0.8 at commit `e101bd65b0faaa746142cb
 - [Cross-platform business-rule test vectors](../docs/ANDROID_CROSS_PLATFORM_TEST_VECTORS.json)
 - [Shared data and session architecture](../docs/ANDROID_SHARED_DATA_ARCHITECTURE.md)
 
-Phase 1 is closed on the Android branch. Phase 2 is closed with a documented emulator-test waiver. Phase 3 is in progress: local SQLite repository and import engine. See [Phase 3 implementation record](../docs/PHASE_3_ANDROID_LOCAL_DATA.md).
+Phase 1 is closed. Phase 2 is closed with a documented emulator-test waiver. Phase 3 is in progress on the isolated Android branch.
 
 ## Architecture direction
 
