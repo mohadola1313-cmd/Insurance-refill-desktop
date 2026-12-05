@@ -86,10 +86,16 @@ class DesktopSnapshotInspector {
                 return invalid("Snapshot branch does not match the requested branch.")
             }
 
-            if (userVersion != PortableSchemaContract.LEGACY_SQLITE_USER_VERSION &&
-                userVersion != PortableSchemaContract.CURRENT_ANDROID_SCHEMA_VERSION
-            ) {
+            // Desktop 2.0.7 snapshots are user_version=0. Android has not
+            // introduced a writable schema or reviewed migrations yet, so no
+            // non-zero user_version is accepted as a compatible snapshot.
+            if (userVersion != PortableSchemaContract.LEGACY_SQLITE_USER_VERSION) {
                 return incompatible("Unsupported SQLite user_version: $userVersion", userVersion, tables, format)
+            }
+
+            val foreignKeyViolations = countRows(db, "PRAGMA foreign_key_check;")
+            if (foreignKeyViolations != 0L) {
+                return invalid("SQLite foreign-key check failed with $foreignKeyViolations violation(s).")
             }
 
             val isolationErrors = validateBranchIsolation(db, branch)
@@ -247,6 +253,13 @@ class DesktopSnapshotInspector {
         db.rawQuery(sql, null).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
         return result
     }
+
+    private fun countRows(db: SQLiteDatabase, sql: String): Long =
+        db.rawQuery(sql, null).use { cursor ->
+            var count = 0L
+            while (cursor.moveToNext()) count++
+            count
+        }
 
     private fun scalar(db: SQLiteDatabase, sql: String, args: Array<String>? = null): String? =
         db.rawQuery(sql, args).use { cursor ->
