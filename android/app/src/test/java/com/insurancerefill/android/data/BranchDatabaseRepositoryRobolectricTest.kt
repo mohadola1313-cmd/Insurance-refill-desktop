@@ -29,7 +29,7 @@ class BranchDatabaseRepositoryRobolectricTest {
             val before = it.purchaseLineCount()
             it.upsertPurchaseLine(sampleLine())
             assertEquals(before + 1, it.purchaseLineCount())
-            assertEquals(1L, it.invoiceLineCount("test-invoice"))
+            assertEquals(1L, it.invoiceLineCount("member-test|2026-12-01 10:00:00|P0661"))
             it.upsertPurchaseLine(sampleLine(description = "Updated description"))
             assertEquals(before + 1, it.purchaseLineCount())
             assertTrue(it.databaseFile.canonicalPath.startsWith(app.getDatabasePath("placeholder").parentFile!!.canonicalPath))
@@ -47,6 +47,17 @@ class BranchDatabaseRepositoryRobolectricTest {
                 it.upsertPurchaseLine(sampleLine(branch = "P0806"))
             }
             assertEquals(before, it.purchaseLineCount())
+        }
+    }
+
+    @Test
+    fun rejectsPurchaseLineKeyThatDoesNotMatchDesktopIdentity() {
+        val session = BranchDatabaseRepository(app).openFromValidatedSnapshot(fixture(), "P0661")
+        session.use {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                it.upsertPurchaseLine(sampleLine().copy(purchaseLineKey = "wrong-key"))
+            }
+            assertTrue(error.message.orEmpty().contains("identity rule"))
         }
     }
 
@@ -97,8 +108,8 @@ class BranchDatabaseRepositoryRobolectricTest {
         branch: String = "P0661",
         description: String = "Phase 3 repository test row"
     ) = PurchaseLineRecord(
-        purchaseLineKey = "phase3|member-test|2026-12-01 10:00:00|P0661|ITEM-PHASE3",
-        invoiceKey = "test-invoice",
+        purchaseLineKey = "member-test|2026-12-01 10:00:00|P0661|ITEM-PHASE3",
+        invoiceKey = "member-test|2026-12-01 10:00:00|P0661",
         membershipId = "member-test",
         fullTrxTime = "2026-12-01 10:00:00",
         branch = branch,
