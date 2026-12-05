@@ -57,6 +57,7 @@ class AndroidSalesImportEngineRobolectricTest {
                 """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
                    VALUES('old-line','old-invoice','MEM-1','2026-11-01 10:00:00','P0661','ABC001',1,'2026-11-01','10:00:00','Incomplete')"""
             )
+            db.execSQL("INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES('old-line','Complete','2027-01-01','yesterday','operator')")
             val rows = listOf(
                 sale("ABC001", "2", "10"),
                 sale("ABC001", "3", "15")
@@ -66,6 +67,13 @@ class AndroidSalesImportEngineRobolectricTest {
             db.rawQuery("SELECT AutoStatus FROM PurchaseLines WHERE PurchaseLineKey='old-line'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Complete", cursor.getString(0))
+            }
+            db.rawQuery("SELECT ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy FROM PurchaseLineOverrides WHERE PurchaseLineKey='old-line'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Complete", cursor.getString(0))
+                assertEquals("2027-01-01", cursor.getString(1))
+                assertEquals("yesterday", cursor.getString(2))
+                assertEquals("operator", cursor.getString(3))
             }
             assertEquals(1, result.insertedRows)
             assertEquals(1, result.duplicateRowsMerged)
@@ -166,6 +174,7 @@ class AndroidSalesImportEngineRobolectricTest {
         db.execSQL("INSERT INTO BranchSnapshotMetadata VALUES(1,'P0661','1')")
         db.execSQL("CREATE TABLE MasterCodes(Code TEXT PRIMARY KEY,Description TEXT,UpdatedAt TEXT NOT NULL)")
         db.execSQL("CREATE TABLE MilkCodes(Code TEXT PRIMARY KEY,Description TEXT,UpdatedAt TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE PurchaseLineOverrides(PurchaseLineKey TEXT PRIMARY KEY,ModifiedStatus TEXT,ModifiedDueDate TEXT,UpdatedAt TEXT,UpdatedBy TEXT)")
         db.execSQL("""CREATE TABLE PurchaseLines(
             PurchaseLineKey TEXT PRIMARY KEY,InvoiceKey TEXT NOT NULL,MembershipId TEXT NOT NULL,FullTrxTime TEXT NOT NULL,
             Branch TEXT NOT NULL,ItemCode TEXT NOT NULL,Description TEXT NOT NULL DEFAULT '',NphiesPayerCode TEXT NOT NULL DEFAULT '',
