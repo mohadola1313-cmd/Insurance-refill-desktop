@@ -203,7 +203,9 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         busy = true
                         try {
                             val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMasterWorkbook(file) }
-                            preview = null\n                            result = null\n                            status = "Master: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
+                            preview = null
+                            result = null
+                            status = "Master: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
                         } catch (error: Exception) { status = error.message ?: "فشل تحديث Master." }
                         finally { busy = false }
                     }
@@ -220,7 +222,9 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         busy = true
                         try {
                             val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMilkWorkbook(file) }
-                            preview = null\n                            result = null\n                            status = "Milk: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
+                            preview = null
+                            result = null
+                            status = "Milk: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
                         } catch (error: Exception) { status = error.message ?: "فشل تحديث Milk." }
                         finally { busy = false }
                     }
