@@ -65,6 +65,10 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         db.beginTransaction()
         try {
             verifySessionBranch(db)
+            val currentReferences = readReferenceSets(db)
+            check(currentReferences.first == master && currentReferences.second == milk) {
+                "تغيرت قوائم Master أو Milk أثناء المعاينة؛ أعد معاينة الملف قبل الاستيراد."
+            }
             // Keep upload chronology validation in the same write transaction
             // as the import, preventing a stale check if another writer commits.
             val latestStored = db.rawQuery(
