@@ -15,7 +15,7 @@ import java.io.File
 class DesktopSnapshotInspectorRobolectricTest {
     @Test
     fun acceptsSnapshotGeneratedByDesktop207ServicesReadOnly() {
-        val file = copyFixture("desktop-2.0.7-p0661.db")
+        val file = copyFixture("desktop-2.0.8-p0661.db")
         val before = sha256(file)
 
         val result = DesktopSnapshotInspector().inspect(file, "P0661")
@@ -28,7 +28,7 @@ class DesktopSnapshotInspectorRobolectricTest {
 
     @Test
     fun acceptsDesktopGeneratedSnapshotWithBranchScopedMedicalDocumentsReadOnly() {
-        val file = copyFixture("desktop-2.0.7-medical-clean.db")
+        val file = copyFixture("desktop-2.0.8-medical-clean.db")
         val before = sha256(file)
 
         val result = DesktopSnapshotInspector().inspect(file, "P0661")
@@ -41,7 +41,7 @@ class DesktopSnapshotInspectorRobolectricTest {
 
     @Test
     fun rejectsTamperedDesktopSnapshotContainingAnotherBranchesMedicalDocument() {
-        val file = copyFixture("desktop-2.0.7-medical-leak.db")
+        val file = copyFixture("desktop-2.0.8-medical-leak.db")
 
         val result = DesktopSnapshotInspector().inspect(file, "P0661")
 
@@ -53,7 +53,7 @@ class DesktopSnapshotInspectorRobolectricTest {
 
     @Test
     fun rejectsUnreviewedNonZeroSqliteUserVersion() {
-        val file = copyFixture("desktop-2.0.7-p0661.db")
+        val file = copyFixture("desktop-2.0.8-p0661.db")
         val writable = SQLiteDatabase.openDatabase(
             file.absolutePath,
             null,
