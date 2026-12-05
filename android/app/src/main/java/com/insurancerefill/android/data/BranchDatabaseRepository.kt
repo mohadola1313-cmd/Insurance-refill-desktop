@@ -22,13 +22,20 @@ class BranchDatabaseRepository(
 
     fun hasLocalDatabase(expectedBranch: String): Boolean {
         val branch = normalizeBranch(expectedBranch)
-        return appContext.getDatabasePath(databaseName(branch)).isFile
+        val target = appContext.getDatabasePath(databaseName(branch))
+        return target.isFile || sidecarFiles(target).any(File::exists)
     }
 
     fun openExistingBranchDatabase(expectedBranch: String): BranchDatabaseSession {
         val branch = normalizeBranch(expectedBranch)
         val target = appContext.getDatabasePath(databaseName(branch))
-        check(target.isFile) { "No local database exists for branch $branch." }
+        check(target.isFile) {
+            if (sidecarFiles(target).any(File::exists)) {
+                "Local SQLite WAL/SHM sidecars exist without the main database for branch $branch. Refusing snapshot bootstrap; local recovery is required."
+            } else {
+                "No local database exists for branch $branch."
+            }
+        }
         val inspection = inspector.inspect(target, branch)
         check(inspection.canRead) { "Local database rejected: ${inspection.message}" }
         val database = SQLiteDatabase.openDatabase(
@@ -49,8 +56,8 @@ class BranchDatabaseRepository(
         }
 
         val target = appContext.getDatabasePath(databaseName(branch))
-        check(!target.exists()) {
-            "A local database already exists for branch $branch. Refusing to overwrite local data."
+        check(!target.exists() && sidecarFiles(target).none(File::exists)) {
+            "A local database or SQLite sidecar already exists for branch $branch. Refusing to overwrite or attach to existing local data."
         }
         val parent = target.parentFile ?: error("Private database directory is unavailable.")
         if (!parent.exists()) check(parent.mkdirs()) { "Could not create the private database directory." }
@@ -90,6 +97,9 @@ class BranchDatabaseRepository(
         require(branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) { "Branch ID is invalid." }
         return branch
     }
+
+    private fun sidecarFiles(database: File): List<File> =
+        listOf(File(database.absolutePath + "-wal"), File(database.absolutePath + "-shm"))
 
     private fun databaseName(branch: String): String =
         "insurance_refill_branch_${branch.lowercase()}.db"
