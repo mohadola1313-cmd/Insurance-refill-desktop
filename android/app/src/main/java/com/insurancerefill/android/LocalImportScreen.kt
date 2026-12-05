@@ -1,6 +1,7 @@
 package com.insurancerefill.android
 
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,13 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
             busy = true
             try {
                 val file = withContext(Dispatchers.IO) {
-                    val target = File(context.cacheDir, "$prefix-${System.currentTimeMillis()}-${uri.lastPathSegment?.hashCode() ?: 0}.bin")
+                    val originalName = context.contentResolver.query(
+                        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: uri.lastPathSegment ?: "$prefix.bin"
+                    val safeName = originalName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val target = File(context.cacheDir, "$prefix-${System.currentTimeMillis()}-$safeName")
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("تعذر قراءة الملف المحدد.")
