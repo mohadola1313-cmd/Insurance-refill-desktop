@@ -72,7 +72,8 @@ public sealed class BranchCloudSnapshotIsolationTests
             await using(var tampered=new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource=tamperedPath,
-                ForeignKeys=true
+                ForeignKeys=true,
+                Pooling=false
             }.ToString()))
             {
                 await tampered.OpenAsync();
