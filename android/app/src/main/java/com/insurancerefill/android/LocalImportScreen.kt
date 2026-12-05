@@ -84,10 +84,10 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                     } ?: uri.lastPathSegment ?: "$prefix.bin"
                     val safeName = originalName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
                     val target = File(context.cacheDir, "$prefix-${System.currentTimeMillis()}-$safeName")
-                    val maxBytes = if (prefix == "desktop-snapshot") {
-                        300L * 1024 * 1024
-                    } else {
-                        64L * 1024 * 1024
+                    val maxBytes = when {
+                        prefix != "desktop-snapshot" -> 64L * 1024 * 1024
+                        safeName.endsWith(".gz", ignoreCase = true) -> 50L * 1024 * 1024
+                        else -> 250L * 1024 * 1024
                     }
                     try {
                         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -99,7 +99,8 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                                     if (read < 0) break
                                     copied += read
                                     require(copied <= maxBytes) {
-                                        if (prefix == "desktop-snapshot") "حجم Snapshot يتجاوز 300 MB."
+                                        if (prefix == "desktop-snapshot" && safeName.endsWith(".gz", true)) "حجم Snapshot المضغوط يتجاوز 50 MB."
+                                        else if (prefix == "desktop-snapshot") "حجم قاعدة البيانات يتجاوز 250 MB."
                                         else "حجم ملف Excel يتجاوز 64 MB."
                                     }
                                     output.write(buffer, 0, read)
