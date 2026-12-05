@@ -6,62 +6,111 @@ import java.io.File
 import java.time.Instant
 
 /**
- * Incremental reference-file refresh. Existing reference codes are retained;
- * a newly uploaded workbook only adds previously unseen normalized codes.
+ * Desktop 2.0.8 reference workflow:
+ * - Master is compared first, then replaced only after explicit confirmation.
+ * - Milk is compared first and can either replace or merge with the saved list.
+ * All commits are branch-checked and transactional.
  */
 class AndroidReferenceManager(
     private val session: BranchDatabaseSession,
     private val reader: XlsxWorkbookReader = XlsxWorkbookReader()
 ) {
-    fun mergeMasterWorkbook(file: File): ReferenceImportResult =
-        mergeCodes(file, "MasterCodes", "MasterRefreshRuns", isMaster = true)
+    fun previewMasterWorkbook(file: File): ReferencePreviewResult =
+        preview(file, "MasterCodes", preserveExisting = false)
 
-    fun mergeMilkWorkbook(file: File): ReferenceImportResult =
-        mergeCodes(file, "MilkCodes", "MilkRefreshRuns", isMaster = false)
+    fun replaceMasterWorkbook(file: File, expectedPreview: ReferencePreviewResult): ReferenceImportResult {
+        require(!expectedPreview.preserveExisting) { "Invalid Master preview mode." }
+        return commit(file, "MasterCodes", "MasterRefreshRuns", expectedPreview, isMaster = true)
+    }
 
-    private fun mergeCodes(file: File, table: String, logTable: String, isMaster: Boolean): ReferenceImportResult {
+    fun previewMilkWorkbook(file: File, preserveExisting: Boolean): ReferencePreviewResult =
+        preview(file, "MilkCodes", preserveExisting)
+
+    fun refreshMilkWorkbook(file: File, expectedPreview: ReferencePreviewResult): ReferenceImportResult =
+        commit(file, "MilkCodes", "MilkRefreshRuns", expectedPreview, isMaster = false)
+
+    private fun preview(
+        file: File,
+        table: String,
+        preserveExisting: Boolean
+    ): ReferencePreviewResult {
+        require(table == "MasterCodes" || table == "MilkCodes")
+        val incoming = readIncomingCodes(file)
+        val current = readCurrentCodes(session.database, table).keys
+        val incomingSet = incoming.toSet()
+        val added = incoming.filterNot(current::contains)
+        val removed = if (preserveExisting) emptyList() else current.filterNot(incomingSet::contains).sorted()
+        val unchanged = incoming.count(current::contains)
+        return ReferencePreviewResult(
+            currentCount = current.size,
+            incomingCount = incoming.size,
+            addedCodes = added,
+            removedCodes = removed,
+            unchangedCount = unchanged,
+            incomingCodes = incoming,
+            currentCodes = current,
+            preserveExisting = preserveExisting,
+            sourceFile = file.name
+        )
+    }
+
+    private fun commit(
+        file: File,
+        table: String,
+        logTable: String,
+        expectedPreview: ReferencePreviewResult,
+        isMaster: Boolean
+    ): ReferenceImportResult {
         require(table == "MasterCodes" || table == "MilkCodes")
         require(logTable == "MasterRefreshRuns" || logTable == "MilkRefreshRuns")
-        val incoming = reader.readReferenceCodes(file)
-            .map(CodeNormalizer::normalize)
-            .filter(String::isNotBlank)
-            .distinct()
-        check(incoming.isNotEmpty()) { "Reference workbook contains no usable product codes." }
+        val incoming = readIncomingCodes(file)
+        check(incoming.toSet() == expectedPreview.incomingCodes.toSet()) {
+            "تغير محتوى ملف المرجع بعد المعاينة؛ أعد المقارنة قبل الحفظ."
+        }
+        check(file.name == expectedPreview.sourceFile) {
+            "تم اختيار ملف مختلف عن الملف الذي تمت معاينته."
+        }
 
         val db = session.database
         val now = Instant.now().toString()
         var addedCount = 0
-        var existingCount = 0
+        var removedCount = 0
+        var retainedCount = 0
         var totalCount = 0
         db.beginTransaction()
         try {
             verifyBranch(db)
-            // Canonicalize older lowercase/space-padded values first. Keep the
-            // description of the surviving row and avoid duplicate logical codes.
-            canonicalizeExistingCodes(db, table)
-            val existing = readCodes(db, table)
-            existingCount = existing.size
-            val added = incoming.filterNot(existing::contains)
-            addedCount = added.size
+            val current = readCurrentCodes(db, table)
+            check(current.keys == expectedPreview.currentCodes) {
+                "تغيرت قائمة $table منذ المعاينة؛ أعد المقارنة قبل الحفظ."
+            }
 
-            added.forEach { code ->
+            val incomingMap = incoming.associateWith<String, String?> { null }
+            val finalCodes: Map<String, String?> = when {
+                isMaster -> incomingMap
+                expectedPreview.preserveExisting -> current.toMutableMap().apply { putAll(incomingMap) }
+                else -> incomingMap
+            }
+            addedCount = incoming.count { it !in current }
+            retainedCount = incoming.count { it in current }
+            removedCount = if (expectedPreview.preserveExisting) 0 else current.keys.count { it !in incomingMap }
+            db.delete(table, null, null)
+            finalCodes.toSortedMap().forEach { (code, description) ->
                 val values = ContentValues().apply {
                     put("Code", code)
-                    putNull("Description")
+                    if (description == null) putNull("Description") else put("Description", description)
                     put("UpdatedAt", now)
                 }
                 db.insertOrThrow(table, null, values)
             }
-            totalCount = db.rawQuery("SELECT COUNT(*) FROM $table", null).use {
-                check(it.moveToFirst())
-                it.getInt(0)
-            }
+            totalCount = finalCodes.size
+
             val log = ContentValues().apply {
                 put("RefreshedAt", now)
                 put("SourceFile", file.name)
                 if (isMaster) {
                     put("AddedCount", addedCount)
-                    put("RemovedCount", 0)
+                    put("RemovedCount", removedCount)
                     put("TotalCodes", totalCount)
                 } else {
                     put("TotalCodes", totalCount)
@@ -72,7 +121,32 @@ class AndroidReferenceManager(
         } finally {
             db.endTransaction()
         }
-        return ReferenceImportResult(totalCount, addedCount, existingCount, file.name)
+        return ReferenceImportResult(
+            totalCodes = totalCount,
+            addedCodes = addedCount,
+            retainedCodes = retainedCount,
+            sourceFile = file.name,
+            removedCodes = removedCount
+        )
+    }
+
+    private fun readIncomingCodes(file: File): List<String> =
+        reader.readReferenceCodes(file)
+            .map(CodeNormalizer::normalize)
+            .filter(String::isNotBlank)
+            .distinct()
+            .sorted()
+
+    private fun readCurrentCodes(db: SQLiteDatabase, table: String): LinkedHashMap<String, String?> {
+        require(table == "MasterCodes" || table == "MilkCodes")
+        return db.rawQuery("SELECT Code,Description FROM $table ORDER BY Code", null).use { cursor ->
+            linkedMapOf<String, String?>().apply {
+                while (cursor.moveToNext()) {
+                    val code = CodeNormalizer.normalize(cursor.getString(0))
+                    if (code.isNotBlank()) put(code, if (cursor.isNull(1)) null else cursor.getString(1))
+                }
+            }
+        }
     }
 
     private fun verifyBranch(db: SQLiteDatabase) {
@@ -81,35 +155,5 @@ class AndroidReferenceManager(
             it.getString(0)
         }
         check(branch.equals(session.branch, true)) { "Reference update rejected: branch mismatch." }
-    }
-
-    private fun readCodes(db: SQLiteDatabase, table: String): Set<String> =
-        db.rawQuery("SELECT Code FROM $table", null).use { cursor ->
-            buildSet { while (cursor.moveToNext()) add(CodeNormalizer.normalize(cursor.getString(0))) }
-        }
-
-    private fun canonicalizeExistingCodes(db: SQLiteDatabase, table: String) {
-        val original = db.rawQuery("SELECT Code FROM $table ORDER BY Code", null).use { cursor ->
-            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-        }
-        original.forEach { oldCode ->
-            val normalized = CodeNormalizer.normalize(oldCode)
-            if (normalized.isBlank()) {
-                db.delete(table, "Code=?", arrayOf(oldCode))
-            } else if (normalized != oldCode) {
-                val collision = db.rawQuery(
-                    "SELECT 1 FROM $table WHERE Code=? LIMIT 1",
-                    arrayOf(normalized)
-                ).use { it.moveToFirst() }
-                if (collision) {
-                    db.delete(table, "Code=?", arrayOf(oldCode))
-                } else {
-                    val values = ContentValues().apply { put("Code", normalized) }
-                    check(db.update(table, values, "Code=?", arrayOf(oldCode)) == 1) {
-                        "تعذر توحيد كود مرجعي قديم."
-                    }
-                }
-            }
-        }
     }
 }
