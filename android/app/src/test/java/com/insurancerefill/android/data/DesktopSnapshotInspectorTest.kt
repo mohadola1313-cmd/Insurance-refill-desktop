@@ -94,7 +94,7 @@ class DesktopSnapshotInspectorTest {
         includeOnlyMedicalDocumentsTable: Boolean = false
     ): File {
         val file = File(RuntimeEnvironment.getApplication().cacheDir, "snapshot-${System.nanoTime()}.db")
-        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        val db = SQLiteDatabase.openOrCreateDatabase(file.absolutePath, null)
         try {
             db.execSQL("CREATE TABLE Users(UserId TEXT PRIMARY KEY, Role TEXT, Approval TEXT, Branch TEXT)")
             db.execSQL("""CREATE TABLE PurchaseLines(
