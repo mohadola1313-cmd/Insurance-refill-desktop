@@ -2,7 +2,6 @@ package com.insurancerefill.android.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteConstraintException
 import java.io.File
 import java.security.MessageDigest
@@ -32,7 +31,8 @@ class BranchDatabaseRepository(
         check(!target.exists()) {
             "A local database already exists for branch $branch. Refusing to overwrite local data."
         }
-        check(target.parentFile?.mkdirs() != false) { "Could not create the private database directory." }
+        val parent = target.parentFile ?: error("Private database directory is unavailable.")
+        if (!parent.exists()) check(parent.mkdirs()) { "Could not create the private database directory." }
 
         val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
         try {
