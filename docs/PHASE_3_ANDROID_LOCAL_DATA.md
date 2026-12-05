@@ -43,12 +43,14 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 ## Implemented Phase 3 work
 
 - Android import domain records and the shared key/due-date rule implementation.
+- Desktop `.db.gz` package preparation with gzip CRC validation, compressed/expanded size limits, SHA-256 calculation, and raw SQLite signature checks. Raw source packages are never modified.
+- Native Import screen wired into bottom navigation: branch snapshot bootstrap/reopen, Master/Milk incremental refresh, sales workbook preview and explicit import confirmation.
 - Native XLSX reader for the first worksheet, shared strings, inline strings, formula cached values, Excel date/time serials, and numeric item-code zero masks. It reads sales columns by header and Master/Milk codes from column A.
 - Incremental Master and Milk reference refresh. Newly uploaded reference workbooks add unseen codes while retaining existing codes; Master refresh history records added/removed/total counts.
 - Import preview with accepted/rejected/milk-omitted counts and grouped rejection reasons.
 - Transactional sales import with Desktop-compatible purchase-line and invoice keys, same-key duplicate quantity/value merge, branch restriction, newer-upload requirement, invoice-level recalculation, milk/non-milk due-date rules, upload-time automatic completion, and import history.
 - Existing FollowUp Action, Notes, ModifiedStatus, ModifiedDueDate, Updated and UpdatedBy are preserved. PurchaseLineOverrides, legacy follow-up rows and saved prescriptions are not replaced or deleted.
-- Robolectric coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp preservation, upload-time completion, older/equal upload rejection, milk omission, branch mismatch and XLSX parsing/leading-zero preservation.
+- Robolectric coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp preservation, upload-time completion, older/equal upload rejection, milk omission, branch mismatch, atomic rollback, incremental Master merge, XLSX parsing/leading-zero preservation, and compressed snapshot preparation.
 
 ## Still required before Phase 3 closure
 
