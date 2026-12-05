@@ -87,10 +87,10 @@ class XlsxWorkbookReader {
     private fun firstSheetPath(zip: ZipFile): String {
         val workbook = zip.getEntry("xl/workbook.xml") ?: error("ملف XLSX غير صالح: workbook.xml مفقود.")
         val rels = zip.getEntry("xl/_rels/workbook.xml.rels") ?: error("ملف XLSX غير صالح: علاقات الأوراق مفقودة.")
-        val workbookXml = parseXml(zip.getInputStream(workbook)).firstOrNull { it.name == "sheet" }
+        val workbookXml = descendants(parseXml(zip.getInputStream(workbook))).firstOrNull { it.name == "sheet" }
             ?: error("لا توجد ورقة عمل في الملف.")
         val relationId = workbookXml.attributes["r:id"] ?: error("معرّف ورقة العمل مفقود.")
-        val relation = parseXml(zip.getInputStream(rels)).firstOrNull {
+        val relation = descendants(parseXml(zip.getInputStream(rels))).firstOrNull {
             it.name == "Relationship" && it.attributes["Id"] == relationId
         } ?: error("تعذر تحديد مسار ورقة العمل.")
         val target = relation.attributes["Target"] ?: error("مسار ورقة العمل فارغ.")
@@ -100,7 +100,7 @@ class XlsxWorkbookReader {
 
     private fun readSharedStrings(zip: ZipFile): List<String> {
         val entry = zip.getEntry("xl/sharedStrings.xml") ?: return emptyList()
-        return parseXml(zip.getInputStream(entry)).filter { it.name == "si" }.map { si ->
+        return descendants(parseXml(zip.getInputStream(entry))).filter { it.name == "si" }.map { si ->
             si.text
         }
     }
@@ -109,7 +109,7 @@ class XlsxWorkbookReader {
         val entry = zip.getEntry(path) ?: error("ورقة العمل غير موجودة: $path")
         val parsed = parseXml(zip.getInputStream(entry))
         val output = mutableListOf<List<String>>()
-        parsed.filter { it.name == "row" }.forEach { row ->
+        descendants(parsed).filter { it.name == "row" }.forEach { row ->
             val cells = row.children.filter { it.name == "c" }
             val maxIndex = cells.maxOfOrNull { columnIndex(it.attributes["r"].orEmpty()) } ?: -1
             val values = MutableList(maxIndex + 1) { "" }
@@ -136,6 +136,9 @@ class XlsxWorkbookReader {
         val text: String,
         val children: List<Node>
     )
+
+    private fun descendants(nodes: List<Node>): List<Node> =
+        nodes.flatMap { listOf(it) + descendants(it.children) }
 
     private fun parseXml(input: java.io.InputStream): List<Node> {
         input.use {
@@ -167,7 +170,10 @@ class XlsxWorkbookReader {
     private class MutableNode(val name: String, val attributes: Map<String, String>) {
         val text = StringBuilder()
         val children = mutableListOf<Node>()
-        fun freeze() = Node(name, attributes, text.toString(), children.toList())
+        fun freeze(): Node {
+            val childNodes = children.toList()
+            return Node(name, attributes, text.toString() + childNodes.joinToString("") { it.text }, childNodes)
+        }
     }
 
     private fun columnIndex(reference: String): Int {
