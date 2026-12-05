@@ -143,6 +143,7 @@ class XlsxWorkbookReader {
         return descendants(parseXml(zip.getInputStream(entry)))
             .filter { it.name == "si" }
             .map(::textContent)
+            .toList()
     }
 
     private fun readNumberFormats(zip: ZipFile): Map<Int, String> {
@@ -194,7 +195,7 @@ class XlsxWorkbookReader {
                 values[index] = value.trim()
             }
             values
-        }
+        }.toList()
     }
 
     private data class Node(
