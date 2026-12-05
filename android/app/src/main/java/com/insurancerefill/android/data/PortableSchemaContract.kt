@@ -1,14 +1,14 @@
 package com.insurancerefill.android.data
 
 /**
- * Portable schema contract for Windows Desktop 2.0.7 branch snapshots.
+ * Portable schema contract for Windows Desktop 2.0.8 branch snapshots. The 2.0.8 restore-collision fix changes restore behavior only; the portable SQLite schema and business-rule contract remain unchanged from 2.0.7.
  *
- * Desktop 2.0.7 leaves SQLite PRAGMA user_version at 0. Android therefore
+ * Desktop 2.0.8 leaves SQLite PRAGMA user_version at 0. Android therefore
  * verifies the complete structural contract and snapshot metadata instead
  * of inferring compatibility from user_version alone.
  */
 object PortableSchemaContract {
-    const val DESKTOP_VERSION = "2.0.7"
+    const val DESKTOP_VERSION = "2.0.8"
     const val SNAPSHOT_FORMAT_VERSION = "1"
     const val BUSINESS_RULE_CONTRACT_VERSION = "1.0.0"
     const val LEGACY_SQLITE_USER_VERSION = 0
@@ -17,7 +17,7 @@ object PortableSchemaContract {
 
     data class TableContract(val name: String, val requiredColumns: Set<String>)
 
-    // Kept in sync with Database.InitializeAsync in Desktop 2.0.7.
+    // Kept in sync with Database.InitializeAsync in Desktop 2.0.8.
     // These are the canonical table and column names, not a guessed Android schema.
     val requiredTables = listOf(
         TableContract("Users", setOf(
