@@ -274,17 +274,20 @@ public sealed class GoogleDriveCentralReferenceSyncService
         if (existing is not null)
         {
             if (string.Equals(existing.Role, role, StringComparison.OrdinalIgnoreCase)) return;
-            await drive.Permissions.Update(new Google.Apis.Drive.v3.Data.Permission { Role = role }, folderId, existing.Id)
-                .ExecuteAsync(ct);
+            var update = drive.Permissions.Update(new Google.Apis.Drive.v3.Data.Permission { Role = role }, folderId, existing.Id);
+            update.Fields = "id,type,emailAddress,role";
+            await update.ExecuteAsync(ct);
             return;
         }
 
-        await drive.Permissions.Create(new Google.Apis.Drive.v3.Data.Permission
+        var create = drive.Permissions.Create(new Google.Apis.Drive.v3.Data.Permission
         {
             Type = "user",
             Role = role,
             EmailAddress = email
-        }, folderId).ExecuteAsync(ct);
+        }, folderId);
+        create.Fields = "id,type,emailAddress,role";
+        await create.ExecuteAsync(ct);
     }
 
     private static async Task RevokePermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
@@ -325,12 +328,14 @@ public sealed class GoogleDriveCentralReferenceSyncService
             EnsureFolderOwner(existing, AdminEmail);
             return existing.Id;
         }
-        var created = await drive.Files.Create(new DriveFile
+        var create = drive.Files.Create(new DriveFile
         {
             Name = name,
             MimeType = "application/vnd.google-apps.folder",
             Parents = [rootId]
-        }).ExecuteAsync(ct);
+        });
+        create.Fields = "id,name,mimeType,parents";
+        var created = await create.ExecuteAsync(ct);
         return created.Id ?? throw new InvalidOperationException("Google Drive did not create the branch snapshot folder.");
     }
 
@@ -432,9 +437,14 @@ public sealed class GoogleDriveCentralReferenceSyncService
         });
     }
 
-    private static async Task<string> GetSignedInEmailAsync(DriveService drive, CancellationToken ct) =>
-        (await drive.About.Get().ExecuteAsync(ct)).User?.EmailAddress?.Trim()
-        ?? throw new UnauthorizedAccessException("Google Drive did not return the authenticated account email.");
+    private static async Task<string> GetSignedInEmailAsync(DriveService drive, CancellationToken ct)
+    {
+        var request = drive.About.Get();
+        request.Fields = "user(emailAddress)";
+        var about = await request.ExecuteAsync(ct);
+        return about.User?.EmailAddress?.Trim()
+            ?? throw new UnauthorizedAccessException("Google Drive did not return the authenticated account email.");
+    }
 
     private static void EnsureAdmin(string email)
     {
@@ -451,11 +461,13 @@ public sealed class GoogleDriveCentralReferenceSyncService
             return folder.Id!;
         }
 
-        var created = await drive.Files.Create(new DriveFile
+        var create = drive.Files.Create(new DriveFile
         {
             Name = CentralFolderName,
             MimeType = "application/vnd.google-apps.folder"
-        }).ExecuteAsync(ct);
+        });
+        create.Fields = "id,name,mimeType,owners(emailAddress)";
+        var created = await create.ExecuteAsync(ct);
         if (string.IsNullOrWhiteSpace(created.Id))
             throw new InvalidOperationException("Google Drive did not return the central folder ID.");
         return created.Id;
@@ -465,7 +477,9 @@ public sealed class GoogleDriveCentralReferenceSyncService
     {
         var folder = await FindFolderByNameAsync(drive, ct)
             ?? throw new DirectoryNotFoundException($"The Admin-owned folder '{CentralFolderName}' was not found. Ask Admin to create it and share it with this branch as Viewer.");
-        var about = await drive.About.Get().ExecuteAsync(ct);
+        var aboutRequest = drive.About.Get();
+        aboutRequest.Fields = "user(emailAddress)";
+        var about = await aboutRequest.ExecuteAsync(ct);
         var email = about.User?.EmailAddress?.Trim() ?? "";
         EnsureFolderOwner(folder, AdminEmail);
         if (string.Equals(email, AdminEmail, StringComparison.OrdinalIgnoreCase))
