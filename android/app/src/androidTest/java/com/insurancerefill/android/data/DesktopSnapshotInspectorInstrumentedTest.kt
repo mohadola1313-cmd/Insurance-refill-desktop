@@ -145,7 +145,7 @@ class DesktopSnapshotInspectorTest {
         includeCrossBranchMetadata: Boolean = false
     ): File {
         val file = File(context.cacheDir, "snapshot-${System.nanoTime()}.db")
-        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        val db = SQLiteDatabase.openOrCreateDatabase(file.absolutePath, null)
         try {
             createContractTables(db)
             if (includeCrossBranchMetadata) {
