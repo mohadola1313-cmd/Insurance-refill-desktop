@@ -8,7 +8,8 @@ Native Android client built with Kotlin and Jetpack Compose. This is an independ
 - Arabic-first RTL dashboard shell and Material 3 bottom navigation.
 - Explore, Follow-up and Settings are placeholders.
 - No production authentication, writable SQLite repository, Google Drive integration, branch-session lock, import, scanner or production workflow is connected yet.
-- Phase 2 adds a read-only Desktop snapshot inspector and real Desktop-generated SQLite compatibility fixtures; no live branch data is opened or modified.
+- Phase 2 read-only foundation passed CI: Desktop-generated clean and clean-medical fixtures are accepted, tampered cross-branch medical data and unreviewed SQLite versions are rejected, and instrumentation tests compile.
+- Debug APK 0.1.0 built and its v2 signature and SHA-256 were verified. Emulator execution remains a later milestone; no live branch data is opened or modified.
 
 ## Phase 1 — Desktop parity audit
 
