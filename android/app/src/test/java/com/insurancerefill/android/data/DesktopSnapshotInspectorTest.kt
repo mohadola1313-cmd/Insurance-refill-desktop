@@ -22,7 +22,7 @@ class DesktopSnapshotInspectorTest {
         val file = createSnapshot()
         val before = sha256(file)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertEquals("Inspector result: ${result.compatibility}; ${result.message}; tables=${result.tablesFound}", SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
         assertTrue(result.canRead)
         assertFalse(result.canWrite)
         assertEquals(before, sha256(file))
@@ -32,7 +32,7 @@ class DesktopSnapshotInspectorTest {
     fun acceptsSnapshotGeneratedByDesktop207Services() {
         val file = copyClasspathFixture("desktop-2.0.7-p0661.db")
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertEquals("Desktop fixture rejected: ${result.compatibility}; ${result.message}", SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
         assertTrue(result.canRead)
         assertFalse(result.canWrite)
     }
@@ -41,7 +41,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsDesktopGeneratedSnapshotContainingCrossBranchMedicalDocuments() {
         val file = copyClasspathFixture("desktop-2.0.7-medical-leak.db")
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("MedicalDocuments"))
     }
 
@@ -49,7 +49,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsSnapshotForDifferentBranch() {
         val file = createSnapshot(metadataBranch = "P0806")
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertFalse(result.canRead)
     }
 
@@ -57,7 +57,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsPurchaseRowsFromAnotherBranch() {
         val file = createSnapshot(includeForeignPurchaseLine = true)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("PurchaseLines"))
     }
 
@@ -65,7 +65,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsUserRowsInsideBranchSnapshot() {
         val file = createSnapshot(includeUser = true)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("user records"))
     }
 
@@ -73,7 +73,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsOrphanPurchaseLineOverride() {
         val file = createSnapshot(includeOrphanOverride = true)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("orphan purchase-line overrides"))
     }
 
@@ -81,7 +81,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsOrphanSavedPrescriptionLine() {
         val file = createSnapshot(includeOrphanPrescriptionLine = true)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("orphan saved-prescription lines"))
     }
 
@@ -89,7 +89,7 @@ class DesktopSnapshotInspectorTest {
     fun rejectsPartialMedicalDocumentSchema() {
         val file = createSnapshot(includeOnlyMedicalDocumentsTable = true)
         val result = DesktopSnapshotInspector().inspect(file, branch)
-        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertEquals("Unexpected compatibility: ${result.compatibility}; ${result.message}", SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertTrue(result.message.contains("Medical document tables are incomplete"))
     }
 
@@ -161,10 +161,17 @@ class DesktopSnapshotInspectorTest {
             "BranchCloudSnapshotState" to "Branch",
             "BranchSnapshotMetadata" to "Id"
         )
+        val integerPrimaryKeyTables = setOf(
+            "ImportRuns", "MasterRefreshRuns", "MilkRefreshRuns",
+            "LegacyMigrationRuns", "SavedPrescriptionLines",
+            "CentralReferenceState", "BranchSnapshotMetadata"
+        )
         for (contract in PortableSchemaContract.requiredTables) {
             val primaryKey = primaryKeys.getValue(contract.name)
             val definitions = contract.requiredColumns.sorted().map { column ->
-                val type = if (column == "Id" || column == "SourceRowNumber") "INTEGER" else "TEXT"
+                val type = if (column == "SourceRowNumber" ||
+                    (column == "Id" && contract.name in integerPrimaryKeyTables)
+                ) "INTEGER" else "TEXT"
                 if (column == primaryKey) "$column $type PRIMARY KEY" else "$column $type"
             }
             db.execSQL("CREATE TABLE ${contract.name}(${definitions.joinToString(",")})")
