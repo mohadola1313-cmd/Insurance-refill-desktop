@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 var outputPath = args.Length > 0
     ? Path.GetFullPath(args[0])
     : throw new ArgumentException("Output .gz path is required.");
+var includeMedicalLeak = args.Contains("--include-medical-leak", StringComparer.OrdinalIgnoreCase);
 const string branch = "P0661";
 
 var root = Path.Combine(Path.GetTempPath(), "InsuranceRefill-AndroidFixture-" + Guid.NewGuid().ToString("N"));
@@ -72,6 +73,44 @@ try
             VALUES('fixture-prescription-001','FIXTURE-ITEM-001','Synthetic fixture item',2,0);
             """);
 
+        await transaction.CommitAsync();
+    }
+
+    if (includeMedicalLeak)
+    {
+        var medicalDocuments = new MedicalDocumentsService(database);
+        await medicalDocuments.InitializeAsync();
+        await using var connection = await database.OpenAsync();
+        await using var transaction = connection.BeginTransaction();
+        foreach (var item in new[]
+        {
+            (Id: "11111111111141118111111111111111", Branch: "P0661"),
+            (Id: "22222222222242228222222222222222", Branch: "P0806")
+        })
+        {
+            await using var document = connection.CreateCommand();
+            document.Transaction = transaction;
+            document.CommandText = """
+                INSERT INTO MedicalDocuments(
+                    DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,
+                    MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus
+                ) VALUES($id,$branch,'fixture-member','Other','synthetic.pdf','/synthetic/fixture.pdf',
+                    'application/pdf',10,'synthetic-hash','2026-12-01T10:00:00Z','fixture',NULL,'Pending');
+                """;
+            document.Parameters.AddWithValue("$id", item.Id);
+            document.Parameters.AddWithValue("$branch", item.Branch);
+            await document.ExecuteNonQueryAsync();
+
+            await using var queue = connection.CreateCommand();
+            queue.Transaction = transaction;
+            queue.CommandText = """
+                INSERT INTO MedicalDocumentSyncQueue(QueueID,DocumentID,Operation,CreatedAt)
+                VALUES($queue,$id,'Upload','2026-12-01T10:00:00Z');
+                """;
+            queue.Parameters.AddWithValue("$queue", "queue-" + item.Id);
+            queue.Parameters.AddWithValue("$id", item.Id);
+            await queue.ExecuteNonQueryAsync();
+        }
         await transaction.CommitAsync();
     }
 
