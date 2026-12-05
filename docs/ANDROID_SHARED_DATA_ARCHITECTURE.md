@@ -52,9 +52,17 @@ The lock protocol must include:
 - Lock release only after cloud read-back verification.
 - Safe recovery when a client crashes during upload or after upload but before lock release.
 
-## Snapshot security blocker
+## Snapshot security gate
 
-The Desktop 2.0.7 snapshot sanitizer/validator does not currently include the optional `MedicalDocuments` and `MedicalDocumentSyncQueue` tables created by the medical-document service. Android cloud synchronization must remain disabled until a test proves that a branch snapshot contains no medical-document rows belonging to another branch.
+The Android fixture generator exposed that the first medical-document isolation patch still allowed a foreign-branch row into the compressed snapshot. PR #9 corrected the Desktop path on `feature/google-drive-only-no-firebase`:
+
+- Branch comparisons are normalized (trimmed and case-insensitive).
+- The medical tables must exist as a pair or snapshot creation fails.
+- Queue rows must resolve to documents owned by the requested branch.
+- The sanitizer verifies zero foreign medical rows and queue orphans before packaging.
+- The sanitization transaction is disposed before WAL checkpointing; a busy checkpoint or failure to switch to DELETE journal mode aborts packaging.
+
+PR #9 was merged as `30a996a81877403907159335abb3a2aa14f8142a`. Its full Desktop restore/build/Core-test CI passed. Android's synthetic Desktop fixture generator now passes its post-sanitization check on the Android branch. Android cloud synchronization remains disabled until the complete Android compatibility suite passes and cross-device file-path behavior is separately validated.
 
 ## Delivery phases
 
@@ -100,19 +108,18 @@ A synthetic fixture generator now calls the actual Desktop Database.InitializeAs
 
 The Android inspector additionally rejects cross-branch rows in BranchDriveBackupState and BranchCloudSnapshotState when those tables exist. These tables are not needed by the read-only data viewer, but their branch identifiers and Drive metadata must not leak across branch snapshots.
 
-### Medical-document isolation finding
+### Medical-document isolation finding and correction
 
-MedicalDocumentsService.InitializeAsync creates MedicalDocuments and MedicalDocumentSyncQueue in the same local SQLite database. BranchCloudSnapshotService.SanitizeSnapshotDatabaseAsync currently does not filter either table. Therefore a Desktop-generated snapshot can retain medical documents from other branches. The Android inspector rejects such a snapshot rather than exposing the records.
+The first Android fixture run demonstrated that a P0661 Desktop snapshot still contained a P0806 medical document. The Android-side fixture generator now asserts that the real Desktop sanitizer has removed every foreign-branch row before it creates a deliberately tampered package.
 
-CI now generates two synthetic Desktop packages:
-- A clean branch package, which Android must accept read-only.
-- A package containing synthetic medical-document rows for branches P0661 and P0806, which Android must reject for P0661.
+PR #9 corrected the sanitizer and was merged into `feature/google-drive-only-no-firebase`. Its PR CI passed full Desktop restore, Release build and Core tests. The post-merge Desktop build also passed restore/build/Core tests; installer packaging was still running at the last check. No release was published: the manual-only pre-release and public release steps were skipped on the push event.
 
-This is a proven Desktop snapshot-sanitization gap, not a reason to weaken Android validation. No Desktop source has been changed. Medical-document cloud snapshot synchronization remains blocked until the Desktop sanitizer is corrected and cross-branch tests pass under explicit Desktop-change approval.
+The Android branch now carries the same verified `BranchCloudSnapshotService` implementation for its synthetic fixture generator. The generator step passed on the Android CI run, including the check that the sanitized P0661 package has no P0806 medical row. It then generates a separate deliberately tampered package so Android must reject it.
 
 ### Remaining Phase 2 work
 
-- Confirm the latest CI run passes the .NET fixture generator and all Robolectric SQLite inspector tests.
-- Validate every table/column needed for actual Android repository reads, not just the initial inspection subset.
-- Add versioned, non-destructive migration tests against Desktop-generated databases.
-- Test recovery and two-branch isolation before enabling any writes or Drive synchronization.
+- Finish Robolectric tests against the actual Desktop-generated SQLite fixtures.
+- Confirm the Android SQLite inspector instrumentation tests compile.
+- Confirm APK build, signature verification and SHA-256 artifact generation.
+- Validate any future migration only after its source/target schema and non-destructive behavior are explicitly tested.
+- Keep writes, Drive synchronization and medical-document synchronization disabled until the repository, path portability and branch-session protocol are implemented and tested.
