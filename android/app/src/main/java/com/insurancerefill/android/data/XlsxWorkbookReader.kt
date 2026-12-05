@@ -24,6 +24,12 @@ class XlsxWorkbookReader {
         private const val MAX_ZIP_ENTRIES = 2048
         private const val MAX_XML_NODES = 1_000_000
         private const val MAX_XML_DEPTH = 128
+        private const val MAX_ROWS = 250_000
+        private const val MAX_COLUMNS = 512
+        private const val MAX_CELLS = 3_000_000
+        private const val MAX_SHARED_STRINGS = 500_000
+        private const val MAX_SHARED_TEXT_CHARS = 32 * 1024 * 1024
+        private const val MAX_CELL_TEXT_CHARS = 100_000
     }
 
     fun readSales(file: File): WorkbookReadResult {
@@ -173,10 +179,45 @@ class XlsxWorkbookReader {
 
     private fun readSharedStrings(zip: ZipFile): List<String> {
         val entry = zip.getEntry("xl/sharedStrings.xml") ?: return emptyList()
-        return descendants(parseXml(zip.getInputStream(entry)))
-            .filter { it.name == "si" }
-            .map(::textContent)
-            .toList()
+        zip.getInputStream(entry).use { input ->
+            val parser = newXmlParser(input)
+            val result = ArrayList<String>()
+            val value = StringBuilder()
+            var insideItem = false
+            var insideText = false
+            var totalTextChars = 0
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    XmlPullParser.START_TAG -> when (parser.name) {
+                        "si" -> {
+                            insideItem = true
+                            value.setLength(0)
+                        }
+                        "t" -> if (insideItem) insideText = true
+                    }
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> if (insideItem && insideText) {
+                        value.append(parser.text)
+                        require(value.length <= MAX_CELL_TEXT_CHARS) {
+                            "أحد النصوص داخل ملف Excel يتجاوز الحد الآمن."
+                        }
+                    }
+                    XmlPullParser.END_TAG -> when (parser.name) {
+                        "t" -> insideText = false
+                        "si" -> if (insideItem) {
+                            totalTextChars += value.length
+                            require(result.size < MAX_SHARED_STRINGS && totalTextChars <= MAX_SHARED_TEXT_CHARS) {
+                                "قائمة النصوص المشتركة في Excel تتجاوز الحد الآمن."
+                            }
+                            result += value.toString()
+                            insideItem = false
+                        }
+                    }
+                }
+                event = parser.nextToken()
+            }
+            return result
+        }
     }
 
     private fun readNumberFormats(zip: ZipFile): Map<Int, String> {
@@ -209,26 +250,78 @@ class XlsxWorkbookReader {
         numberFormats: Map<Int, String>
     ): List<List<String>> {
         val entry = zip.getEntry(path) ?: error("ورقة العمل غير موجودة: $path")
-        val root = parseXml(zip.getInputStream(entry))
-        val rows = descendants(root).filter { it.name == "row" }
-        return rows.map { row ->
-            val cells = row.children.filter { it.name == "c" }
-            val maxIndex = cells.maxOfOrNull { columnIndex(it.attributes["r"].orEmpty()) } ?: -1
-            val values = MutableList(maxIndex + 1) { "" }
-            cells.forEach { cell ->
-                val index = columnIndex(cell.attributes["r"].orEmpty())
-                if (index < 0) return@forEach
-                val raw = cell.children.firstOrNull { it.name == "v" }?.let(::textContent).orEmpty()
-                val value = when (cell.attributes["t"]) {
-                    "s" -> shared.getOrNull(raw.toIntOrNull() ?: -1).orEmpty()
-                    "inlineStr" -> cell.children.firstOrNull { it.name == "is" }?.let(::textContent).orEmpty()
-                    "b" -> if (raw == "1") "TRUE" else "FALSE"
-                    else -> applyZeroMask(raw, numberFormats[cell.attributes["s"]?.toIntOrNull()])
+        zip.getInputStream(entry).use { input ->
+            val parser = newXmlParser(input)
+            val result = ArrayList<List<String>>()
+            var rowValues: MutableMap<Int, String>? = null
+            var cellIndex = -1
+            var cellType = ""
+            var cellStyle: Int? = null
+            var captureValue = false
+            var captureInlineText = false
+            var cellText = StringBuilder()
+            var cellCount = 0
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    XmlPullParser.START_TAG -> when (parser.name) {
+                        "row" -> {
+                            require(rowValues == null) { "بنية ورقة Excel غير صالحة: صف متداخل." }
+                            rowValues = linkedMapOf()
+                        }
+                        "c" -> if (rowValues != null) {
+                            cellIndex = columnIndex(parser.getAttributeValue(null, "r").orEmpty())
+                            cellType = parser.getAttributeValue(null, "t").orEmpty()
+                            cellStyle = parser.getAttributeValue(null, "s")?.toIntOrNull()
+                            cellText = StringBuilder()
+                            cellCount++
+                            require(cellCount <= MAX_CELLS) { "عدد خلايا Excel يتجاوز الحد الآمن." }
+                            require(cellIndex in 0 until MAX_COLUMNS) {
+                                "ورقة Excel تحتوي على عمود يتجاوز الحد المسموح."
+                            }
+                        }
+                        "v" -> if (cellIndex >= 0) captureValue = true
+                        "t" -> if (cellIndex >= 0 && cellType == "inlineStr") captureInlineText = true
+                    }
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> if (captureValue || captureInlineText) {
+                        cellText.append(parser.text)
+                        require(cellText.length <= MAX_CELL_TEXT_CHARS) {
+                            "إحدى خلايا Excel تتجاوز الحد الآمن للنص."
+                        }
+                    }
+                    XmlPullParser.END_TAG -> when (parser.name) {
+                        "v" -> captureValue = false
+                        "t" -> captureInlineText = false
+                        "c" -> if (cellIndex >= 0) {
+                            val raw = cellText.toString()
+                            val value = when (cellType) {
+                                "s" -> shared.getOrNull(raw.toIntOrNull() ?: -1).orEmpty()
+                                "inlineStr" -> raw
+                                "b" -> if (raw == "1") "TRUE" else "FALSE"
+                                else -> applyZeroMask(raw, numberFormats[cellStyle])
+                            }
+                            rowValues?.set(cellIndex, value.trim())
+                            cellIndex = -1
+                            cellType = ""
+                            cellStyle = null
+                            captureValue = false
+                            captureInlineText = false
+                        }
+                        "row" -> {
+                            val current = rowValues ?: error("بنية ورقة Excel غير صالحة: نهاية صف دون بداية.")
+                            val maxIndex = current.keys.maxOrNull() ?: -1
+                            val values = MutableList(maxIndex + 1) { "" }
+                            current.forEach { (index, value) -> values[index] = value }
+                            result += values
+                            require(result.size <= MAX_ROWS) { "عدد صفوف Excel يتجاوز الحد الآمن (250,000)." }
+                            rowValues = null
+                        }
+                    }
                 }
-                values[index] = value.trim()
+                event = parser.nextToken()
             }
-            values
-        }.toList()
+            return result
+        }
     }
 
     private data class Node(
@@ -238,11 +331,16 @@ class XlsxWorkbookReader {
         val children: List<Node>
     )
 
+    private fun newXmlParser(input: InputStream): XmlPullParser {
+        val parser = XmlPullParserFactory.newInstance().newPullParser()
+        runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+        parser.setInput(input, "UTF-8")
+        return parser
+    }
+
     private fun parseXml(input: InputStream): Node {
         input.use {
-            val parser = XmlPullParserFactory.newInstance().newPullParser()
-            runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
-            parser.setInput(it, "UTF-8")
+            val parser = newXmlParser(it)
             val stack = ArrayDeque<MutableNode>()
             var root: Node? = null
             var event = parser.eventType
