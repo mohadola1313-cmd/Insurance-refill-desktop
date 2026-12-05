@@ -194,6 +194,43 @@ class BranchDatabaseSession internal constructor(
         }
     }
 
+    /** Manual override wins over the automatically calculated purchase-line status. */
+    fun effectivePurchaseLineStatus(purchaseLineKey: String): String? =
+        database.rawQuery(
+            """SELECT COALESCE(NULLIF(o.ModifiedStatus,''), p.AutoStatus)
+               FROM PurchaseLines p
+               LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+               WHERE p.PurchaseLineKey=? AND p.Branch=? COLLATE NOCASE LIMIT 1""",
+            arrayOf(purchaseLineKey, branch)
+        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+
+    /** Modified due date takes precedence over the calculated invoice due date. */
+    fun effectivePurchaseLineDueDate(purchaseLineKey: String): String? =
+        database.rawQuery(
+            """SELECT COALESCE(NULLIF(o.ModifiedDueDate,''), NULLIF(p.CalculatedDueDate,''))
+               FROM PurchaseLines p
+               LEFT JOIN PurchaseLineOverrides o ON o.PurchaseLineKey=p.PurchaseLineKey
+               WHERE p.PurchaseLineKey=? AND p.Branch=? COLLATE NOCASE LIMIT 1""",
+            arrayOf(purchaseLineKey, branch)
+        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+
+    /** Follow Up manual status is authoritative for the invoice card. */
+    fun effectiveFollowUpStatus(invoiceKey: String): String? =
+        database.rawQuery(
+            """SELECT COALESCE(NULLIF(ModifiedStatus,''), AutoStatus)
+               FROM FollowUp WHERE InvoiceKey=? AND Branch=? COLLATE NOCASE LIMIT 1""",
+            arrayOf(invoiceKey, branch)
+        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+
+    fun effectiveFollowUpDueDate(invoiceKey: String): String? =
+        database.rawQuery(
+            """SELECT COALESCE(NULLIF(f.ModifiedDueDate,''),
+                 (SELECT MAX(NULLIF(p.CalculatedDueDate,'')) FROM PurchaseLines p
+                  WHERE p.InvoiceKey=f.InvoiceKey AND p.Branch=f.Branch COLLATE NOCASE))
+               FROM FollowUp f WHERE f.InvoiceKey=? AND f.Branch=? COLLATE NOCASE LIMIT 1""",
+            arrayOf(invoiceKey, branch)
+        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+
     private fun verifyBranchMetadata() {
         val metadataBranch = database.rawQuery(
             "SELECT Branch FROM BranchSnapshotMetadata WHERE Id = 1 LIMIT 1;",
