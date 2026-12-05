@@ -135,6 +135,26 @@ class DesktopSnapshotInspector {
             if (count != 0L) errors += "$table contains $count rows belonging to another branch."
         }
 
+        // These metadata tables can carry branch identifiers and Drive account metadata.
+        // They are not required for reading purchase data, but must not leak other branches.
+        for (table in listOf("BranchDriveBackupState", "BranchCloudSnapshotState")) {
+            if (tableExists(db, table)) {
+                val columns = tableColumns(db, table)
+                if (columns.none { it.equals("Branch", true) }) {
+                    errors += "$table has no Branch column; branch isolation cannot be proven."
+                } else {
+                    val otherBranches = scalar(
+                        db,
+                        "SELECT COUNT(*) FROM ${quoteIdentifier(table)} WHERE Branch <> ? COLLATE NOCASE;",
+                        arrayOf(branch)
+                    )?.toLongOrNull()
+                    if (otherBranches == null || otherBranches != 0L) {
+                        errors += "$table contains rows outside the requested branch or could not be checked."
+                    }
+                }
+            }
+        }
+
         val users = scalar(db, "SELECT COUNT(*) FROM Users;")?.toLongOrNull()
             ?: return listOf("Could not validate user isolation.")
         if (users != 0L) errors += "Branch snapshot contains $users user records."
