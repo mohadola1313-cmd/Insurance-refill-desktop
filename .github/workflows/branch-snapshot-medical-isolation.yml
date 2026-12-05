@@ -16,9 +16,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Restore core test project
-        run: dotnet restore tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj
-      - name: Build core test project
-        run: dotnet build tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj --configuration Release --no-restore
+      - name: Restore full Desktop solution
+        run: dotnet restore InsuranceRefill.Desktop.sln
+      - name: Build full Desktop solution
+        run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
       - name: Run all core tests including branch medical isolation
         run: dotnet test tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal"
