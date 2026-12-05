@@ -26,7 +26,7 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Generate sanitized snapshot using Desktop 2.0.7 services
         run: |
-          mkdir -p /tmp/desktop-snapshot-fixture android/app/src/test/resources
+          mkdir -p /tmp/desktop-snapshot-fixture android/app/src/androidTest/assets
           dotnet run --project tools/AndroidSnapshotFixtureGenerator/AndroidSnapshotFixtureGenerator.csproj --configuration Release -- /tmp/desktop-snapshot-fixture/snapshot.db.gz
           dotnet run --project tools/AndroidSnapshotFixtureGenerator/AndroidSnapshotFixtureGenerator.csproj --configuration Release -- /tmp/desktop-snapshot-fixture/medical-leak.db.gz --include-medical-leak
           gzip -dc /tmp/desktop-snapshot-fixture/snapshot.db.gz > android/app/src/test/resources/desktop-2.0.7-p0661.db
@@ -49,6 +49,8 @@ jobs:
           gradle-version: '8.9'
       - name: Run Android unit tests
         run: gradle -p android testDebugUnitTest
+      - name: Compile Android SQLite instrumentation tests
+        run: gradle -p android assembleDebugAndroidTest
       - name: Assemble debug APK
         run: gradle -p android assembleDebug
       - name: Verify APK signature and package metadata
@@ -65,6 +67,13 @@ jobs:
             /tmp/desktop-snapshot-fixture/snapshot.db.gz.sha256
             /tmp/desktop-snapshot-fixture/medical-leak.db.gz
             /tmp/desktop-snapshot-fixture/medical-leak.db.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Android instrumentation test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: insurance-refill-android-instrumentation-tests
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 7
       - name: Upload debug APK
