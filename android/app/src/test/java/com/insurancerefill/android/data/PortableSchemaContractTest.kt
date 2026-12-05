@@ -17,15 +17,14 @@ class PortableSchemaContractTest {
     @Test
     fun requiredTablesCoverOperationalBranchData() {
         val names = PortableSchemaContract.requiredTables.map { it.name }.toSet()
-        assertTrue(names.containsAll(setOf(
-            "PurchaseLines",
-            "PurchaseLineOverrides",
-            "FollowUp",
-            "LegacyFollowUpRows",
-            "SavedPrescriptions",
-            "SavedPrescriptionLines",
-            "BranchSnapshotMetadata"
-        )))
+        assertEquals(setOf(
+            "Users", "MasterCodes", "MilkCodes", "PurchaseLines", "PurchaseLineOverrides",
+            "ImportRuns", "MasterRefreshRuns", "MilkRefreshRuns", "FollowUp",
+            "LegacyFollowUpRows", "LegacyMigrationRuns", "SavedPrescriptions",
+            "SavedPrescriptionLines", "CentralReferenceState", "BranchDriveBackupState",
+            "BranchCloudSnapshotState", "BranchSnapshotMetadata"
+        ), names)
+        assertEquals(setOf("MedicalDocuments", "MedicalDocumentSyncQueue"), PortableSchemaContract.optionalPairedTables)
     }
 
     @Test
