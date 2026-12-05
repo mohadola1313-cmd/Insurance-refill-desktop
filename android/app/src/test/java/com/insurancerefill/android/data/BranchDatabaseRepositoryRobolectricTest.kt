@@ -30,8 +30,19 @@ class BranchDatabaseRepositoryRobolectricTest {
             it.upsertPurchaseLine(sampleLine())
             assertEquals(before + 1, it.purchaseLineCount())
             assertEquals(1L, it.invoiceLineCount("member-test|2026-12-01 10:00:00|P0661"))
+            it.database.execSQL(
+                "UPDATE PurchaseLines SET AutoStatus='Complete' WHERE PurchaseLineKey=?",
+                arrayOf(sampleLine().purchaseLineKey)
+            )
             it.upsertPurchaseLine(sampleLine(description = "Updated description"))
             assertEquals(before + 1, it.purchaseLineCount())
+            it.database.rawQuery(
+                "SELECT AutoStatus FROM PurchaseLines WHERE PurchaseLineKey=?",
+                arrayOf(sampleLine().purchaseLineKey)
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Complete", cursor.getString(0))
+            }
             assertTrue(it.databaseFile.canonicalPath.startsWith(app.getDatabasePath("placeholder").parentFile!!.canonicalPath))
         }
 
