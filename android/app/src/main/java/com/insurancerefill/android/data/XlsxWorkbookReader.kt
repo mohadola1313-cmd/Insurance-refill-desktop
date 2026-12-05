@@ -21,8 +21,9 @@ class XlsxWorkbookReader {
         require(file.isFile && file.length() > 0) { "ملف Excel غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
             val shared = readSharedStrings(zip)
+            val numberFormats = readNumberFormats(zip)
             val sheetPath = firstSheetPath(zip)
-            val rows = readSheet(zip, sheetPath, shared)
+            val rows = readSheet(zip, sheetPath, shared, numberFormats)
             require(rows.isNotEmpty()) { "ورقة العمل فارغة." }
 
             val headerMap = rows.first().mapIndexedNotNull { index, value ->
@@ -95,7 +96,8 @@ class XlsxWorkbookReader {
         require(file.isFile && file.length() > 0) { "ملف المرجع غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
             val shared = readSharedStrings(zip)
-            val rows = readSheet(zip, firstSheetPath(zip), shared)
+            val numberFormats = readNumberFormats(zip)
+            val rows = readSheet(zip, firstSheetPath(zip), shared, numberFormats)
             val headerNames = setOf(
                 "CODE", "ITEMCODE", "PRODUCTCODE", "MATERIALCODE", "SKU",
                 "MILKCODE", "MILKCODES", "MILKITEMCODE", "MILKPRODUCTCODE"
@@ -143,7 +145,35 @@ class XlsxWorkbookReader {
             .map(::textContent)
     }
 
-    private fun readSheet(zip: ZipFile, path: String, shared: List<String>): List<List<String>> {
+    private fun readNumberFormats(zip: ZipFile): Map<Int, String> {
+        val entry = zip.getEntry("xl/styles.xml") ?: return emptyMap()
+        val root = parseXml(zip.getInputStream(entry))
+        val customFormats = descendants(root).filter { it.name == "numFmt" }.mapNotNull { node ->
+            val id = node.attributes["numFmtId"]?.toIntOrNull() ?: return@mapNotNull null
+            val format = node.attributes["formatCode"] ?: return@mapNotNull null
+            id to format
+        }.toMap()
+        val builtInFormats = mapOf(
+            1 to "0", 2 to "0.00", 9 to "0%", 10 to "0.00%",
+            14 to "mm-dd-yy", 15 to "d-mmm-yy", 16 to "d-mmm",
+            17 to "mmm-yy", 18 to "h:mm AM/PM", 19 to "h:mm:ss AM/PM",
+            20 to "h:mm", 21 to "h:mm:ss", 22 to "m/d/yy h:mm"
+        )
+        val xfs = descendants(root).firstOrNull { it.name == "cellXfs" }?.children
+            ?.filter { it.name == "xf" }.orEmpty()
+        return xfs.mapIndexedNotNull { styleIndex, xf ->
+            val id = xf.attributes["numFmtId"]?.toIntOrNull() ?: 0
+            val format = customFormats[id] ?: builtInFormats[id]
+            if (format == null) null else styleIndex to format
+        }.toMap()
+    }
+
+    private fun readSheet(
+        zip: ZipFile,
+        path: String,
+        shared: List<String>,
+        numberFormats: Map<Int, String>
+    ): List<List<String>> {
         val entry = zip.getEntry(path) ?: error("ورقة العمل غير موجودة: $path")
         val root = parseXml(zip.getInputStream(entry))
         val rows = descendants(root).filter { it.name == "row" }
@@ -155,12 +185,13 @@ class XlsxWorkbookReader {
                 val index = columnIndex(cell.attributes["r"].orEmpty())
                 if (index < 0) return@forEach
                 val raw = cell.children.firstOrNull { it.name == "v" }?.let(::textContent).orEmpty()
-                values[index] = when (cell.attributes["t"]) {
+                val value = when (cell.attributes["t"]) {
                     "s" -> shared.getOrNull(raw.toIntOrNull() ?: -1).orEmpty()
                     "inlineStr" -> cell.children.firstOrNull { it.name == "is" }?.let(::textContent).orEmpty()
                     "b" -> if (raw == "1") "TRUE" else "FALSE"
-                    else -> raw
-                }.trim()
+                    else -> applyZeroMask(raw, numberFormats[cell.attributes["s"]?.toIntOrNull()])
+                }
+                values[index] = value.trim()
             }
             values
         }
@@ -220,6 +251,17 @@ class XlsxWorkbookReader {
             append(node.text)
             node.children.forEach { append(textContent(it)) }
         }
+
+    private fun applyZeroMask(raw: String, format: String?): String {
+        if (raw.isBlank() || format.isNullOrBlank() || !format.matches(Regex("0+"))) return raw
+        val numeric = raw.toBigDecimalOrNull() ?: return raw
+        if (numeric.stripTrailingZeros().scale() > 0) return raw
+        val integer = numeric.toBigInteger().toString()
+        val negative = integer.startsWith("-")
+        val digits = if (negative) integer.drop(1) else integer
+        val padded = digits.padStart(format.length, '0')
+        return if (negative) "-$padded" else padded
+    }
 
     private fun columnIndex(reference: String): Int {
         val letters = reference.takeWhile(Char::isLetter).uppercase(Locale.ROOT)
