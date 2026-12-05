@@ -73,7 +73,7 @@ class BranchDatabaseRepositoryRobolectricTest {
     }
 
     private fun fixture(): File {
-        val input = requireNotNull(javaClass.classLoader?.getResourceAsStream("desktop-2.0.7-p0661.db"))
+        val input = requireNotNull(javaClass.classLoader?.getResourceAsStream("desktop-2.0.8-p0661.db"))
         val file = File.createTempFile("desktop-207-phase3-", ".db", app.cacheDir)
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
         return file
