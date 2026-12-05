@@ -223,6 +223,8 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         parsedWorkbook = null
                         preview = null
                         result = null
+                        masterReferencePreview = null
+                        milkReferencePreview = null
                         status = "تم إغلاق قاعدة الفرع."
                     }, enabled = !busy) { Text("إغلاق الجلسة المحلية") }
                 }
