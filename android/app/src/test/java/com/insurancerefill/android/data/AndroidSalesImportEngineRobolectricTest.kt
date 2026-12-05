@@ -53,12 +53,20 @@ class AndroidSalesImportEngineRobolectricTest {
                    VALUES(?,?,?,?,?,?,?,?,?)""",
                 arrayOf(invoice, invoice, "P0661", "Contacted", "Keep these notes", "Complete", "2027-01-15", "yesterday", "operator")
             )
+            db.execSQL(
+                """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
+                   VALUES('old-line','old-invoice','MEM-1','2026-11-01 10:00:00','P0661','ABC001',1,'2026-11-01','10:00:00','Incomplete')"""
+            )
             val rows = listOf(
                 sale("ABC001", "2", "10"),
                 sale("ABC001", "3", "15")
             )
             val result = AndroidSalesImportEngine(it).import(rows, keepMilk = false)
             assertEquals(2, result.acceptedRows)
+            db.rawQuery("SELECT AutoStatus FROM PurchaseLines WHERE PurchaseLineKey='old-line'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Complete", cursor.getString(0))
+            }
             assertEquals(1, result.insertedRows)
             assertEquals(1, result.duplicateRowsMerged)
             assertEquals(0, result.rejectedRows)
