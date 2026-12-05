@@ -59,8 +59,9 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          env: ANDROID_I_WANT_MY_TCG: yes
           script: gradle -p android connectedDebugAndroidTest
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
       - name: Assemble debug APK
         run: gradle -p android assembleDebug
       - name: Verify APK signature, package metadata and SHA-256
