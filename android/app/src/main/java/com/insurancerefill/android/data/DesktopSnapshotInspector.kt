@@ -86,7 +86,7 @@ class DesktopSnapshotInspector {
                 return invalid("Snapshot branch does not match the requested branch.")
             }
 
-            // Desktop 2.0.7 snapshots are user_version=0. Android has not
+            // Desktop 2.0.8 snapshots are user_version=0. Android has not
             // introduced a writable schema or reviewed migrations yet, so no
             // non-zero user_version is accepted as a compatible snapshot.
             if (userVersion != PortableSchemaContract.LEGACY_SQLITE_USER_VERSION) {
@@ -105,7 +105,7 @@ class DesktopSnapshotInspector {
 
             val warnings = buildList {
                 if (userVersion == PortableSchemaContract.LEGACY_SQLITE_USER_VERSION) {
-                    add("Desktop 2.0.7 legacy database has user_version=0; compatibility was established by structural validation.")
+                    add("Desktop 2.0.8 legacy database has user_version=0; compatibility was established by structural validation.")
                 }
                 add("Snapshot is read-only. No schema migration or live-data write is permitted in this build.")
                 if (!tables.any { it.equals("MedicalDocuments", true) }) {
