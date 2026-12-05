@@ -111,6 +111,11 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                     put("AutoStatus", "Incomplete")
                 }
                 if (existing) {
+                    // Desktop upsert intentionally preserves AutoStatus on an existing
+                    // purchase line. A re-imported historical line must not reopen a
+                    // previously completed refill just because the upload also contains
+                    // a newer transaction for another line.
+                    values.remove("AutoStatus")
                     val count = db.update(
                         "PurchaseLines", values,
                         "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
