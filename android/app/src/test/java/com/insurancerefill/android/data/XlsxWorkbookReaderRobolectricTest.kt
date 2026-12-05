@@ -6,6 +6,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.math.BigDecimal
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -38,6 +39,38 @@ class XlsxWorkbookReaderRobolectricTest {
             )
         )
         assertEquals("00123", XlsxWorkbookReader().readSales(file).rows.single().itemCode)
+    }
+
+    @Test
+    fun parsesLocalizedDecimalCommaAndMixedThousandsSeparators() {
+        val commaDecimal = workbook(
+            listOf(
+                listOf("Location","Receipt Number","Trx Month","Trx Date","Trx Time","Membership ID","Loyalty Name","Loyalty Phone","Code","Description","Quantity","Pre-Net Value"),
+                listOf("P0661","R-3","2026-12","2026-12-01","10:30:00","MEM-1","Test Customer","0500000000","ABC001","Product","1,5","1.234,56")
+            )
+        )
+        val row = XlsxWorkbookReader().readSales(commaDecimal).rows.single()
+        assertEquals(BigDecimal("1.5"), row.quantity)
+        assertEquals(BigDecimal("1234.56"), row.preNetValue)
+    }
+
+    @Test
+    fun rejectsWorkbookWithExcessiveZipEntriesBeforeParsingXml() {
+        val file = File.createTempFile("phase3-xlsx-bomb-", ".xlsx")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            repeat(2050) { index ->
+                zip.putNextEntry(ZipEntry("payload-$index.xml"))
+                zip.closeEntry()
+            }
+        }
+        val error = try {
+            XlsxWorkbookReader().readReferenceCodes(file)
+            fail("Expected ZIP entry limit to reject the workbook")
+            null
+        } catch (expected: IllegalArgumentException) {
+            expected
+        }
+        assertTrue(error?.message.orEmpty().contains("عدد غير طبيعي"))
     }
 
     @Test
