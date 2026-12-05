@@ -23,17 +23,35 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             milkRowsOmitted = classified.milkOmitted,
             rejectedCodes = classified.rejected.map { (code, rejection) ->
                 RejectedImportRow(code, rejection.description, rejection.count, rejection.reason)
-            }
+            },
+            masterCodes = master,
+            milkCodes = milk,
+            keepMilk = keepMilk
         )
     }
 
-    fun import(rows: List<IncomingSaleRow>, keepMilk: Boolean): ImportResult {
+    fun import(
+        rows: List<IncomingSaleRow>,
+        keepMilk: Boolean,
+        expectedPreview: ImportPreview? = null
+    ): ImportResult {
         require(rows.isNotEmpty()) { "لا توجد صفوف مبيعات للاستيراد." }
         val db = session.database
         val (master, milk) = readReferenceSets(db)
         check(master.isNotEmpty()) { "ملف Master غير محمّل." }
         check(milk.isNotEmpty()) { "قائمة Milk غير محمّلة." }
         val classified = classify(rows, master, milk, keepMilk)
+        expectedPreview?.let { expected ->
+            check(expected.masterCodes == master && expected.milkCodes == milk && expected.keepMilk == keepMilk) {
+                "تغيرت قوائم Master أو Milk أو خيار Milk منذ المعاينة؛ أعد معاينة الملف قبل الاستيراد."
+            }
+            check(
+                expected.sourceRows == rows.size &&
+                    expected.acceptedRows == classified.accepted.size &&
+                    expected.rejectedRows == classified.rejected.values.sumOf { it.count } &&
+                    expected.milkRowsOmitted == classified.milkOmitted
+            ) { "لم تعد بيانات الاستيراد مطابقة للمعاينة؛ أعد المعاينة قبل التأكيد." }
+        }
         check(classified.accepted.isNotEmpty()) { "لا توجد صفوف مقبولة للاستيراد." }
 
         val prepared = classified.accepted.map { row ->
