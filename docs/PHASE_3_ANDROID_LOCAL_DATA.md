@@ -1,6 +1,6 @@
 # Phase 3 — Android Local SQLite Repository and Import Engine
 
-Status: IN PROGRESS — native local SQLite repository, bounded streaming XLSX reader, Desktop 2.0.8 reference workflows, transactional sales import and regression coverage are implemented; final CI validation of the latest branch head is in progress.
+Status: CLOSED — 2026-12-06. Final branch head `357d2e0bf84e424dad54fea9f29cb8f8a3e42de0`; final CI run #47573359016 completed successfully.
 Branch: `feature/android-native-foundation`
 Desktop compatibility baseline: 2.0.8 / snapshot format 1 / business-rule contract 1.0.0.
 
@@ -59,12 +59,24 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 - Robolectric/JVM coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp and PurchaseLineOverrides preservation, effective-value precedence, upload-time completion limited to affected identities, preserving completed status on historical reimport, older/equal upload rejection, stale-reference-preview rejection, milk omission, branch mismatch, atomic rollback, Master compare/replace with historical-data preservation, Milk merge/replace modes, XLSX parsing/leading-zero and localized-number preservation, ZIP/XML resource limits, and compressed snapshot preparation.
 - CI no longer contains an emulator-runner step for Phase 3. Instrumentation tests are compile-only; no emulator boot or `connectedDebugAndroidTest` is permitted in this phase.
 
-## Final closure gates
+## Closure record — 2026-12-06
 
-- The latest branch head must complete shared rule-vector validation, JVM/Robolectric tests, instrumentation APK compilation, debug APK assembly and signature/package/SHA-256 verification.
-- Reference replacement rollback, Milk merge/replace, stale preview rejection, historical data preservation, orphan SQLite sidecar protection and duplicate-import regressions are covered by tests.
-- Emulator execution remains intentionally disabled by user instruction; instrumentation runtime tests must not be reported as passed.
-- Review the final CI artifacts, APK signature and SHA-256 before calling the phase complete.
+Final verification on branch head `357d2e0bf84e424dad54fea9f29cb8f8a3e42de0`:
+
+- GitHub Actions run [#47573359016](https://github.com/mohadola1313-cmd/Insurance-refill-desktop/actions/runs/47573359016): **success**.
+- Shared Desktop/Android business-rule vectors: **10/10 passed**.
+- JVM/Robolectric suite: **39 tests passed, 0 failed, 0 ignored**.
+- Desktop 2.0.8 synthetic snapshot generation and Android fixture validation: **passed**.
+- Android SQLite instrumentation test APK: **compiled successfully**. It was not run on an emulator or physical device.
+- Debug APK: assembled successfully; APK v2 signature verified; package metadata verified.
+- Package: `com.insurancerefill.android`, versionName `0.1.0`, versionCode `1`.
+- Debug APK SHA-256: `a5ac911937b8c943e85d40a3aca1be75305fb90a0385c78777d25f52f8b0e035`.
+- Artifacts uploaded by the final run: debug APK, instrumentation test APK, JVM/Robolectric report and Desktop 2.0.8 sanitized snapshot fixture.
+- Emulator workflow removed from the Android branch; no emulator boot or `connectedDebugAndroidTest` was executed. This is an intentional user-approved waiver, not a runtime test pass.
+- The Android manifest has no INTERNET permission. No live customer data or production branch was opened or modified.
+- No changes were merged into `main`, Windows Desktop production or the Desktop experimental branch.
+
+Phase 3 is closed for the local-data/import scope defined above. Google Drive transport, cross-device branch locking/fencing, recovery and real-device release validation remain later phases and are not implied by this closure.
 
 ## Explicitly out of scope
 
