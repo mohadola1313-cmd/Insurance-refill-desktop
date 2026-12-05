@@ -15,7 +15,7 @@ try
 {
     await database.InitializeAsync();
     await using (var connection = await database.OpenAsync())
-    await using (var transaction = await connection.BeginTransactionAsync())
+    await using (var transaction = connection.BeginTransaction())
     {
         await ExecuteAsync(connection, transaction, """
             INSERT INTO PurchaseLines(
