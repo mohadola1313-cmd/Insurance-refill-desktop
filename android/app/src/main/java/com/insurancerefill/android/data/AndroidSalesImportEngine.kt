@@ -159,13 +159,13 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             }
 
             val affectedInvoices = merged.mapTo(linkedSetOf()) { it.invoiceKey }
-            merged.map { it.invoiceKey }.distinct().forEach { recalculateInvoice(db, it, now) }
+            affectedInvoices.forEach { recalculateInvoice(db, it, now) }
             affectedInvoices += updateAutomaticCompletion(db, merged)
             updateFollowUpAutoStatuses(db, affectedInvoices)
 
             val log = ContentValues().apply {
                 put("StartedAt", now)
-                put("SourceFiles", rows.map { it.sourceFile }.distinct().joinToString(" | "))
+                put("SourceFiles", rows.asSequence().map { it.sourceFile }.distinct().joinToString(" | "))
                 put("AcceptedRows", classified.accepted.size)
                 put("RejectedRows", classified.rejected.values.sumOf { it.count })
                 put("InsertedRows", inserted)
@@ -348,8 +348,10 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         importedLines: List<PreparedLine>
     ): Set<String> {
         val affectedInvoices = linkedSetOf<String>()
-        val groups = importedLines.groupBy { it.row.membershipId.trim() to it.itemCode }
-        groups.forEach { (identity, _) ->
+        val identities = importedLines.mapTo(linkedSetOf()) {
+            it.row.membershipId.trim() to it.itemCode
+        }
+        identities.forEach { identity ->
             val membershipId = identity.first
             val itemCode = identity.second
             val newestFullTime = db.rawQuery(
