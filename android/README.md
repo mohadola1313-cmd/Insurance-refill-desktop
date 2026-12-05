@@ -35,7 +35,7 @@ Emulator boot, `connectedDebugAndroidTest`, and device runtime tests are intenti
 - Medical-document synchronization.
 - Live customer or production branch databases.
 
-No Firebase or paid backend is used.
+No Firebase or paid backend is used. The Phase 3 Android manifest does not request the INTERNET permission; the current app is local-only.
 
 See [Phase 3 local data and import implementation](../docs/PHASE_3_ANDROID_LOCAL_DATA.md) for the pinned Desktop 2.0.8 source references, safety boundaries and exit criteria.
 
