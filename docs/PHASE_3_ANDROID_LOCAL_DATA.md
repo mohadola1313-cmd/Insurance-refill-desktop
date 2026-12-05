@@ -48,9 +48,14 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 - Native XLSX reader for the first worksheet, shared strings, inline strings, formula cached values, Excel date/time serials, and numeric item-code zero masks. It reads sales columns by header and Master/Milk codes from column A.
 - Incremental Master and Milk reference refresh. Newly uploaded reference workbooks add unseen codes while retaining existing codes; Master refresh history records added/removed/total counts.
 - Import preview with accepted/rejected/milk-omitted counts and grouped rejection reasons.
+- Native XLSX parsing handles nested OOXML shared/inline strings and custom numeric zero masks, preserving leading-zero item codes (including numeric cells formatted as `00000`).
+- Master/Milk refresh canonicalizes legacy whitespace/case variants before merging, preserves existing descriptions, adds unseen codes, and records refresh history without deleting prior reference codes.
 - Transactional sales import with Desktop-compatible purchase-line and invoice keys, same-key duplicate quantity/value merge, branch restriction, newer-upload requirement, invoice-level recalculation, milk/non-milk due-date rules, upload-time automatic completion, and import history.
+- Automatic completion is scoped to member/item identities touched by the upload; unrelated purchase lines and invoice statuses are not rewritten. Existing rows already marked Complete are not updated again.
+- The local session exposes Effective Status and Effective Due Date resolution, with manual overrides taking precedence over automatic values.
 - Existing FollowUp Action, Notes, ModifiedStatus, ModifiedDueDate, Updated and UpdatedBy are preserved. PurchaseLineOverrides, legacy follow-up rows and saved prescriptions are not replaced or deleted.
-- Robolectric coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp preservation, upload-time completion, older/equal upload rejection, milk omission, branch mismatch, atomic rollback, incremental Master merge, XLSX parsing/leading-zero preservation, and compressed snapshot preparation.
+- Robolectric/JVM coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp and PurchaseLineOverrides preservation, effective-value precedence, upload-time completion limited to affected identities, older/equal upload rejection, milk omission, branch mismatch, atomic rollback, incremental Master merge, XLSX parsing/leading-zero preservation, and compressed snapshot preparation.
+- CI no longer contains an emulator-runner step for Phase 3. Instrumentation tests are compile-only; no emulator boot or `connectedDebugAndroidTest` is permitted in this phase.
 
 ## Still required before Phase 3 closure
 
