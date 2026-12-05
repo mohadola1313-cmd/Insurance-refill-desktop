@@ -105,8 +105,9 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             ).use { cursor ->
                 if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
             }
-            if (latestStored != null && latestIncoming != null) {
-                check(latestIncoming.isAfter(RefillRules.parseDate(latestStored))) {
+            val latestIncomingDate = latestIncoming
+            if (latestStored != null && latestIncomingDate != null) {
+                check(latestIncomingDate.isAfter(RefillRules.parseDate(latestStored))) {
                     "تم رفض الملف: أحدث تاريخ محفوظ هو $latestStored، ويجب أن يحتوي الملف على تاريخ أحدث منه."
                 }
             }
