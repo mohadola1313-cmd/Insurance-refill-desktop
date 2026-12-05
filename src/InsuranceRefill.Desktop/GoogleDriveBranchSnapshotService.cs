@@ -105,7 +105,9 @@ public sealed class GoogleDriveBranchSnapshotService(
                 Name = "branch-cloud-snapshot-latest.db.gz",
                 AppProperties = BuildProperties(branch, version, package.Sha256, package.SizeBytes, updatedAt, updatedBy)
             };
-            await drive.Files.Update(promote, uploadedId).ExecuteAsync(ct);
+            var promoteRequest = drive.Files.Update(promote, uploadedId);
+            promoteRequest.Fields = "id,name,parents,appProperties";
+            await promoteRequest.ExecuteAsync(ct);
             await localSnapshots.SaveStateAsync(branch, version, package.Sha256, ct);
             committed = true;
 
