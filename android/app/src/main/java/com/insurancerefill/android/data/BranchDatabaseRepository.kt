@@ -1,0 +1,209 @@
+package com.insurancerefill.android.data
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteConstraintException
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * Creates an app-private writable copy of a validated Desktop snapshot.
+ *
+ * The supplied snapshot is never opened writable or modified. Existing local
+ * branch databases are never silently replaced by this bootstrap operation.
+ */
+class BranchDatabaseRepository(
+    context: android.content.Context,
+    private val inspector: DesktopSnapshotInspector = DesktopSnapshotInspector()
+) {
+    private val appContext = context.applicationContext
+
+    fun openFromValidatedSnapshot(snapshotFile: File, expectedBranch: String): BranchDatabaseSession {
+        val branch = normalizeBranch(expectedBranch)
+        val beforeHash = sha256(snapshotFile)
+        val sourceInspection = inspector.inspect(snapshotFile, branch)
+        check(sourceInspection.canRead) {
+            "Snapshot rejected; local database was not created: ${sourceInspection.message}"
+        }
+
+        val target = appContext.getDatabasePath(databaseName(branch))
+        check(!target.exists()) {
+            "A local database already exists for branch $branch. Refusing to overwrite local data."
+        }
+        check(target.parentFile?.mkdirs() != false) { "Could not create the private database directory." }
+
+        val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            snapshotFile.inputStream().use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            check(sha256(snapshotFile) == beforeHash && sha256(temporary) == beforeHash) {
+                "Snapshot changed while being copied; local database creation was aborted."
+            }
+            val copiedInspection = inspector.inspect(temporary, branch)
+            check(copiedInspection.canRead) {
+                "Copied snapshot failed validation; local database was not opened: ${copiedInspection.message}"
+            }
+            check(temporary.renameTo(target)) { "Could not atomically promote the validated local database copy." }
+
+            val database = SQLiteDatabase.openDatabase(
+                target.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            )
+            database.setForeignKeyConstraintsEnabled(true)
+            return BranchDatabaseSession(database, target, branch)
+        } catch (error: Exception) {
+            temporary.delete()
+            target.delete()
+            throw error
+        }
+    }
+
+    private fun normalizeBranch(value: String): String {
+        val branch = value.trim()
+        require(branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) { "Branch ID is invalid." }
+        return branch
+    }
+
+    private fun databaseName(branch: String): String =
+        "insurance_refill_branch_${branch.lowercase()}.db"
+
+    private fun sha256(file: File): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes())
+            .joinToString("") { "%02x".format(it) }
+}
+
+/** A branch-bound handle. Every mutation is transactional and branch checked. */
+class BranchDatabaseSession internal constructor(
+    private val database: SQLiteDatabase,
+    val databaseFile: File,
+    val branch: String
+) : AutoCloseable {
+    fun purchaseLineCount(): Long = database.rawQuery(
+        "SELECT COUNT(*) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE;",
+        arrayOf(branch)
+    ).use { cursor ->
+        check(cursor.moveToFirst())
+        cursor.getLong(0)
+    }
+
+    fun invoiceLineCount(invoiceKey: String): Long = database.rawQuery(
+        "SELECT COUNT(*) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE AND InvoiceKey = ?;",
+        arrayOf(branch, invoiceKey)
+    ).use { cursor ->
+        check(cursor.moveToFirst())
+        cursor.getLong(0)
+    }
+
+    /**
+     * Inserts a new purchase line or updates the matching key without REPLACE.
+     * UPDATE-then-INSERT preserves related override rows and their audit data.
+     */
+    fun upsertPurchaseLine(line: PurchaseLineRecord) {
+        require(line.branch.equals(branch, ignoreCase = true)) {
+            "Cross-branch write rejected: this session is bound to $branch."
+        }
+        require(line.purchaseLineKey.isNotBlank() && line.invoiceKey.isNotBlank()) {
+            "Purchase line and invoice keys are required."
+        }
+        require(line.membershipId.isNotBlank() && line.fullTrxTime.isNotBlank() && line.itemCode.isNotBlank()) {
+            "Purchase line identity fields are required."
+        }
+
+        database.beginTransaction()
+        try {
+            verifyBranchMetadata()
+            val values = ContentValues().apply {
+                put("PurchaseLineKey", line.purchaseLineKey)
+                put("InvoiceKey", line.invoiceKey)
+                put("MembershipId", line.membershipId.trim())
+                put("FullTrxTime", line.fullTrxTime)
+                put("Branch", branch)
+                put("ItemCode", line.itemCode.trim().uppercase())
+                put("Description", line.description)
+                put("NphiesPayerCode", line.nphiesPayerCode)
+                put("Quantity", line.quantity)
+                put("PreNetValue", line.preNetValue)
+                put("ReceiptNumber", line.receiptNumber)
+                put("TrxMonth", line.trxMonth)
+                put("TrxDate", line.trxDate)
+                put("TrxTime", line.trxTime)
+                put("LoyaltyName", line.loyaltyName)
+                put("LoyaltyPhone", line.loyaltyPhone)
+                put("SourceFile", line.sourceFile)
+                put("IsMilk", if (line.isMilk) 1 else 0)
+                put("AverageQuantity", line.averageQuantity)
+                put("NetValueSum", line.netValueSum)
+                put("CalculatedDueDate", line.calculatedDueDate)
+                put("PayloadJson", line.payloadJson)
+                put("UpdatedAt", line.updatedAt)
+                put("AutoStatus", line.autoStatus)
+            }
+            val updated = database.update(
+                "PurchaseLines",
+                values,
+                "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
+                arrayOf(line.purchaseLineKey, branch)
+            )
+            if (updated == 0) {
+                try {
+                    database.insertOrThrow("PurchaseLines", null, values)
+                } catch (error: SQLiteConstraintException) {
+                    // A key owned by another branch must never be overwritten.
+                    throw IllegalStateException("Purchase line key already exists outside this branch.", error)
+                }
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
+    private fun verifyBranchMetadata() {
+        val metadataBranch = database.rawQuery(
+            "SELECT Branch FROM BranchSnapshotMetadata WHERE Id = 1 LIMIT 1;",
+            null
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "Branch snapshot metadata is missing." }
+            cursor.getString(0)
+        }
+        check(metadataBranch.equals(branch, ignoreCase = true)) {
+            "Local database branch metadata changed; write was rejected."
+        }
+    }
+
+    override fun close() {
+        if (database.isOpen) database.close()
+    }
+}
+
+data class PurchaseLineRecord(
+    val purchaseLineKey: String,
+    val invoiceKey: String,
+    val membershipId: String,
+    val fullTrxTime: String,
+    val branch: String,
+    val itemCode: String,
+    val description: String = "",
+    val nphiesPayerCode: String = "",
+    val quantity: Double,
+    val preNetValue: Double = 0.0,
+    val receiptNumber: String = "",
+    val trxMonth: String = "",
+    val trxDate: String,
+    val trxTime: String,
+    val loyaltyName: String = "",
+    val loyaltyPhone: String = "",
+    val sourceFile: String = "",
+    val isMilk: Boolean = false,
+    val averageQuantity: Double = 0.0,
+    val netValueSum: Double = 0.0,
+    val calculatedDueDate: String = "",
+    val payloadJson: String = "{}",
+    val updatedAt: String,
+    val autoStatus: String = "Incomplete"
+)
