@@ -148,20 +148,8 @@ class DesktopSnapshotInspectorTest {
         val file = File(RuntimeEnvironment.getApplication().cacheDir, "snapshot-${System.nanoTime()}.db")
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
-            db.execSQL("CREATE TABLE Users(UserId TEXT PRIMARY KEY, Role TEXT, Approval TEXT, Branch TEXT)")
-            db.execSQL("""CREATE TABLE PurchaseLines(
-                PurchaseLineKey TEXT PRIMARY KEY, InvoiceKey TEXT, MembershipId TEXT, FullTrxTime TEXT,
-                Branch TEXT, ItemCode TEXT, Quantity REAL, CalculatedDueDate TEXT, AutoStatus TEXT)""")
-            db.execSQL("CREATE TABLE PurchaseLineOverrides(PurchaseLineKey TEXT PRIMARY KEY, ModifiedStatus TEXT, ModifiedDueDate TEXT)")
-            db.execSQL("""CREATE TABLE FollowUp(
-                FollowUpKey TEXT PRIMARY KEY, InvoiceKey TEXT, Branch TEXT, Action TEXT, Notes TEXT,
-                AutoStatus TEXT, ModifiedStatus TEXT, ModifiedDueDate TEXT)""")
-            db.execSQL("CREATE TABLE LegacyFollowUpRows(LegacyRowKey TEXT PRIMARY KEY, Branch TEXT, MembershipId TEXT)")
-            db.execSQL("CREATE TABLE SavedPrescriptions(Id TEXT PRIMARY KEY, InvoiceKey TEXT, MembershipId TEXT, Branch TEXT)")
-            db.execSQL("CREATE TABLE SavedPrescriptionLines(Id INTEGER PRIMARY KEY, PrescriptionId TEXT, ItemCode TEXT, Quantity REAL)")
-            db.execSQL("CREATE TABLE BranchSnapshotMetadata(Id INTEGER PRIMARY KEY CHECK(Id=1), Branch TEXT, FormatVersion TEXT)")
+            createContractTables(db)
             if (includeCrossBranchMetadata) {
-                db.execSQL("CREATE TABLE BranchCloudSnapshotState(Branch TEXT PRIMARY KEY, BaseCloudVersion TEXT, LastLocalHash TEXT, UpdatedAt TEXT)")
                 db.execSQL("INSERT INTO BranchCloudSnapshotState(Branch, BaseCloudVersion, LastLocalHash, UpdatedAt) VALUES('P0806','v1','hash','2026-12-01')")
             }
             db.execSQL("PRAGMA user_version=0")
@@ -189,6 +177,30 @@ class DesktopSnapshotInspectorTest {
             db.close()
         }
         return file
+    }
+
+    private fun createContractTables(db: SQLiteDatabase) {
+        val primaryKeys = mapOf(
+            "Users" to "UserId",
+            "MasterCodes" to "Code",
+            "MilkCodes" to "Code",
+            "PurchaseLines" to "PurchaseLineKey",
+            "PurchaseLineOverrides" to "PurchaseLineKey",
+            "FollowUp" to "FollowUpKey",
+            "LegacyFollowUpRows" to "LegacyRowKey",
+            "SavedPrescriptions" to "Id",
+            "SavedPrescriptionLines" to "Id",
+            "BranchDriveBackupState" to "Branch",
+            "BranchCloudSnapshotState" to "Branch",
+            "BranchSnapshotMetadata" to "Id"
+        )
+        for (contract in PortableSchemaContract.requiredTables) {
+            val primaryKey = primaryKeys[contract.name]
+            val definitions = contract.requiredColumns.sorted().map { column ->
+                if (column == primaryKey) "$column TEXT PRIMARY KEY" else "$column TEXT"
+            }
+            db.execSQL("CREATE TABLE ${contract.name}(${definitions.joinToString(",")})")
+        }
     }
 
     private fun sha256(file: File): String =
