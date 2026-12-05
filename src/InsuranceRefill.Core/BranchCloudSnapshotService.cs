@@ -121,36 +121,135 @@ public sealed class BranchCloudSnapshotService(Database database)
 
     private async Task SanitizeSnapshotDatabaseAsync(string dbPath,string branch,CancellationToken ct)
     {
-        await using var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,ForeignKeys=true}.ToString());
-        await c.OpenAsync(ct);
-        await using var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct);
-        var cmd=c.CreateCommand();cmd.Transaction=tx;
-        cmd.Parameters.AddWithValue("$branch",branch);
-        foreach(var sql in new[]{
-          "DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey NOT IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);",
-          "DELETE FROM FollowUp WHERE Branch<>$branch COLLATE NOCASE;",
-          "DELETE FROM LegacyFollowUpRows WHERE Branch<>$branch COLLATE NOCASE;",
-          "DELETE FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE;",
-          "DELETE FROM PurchaseLines WHERE Branch<>$branch COLLATE NOCASE;",
-          "DELETE FROM Users;",
-          "DELETE FROM BranchDriveBackupState WHERE Branch<>$branch COLLATE NOCASE;",
-          "DELETE FROM ImportRuns;",
-          "DELETE FROM MasterRefreshRuns;",
-          "DELETE FROM MilkRefreshRuns;",
-          "DELETE FROM LegacyMigrationRuns;"
-        })
+        await using var c=new SqliteConnection(new SqliteConnectionStringBuilder
         {
-          cmd.CommandText=sql;
-          await cmd.ExecuteNonQueryAsync(ct);
+            DataSource=dbPath,
+            ForeignKeys=true,
+            Pooling=false
+        }.ToString());
+        await c.OpenAsync(ct);
+
+        var hasMedicalDocuments=await TableExistsAsync(c,"MedicalDocuments",null,ct);
+        var hasMedicalQueue=await TableExistsAsync(c,"MedicalDocumentSyncQueue",null,ct);
+        if(hasMedicalDocuments!=hasMedicalQueue)
+            throw new InvalidOperationException("The source database contains an incomplete medical-document schema; a branch snapshot was not created.");
+
+        await using (var tx=(SqliteTransaction)await c.BeginTransactionAsync(ct))
+        {
+            if(hasMedicalQueue)
+            {
+                await ExecuteBranchCleanupAsync(c,tx,"""
+                    DELETE FROM MedicalDocumentSyncQueue
+                    WHERE NOT EXISTS(
+                        SELECT 1 FROM MedicalDocuments d
+                        WHERE d.DocumentID=MedicalDocumentSyncQueue.DocumentID
+                          AND UPPER(TRIM(COALESCE(d.Branch,'')))=UPPER(TRIM($branch))
+                    );
+                    """,branch,ct);
+            }
+
+            foreach(var sql in new[]{
+                """
+                DELETE FROM PurchaseLineOverrides
+                WHERE NOT EXISTS(
+                    SELECT 1 FROM PurchaseLines p
+                    WHERE p.PurchaseLineKey=PurchaseLineOverrides.PurchaseLineKey
+                      AND UPPER(TRIM(COALESCE(p.Branch,'')))=UPPER(TRIM($branch))
+                );
+                """,
+                "DELETE FROM FollowUp WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM LegacyFollowUpRows WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM SavedPrescriptions WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM PurchaseLines WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM Users;",
+                "DELETE FROM BranchDriveBackupState WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM BranchCloudSnapshotState WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                "DELETE FROM ImportRuns;",
+                "DELETE FROM MasterRefreshRuns;",
+                "DELETE FROM MilkRefreshRuns;",
+                "DELETE FROM LegacyMigrationRuns;"
+            })
+            {
+                await ExecuteBranchCleanupAsync(c,tx,sql,branch,ct);
+            }
+
+            if(hasMedicalDocuments)
+            {
+                await ExecuteBranchCleanupAsync(c,tx,
+                    "DELETE FROM MedicalDocuments WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                    branch,ct);
+
+                var foreignDocuments=await ScalarLongAsync(c,tx,
+                    "SELECT COUNT(*) FROM MedicalDocuments WHERE UPPER(TRIM(COALESCE(Branch,'')))<>UPPER(TRIM($branch));",
+                    branch,ct);
+                var queueOutsideBranch=await ScalarLongAsync(c,tx,"""
+                    SELECT COUNT(*) FROM MedicalDocumentSyncQueue q
+                    WHERE NOT EXISTS(
+                        SELECT 1 FROM MedicalDocuments d
+                        WHERE d.DocumentID=q.DocumentID
+                          AND UPPER(TRIM(COALESCE(d.Branch,'')))=UPPER(TRIM($branch))
+                    );
+                    """,branch,ct);
+                if(foreignDocuments!=0||queueOutsideBranch!=0)
+                    throw new InvalidOperationException(
+                        $"Branch snapshot medical isolation failed. Foreign medical documents={foreignDocuments}; queue rows outside branch or orphaned={queueOutsideBranch}.");
+            }
+
+            await using(var metadata=c.CreateCommand())
+            {
+                metadata.Transaction=tx;
+                metadata.CommandText="DELETE FROM BranchSnapshotMetadata; INSERT INTO BranchSnapshotMetadata(Id,Branch,FormatVersion) VALUES(1,$branch,'1');";
+                metadata.Parameters.AddWithValue("$branch",branch);
+                await metadata.ExecuteNonQueryAsync(ct);
+            }
+
+            await tx.CommitAsync(ct);
         }
-        cmd.CommandText="DELETE FROM BranchSnapshotMetadata; INSERT INTO BranchSnapshotMetadata(Id,Branch,FormatVersion) VALUES(1,$branch,'1');";
-        await cmd.ExecuteNonQueryAsync(ct);
-        await tx.CommitAsync(ct);
-        var checkpoint=c.CreateCommand();
-        checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE);";
-        await checkpoint.ExecuteNonQueryAsync(ct);
-        checkpoint.CommandText="PRAGMA journal_mode=DELETE;";
-        await checkpoint.ExecuteNonQueryAsync(ct);
+
+        // The compressed package contains only the main database file. Checkpoint
+        // and leave WAL mode only after the sanitizing transaction is disposed.
+        await using(var checkpoint=c.CreateCommand())
+        {
+            checkpoint.CommandText="PRAGMA wal_checkpoint(TRUNCATE);";
+            await using var reader=await checkpoint.ExecuteReaderAsync(ct);
+            if(await reader.ReadAsync(ct)&&reader.GetInt64(0)!=0)
+                throw new InvalidOperationException("SQLite WAL checkpoint was busy; the sanitized snapshot was not packaged.");
+        }
+        await using(var journalMode=c.CreateCommand())
+        {
+            journalMode.CommandText="PRAGMA journal_mode=DELETE;";
+            var mode=Convert.ToString(await journalMode.ExecuteScalarAsync(ct));
+            if(!string.Equals(mode,"delete",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Could not finalize the sanitized snapshot journal mode (actual mode: {mode}).");
+        }
+    }
+
+    private static async Task ExecuteBranchCleanupAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string sql,
+        string branch,
+        CancellationToken ct)
+    {
+        await using var command=connection.CreateCommand();
+        command.Transaction=transaction;
+        command.CommandText=sql;
+        command.Parameters.AddWithValue("$branch",branch);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<long> ScalarLongAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string sql,
+        string branch,
+        CancellationToken ct)
+    {
+        await using var command=connection.CreateCommand();
+        command.Transaction=transaction;
+        command.CommandText=sql;
+        command.Parameters.AddWithValue("$branch",branch);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(ct));
     }
 
     private static async Task EnsureSnapshotSchemaAsync(string dbPath,CancellationToken ct)
@@ -187,20 +286,63 @@ public sealed class BranchCloudSnapshotService(Database database)
           (SELECT COUNT(*) FROM SavedPrescriptions WHERE Branch<>$branch COLLATE NOCASE),
           (SELECT COUNT(*) FROM Users),
           (SELECT COUNT(*) FROM BranchSnapshotMetadata),
-          (SELECT COUNT(*) FROM BranchSnapshotMetadata WHERE Branch=$branch COLLATE NOCASE);
+          (SELECT COUNT(*) FROM BranchSnapshotMetadata WHERE Branch=$branch COLLATE NOCASE),
+          (SELECT COUNT(*) FROM BranchCloudSnapshotState WHERE Branch<>$branch COLLATE NOCASE);
         """;
         cmd.Parameters.AddWithValue("$branch",branch);
-        await using var rd=await cmd.ExecuteReaderAsync(ct);
-        if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Downloaded snapshot validation returned no result.");
-        var purchaseOther=rd.GetInt64(0);
-        var followOther=rd.GetInt64(1);
-        var legacyOther=rd.GetInt64(2);
-        var prescriptionOther=rd.GetInt64(3);
-        var users=rd.GetInt64(4);
-        var metadataRows=rd.GetInt64(5);
-        var matchingMetadata=rd.GetInt64(6);
-        if(purchaseOther!=0||followOther!=0||legacyOther!=0||prescriptionOther!=0||users!=0||(metadataRows>0&&matchingMetadata!=1))
-            throw new InvalidOperationException($"The downloaded branch snapshot failed isolation validation and was not applied. PurchaseLines outside branch={purchaseOther}, FollowUp outside branch={followOther}, LegacyFollowUpRows outside branch={legacyOther}, SavedPrescriptions outside branch={prescriptionOther}, Users={users}, branch metadata rows={metadataRows}, matching branch metadata={matchingMetadata}.");
+        long purchaseOther,followOther,legacyOther,prescriptionOther,users,metadataRows,matchingMetadata,cloudStateOther;
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+        {
+          if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Downloaded snapshot validation returned no result.");
+          purchaseOther=rd.GetInt64(0);
+          followOther=rd.GetInt64(1);
+          legacyOther=rd.GetInt64(2);
+          prescriptionOther=rd.GetInt64(3);
+          users=rd.GetInt64(4);
+          metadataRows=rd.GetInt64(5);
+          matchingMetadata=rd.GetInt64(6);
+          cloudStateOther=rd.GetInt64(7);
+        }
+
+        var hasMedicalDocuments=await TableExistsAsync(c,"MedicalDocuments",null,ct);
+        var hasMedicalQueue=await TableExistsAsync(c,"MedicalDocumentSyncQueue",null,ct);
+        if(hasMedicalDocuments!=hasMedicalQueue)
+            throw new InvalidOperationException("The downloaded branch snapshot contains an incomplete medical-document schema and was not applied.");
+        long medicalDocumentsOther=0,medicalQueueOutsideBranch=0;
+        if(hasMedicalDocuments)
+        {
+          var medical=c.CreateCommand();
+          medical.CommandText="SELECT COUNT(*) FROM MedicalDocuments WHERE Branch<>$branch COLLATE NOCASE;";
+          medical.Parameters.AddWithValue("$branch",branch);
+          medicalDocumentsOther=Convert.ToInt64(await medical.ExecuteScalarAsync(ct));
+
+          var queue=c.CreateCommand();
+          queue.CommandText="""
+          SELECT COUNT(*)
+          FROM MedicalDocumentSyncQueue q
+          WHERE NOT EXISTS(
+            SELECT 1 FROM MedicalDocuments d
+            WHERE d.DocumentID=q.DocumentID AND d.Branch=$branch COLLATE NOCASE
+          );
+          """;
+          queue.Parameters.AddWithValue("$branch",branch);
+          medicalQueueOutsideBranch=Convert.ToInt64(await queue.ExecuteScalarAsync(ct));
+        }
+
+        if(purchaseOther!=0||followOther!=0||legacyOther!=0||prescriptionOther!=0||users!=0||
+           (metadataRows>0&&matchingMetadata!=1)||cloudStateOther!=0||
+           medicalDocumentsOther!=0||medicalQueueOutsideBranch!=0)
+            throw new InvalidOperationException(
+              $"The downloaded branch snapshot failed isolation validation and was not applied. PurchaseLines outside branch={purchaseOther}, FollowUp outside branch={followOther}, LegacyFollowUpRows outside branch={legacyOther}, SavedPrescriptions outside branch={prescriptionOther}, Users={users}, branch metadata rows={metadataRows}, matching branch metadata={matchingMetadata}, BranchCloudSnapshotState outside branch={cloudStateOther}, MedicalDocuments outside branch={medicalDocumentsOther}, MedicalDocumentSyncQueue outside branch or orphaned={medicalQueueOutsideBranch}.");
+    }
+
+    private static async Task<bool> TableExistsAsync(SqliteConnection c,string table,SqliteTransaction? tx,CancellationToken ct)
+    {
+        var cmd=c.CreateCommand();
+        cmd.Transaction=tx;
+        cmd.CommandText="SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name COLLATE NOCASE;";
+        cmd.Parameters.AddWithValue("$name",table);
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct))>0;
     }
 
     private async Task ReplaceBranchDataFromSnapshotAsync(string dbPath,string branch,CancellationToken ct)
