@@ -118,6 +118,35 @@ class AndroidSalesImportEngineRobolectricTest {
     }
 
     @Test
+    fun reimportDoesNotResetPreviouslyCompletedLineWhenAnotherNewerInvoiceIsIncluded() {
+        val session = newSession()
+        session.use {
+            val db = it.database
+            db.execSQL("INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC001',NULL,'now')")
+            db.execSQL("INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC002',NULL,'now')")
+            db.execSQL("INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('MILK01',NULL,'now')")
+            val existingKey = RefillRules.purchaseLineKey("MEM-1", "2026-12-01 10:00:00", "P0661", "ABC001")
+            val existingInvoice = RefillRules.invoiceKey("MEM-1", "2026-12-01 10:00:00", "P0661")
+            db.execSQL(
+                """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
+                   VALUES(?,?,?,?,?,'ABC001',1,'2026-12-01','10:00:00','Complete')""",
+                arrayOf(existingKey, existingInvoice, "MEM-1", "2026-12-01 10:00:00", "P0661")
+            )
+            AndroidSalesImportEngine(it).import(
+                listOf(
+                    sale("ABC001", "1", "5", date = "2026-12-01"),
+                    sale("ABC002", "1", "5", date = "2026-12-02")
+                ),
+                keepMilk = false
+            )
+            db.rawQuery("SELECT AutoStatus FROM PurchaseLines WHERE PurchaseLineKey=?", arrayOf(existingKey)).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Complete", cursor.getString(0))
+            }
+        }
+    }
+
+    @Test
     fun rejectsOlderOrSameDateUploadWithoutChangingDatabase() {
         val session = newSession()
         session.use {
