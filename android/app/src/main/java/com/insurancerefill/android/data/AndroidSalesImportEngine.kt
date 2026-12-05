@@ -7,6 +7,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.math.MathContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
@@ -54,30 +55,38 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         }
         check(classified.accepted.isNotEmpty()) { "لا توجد صفوف مقبولة للاستيراد." }
 
-        val prepared = classified.accepted.map { row ->
+        // Build the unique purchase-line map in one pass. This avoids the
+        // temporary groupBy lists and a second full PreparedLine collection,
+        // which materially reduces peak memory on larger branch workbooks.
+        val mergedByKey = linkedMapOf<String, PreparedLine>()
+        var latestIncoming: LocalDate? = null
+        classified.accepted.forEach { row ->
             val code = CodeNormalizer.normalize(row.itemCode)
+            val transactionDate = RefillRules.parseDate(row.trxDate)
+            val previousLatest = latestIncoming
+            if (previousLatest == null || transactionDate.isAfter(previousLatest)) {
+                latestIncoming = transactionDate
+            }
             val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
-            val branch = session.branch
-            PreparedLine(
-                purchaseLineKey = RefillRules.purchaseLineKey(row.membershipId, fullTime, branch, code),
-                invoiceKey = RefillRules.invoiceKey(row.membershipId, fullTime, branch),
+            val key = RefillRules.purchaseLineKey(row.membershipId, fullTime, session.branch, code)
+            val incoming = PreparedLine(
+                purchaseLineKey = key,
+                invoiceKey = RefillRules.invoiceKey(row.membershipId, fullTime, session.branch),
                 row = row,
                 fullTrxTime = fullTime,
                 itemCode = code,
                 isMilk = milk.contains(code)
             )
-        }
-        val merged = prepared.groupBy { it.purchaseLineKey }.map { (_, sameKey) ->
-            val first = sameKey.first()
-            first.copy(
-                row = first.row.copy(
-                    quantity = sameKey.fold(BigDecimal.ZERO) { total, item -> total + item.row.quantity },
-                    preNetValue = sameKey.fold(BigDecimal.ZERO) { total, item -> total + item.row.preNetValue }
+            val previous = mergedByKey[key]
+            mergedByKey[key] = if (previous == null) incoming else previous.copy(
+                row = previous.row.copy(
+                    quantity = previous.row.quantity + row.quantity,
+                    preNetValue = previous.row.preNetValue + row.preNetValue
                 )
             )
         }
+        val merged = mergedByKey.values.toList()
 
-        val latestIncoming = prepared.maxOfOrNull { RefillRules.parseDate(it.row.trxDate) }
         val now = Instant.now().toString()
         var inserted = 0
         var updated = 0
@@ -174,7 +183,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             acceptedRows = classified.accepted.size,
             insertedRows = inserted,
             updatedRows = updated,
-            duplicateRowsMerged = prepared.size - merged.size,
+            duplicateRowsMerged = classified.accepted.size - merged.size,
             rejectedRows = classified.rejected.values.sumOf { it.count },
             milkRowsOmitted = classified.milkOmitted,
             rejectedCodes = classified.rejected.map { (code, rejection) ->
