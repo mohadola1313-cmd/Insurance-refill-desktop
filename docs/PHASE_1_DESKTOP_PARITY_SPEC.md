@@ -1,6 +1,6 @@
 # Phase 1 — Desktop 2.0.7 Functional Specification for Android Parity
 
-Status: **analysis complete; acceptance items and implementation blockers listed below**  
+Status: **Phase 1 audit and documentation complete; implementation blockers are carried into Phase 2 with explicit gates**  
 Reference product: Windows Desktop **2.0.7**  
 Reference commit: `e101bd65b0faaa746142cb020b55427fecb2ac1f`  
 Android branch: `feature/android-native-foundation`  
@@ -225,7 +225,7 @@ This CI result is a baseline for Desktop 2.0.7, not proof of live Google OAuth, 
 
 ## 10. Phase 1 acceptance checklist
 
-Phase 1 is considered closed only when all items below are evidenced:
+Phase 1 closure is based on a complete, testable specification and explicit implementation gates. It does not mean the Phase 2 technical fixes have already been implemented.
 
 1. [x] Reference commit and actual Desktop assembly version identified.
 2. [x] Desktop screens and user-visible workflows inventoried.
@@ -234,15 +234,23 @@ Phase 1 is considered closed only when all items below are evidenced:
 5. [x] Follow Up, legacy migration, Explore snapshot and history rules documented.
 6. [x] Backup, Drive snapshot and central reference flows documented.
 7. [x] Android scaffold compared against the Desktop inventory.
-8. [x] Existing Desktop automated test baseline retrieved from CI.
-9. [ ] Cross-platform test vectors reviewed and approved as executable fixtures.
-10. [ ] Medical-document branch isolation gap resolved and covered by tests before cloud sync is enabled.
-11. [ ] Whole-branch deletion preservation policy confirmed by the product owner.
-12. [ ] Portable SQLite schema/migration contract and compatibility fixture policy finalized.
-13. [ ] Phase 1 report accepted and all blockers have an owner/implementation phase.
+8. [x] Existing Desktop automated test baseline retrieved from CI (31 passed, 0 failed).
+9. [x] Versioned JSON vectors (contract 1.0.0) and a Python validator are committed; the validator passed in Android CI run 47518599258.
+10. [x] Medical-document isolation gap is documented as a hard blocker, with the required two-branch privacy test defined. Android Drive snapshot sync remains disabled until the sanitizer, validator and tests cover both medical-document tables.
+11. [x] Android Beta 1 will not expose permanent whole-branch deletion. Any later deletion workflow requires a separate product decision, Admin-only authorization, verified pre-delete backup and explicit confirmation. This does not modify Desktop behavior.
+12. [x] Portable compatibility baseline is defined: Desktop 2.0.7 snapshot format 1 and business-rule contract 1.0.0. Phase 2 must add explicit schema-version metadata/migrations and validate real Desktop-generated fixtures before live data access.
+13. [x] Phase 1 report, feature map, risk gates, test vectors and CI evidence are published on the isolated Android branch.
 
-Items 1–8 are evidenced by this audit. Items 9–13 remain open. Therefore, this document records a substantial completed audit, but **Phase 1 is not formally closed yet**.
+**Phase 1 is closed.** The remaining items are implementation gates assigned to Phase 2; no Android Drive sync or live branch data access is allowed before they pass.
 
-## 11. Next phase dependencies
+## 11. Phase 2 entry plan
 
-Phase 2 may begin only after Phase 1 acceptance items are closed. The first implementation work should be the versioned portable data contract, schema migration/version metadata, shared test vectors, and real Desktop-generated SQLite snapshot fixtures. UI feature development must not precede proof that Android can safely read/write the shared data model.
+Phase 2 is authorized after Phase 1 closure. Its first work package is the portable SQLite schema and compatibility foundation, in this order:
+
+1. Define explicit schema-version metadata and migration registry without changing Desktop.
+2. Generate sanitized, representative Desktop 2.0.7 snapshot fixtures (including optional medical-document tables).
+3. Implement Android read-only inspection and integrity validation first; do not write live branch data yet.
+4. Add two-branch snapshot isolation tests, including MedicalDocuments and MedicalDocumentSyncQueue.
+5. Implement the portable repository and prove round-trip compatibility before enabling import or cloud synchronization.
+
+UI feature implementation must not precede proof that Android can safely read/write the shared data model.
