@@ -37,6 +37,7 @@ import com.insurancerefill.android.data.BranchDatabaseRepository
 import com.insurancerefill.android.data.BranchDatabaseSession
 import com.insurancerefill.android.data.ImportPreview
 import com.insurancerefill.android.data.ImportResult
+import com.insurancerefill.android.data.SnapshotPackageReader
 import com.insurancerefill.android.data.WorkbookReadResult
 import com.insurancerefill.android.data.XlsxWorkbookReader
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +134,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = { snapshotPicker.launch(arrayOf("*/*")) }, enabled = session == null && !busy) {
-                        Text("اختيار Snapshot")
+                        Text("اختيار Snapshot (.db / .db.gz)")
                     }
                     Text(snapshotFile?.name ?: "لم يتم اختيار ملف")
                 }
@@ -147,8 +148,13 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                                     if (repository.hasLocalDatabase(branch)) {
                                         repository.openExistingBranchDatabase(branch)
                                     } else {
-                                        val source = snapshotFile ?: error("اختر Desktop Snapshot لأول استخدام.")
-                                        repository.openFromValidatedSnapshot(source, branch)
+                                        val source = snapshotFile ?: error("اختر Desktop Snapshot (.db أو .db.gz) لأول استخدام.")
+                                        val prepared = SnapshotPackageReader().prepare(source, context.cacheDir)
+                                        try {
+                                            repository.openFromValidatedSnapshot(prepared.file, branch)
+                                        } finally {
+                                            if (prepared.wasCompressed) prepared.file.delete()
+                                        }
                                     }
                                 }
                                 session = opened
