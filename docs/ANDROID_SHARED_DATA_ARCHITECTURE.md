@@ -1,12 +1,12 @@
 # Android and Windows Shared Data Architecture
 
-Status: design baseline; implementation is not yet connected.  
-Desktop reference: 2.0.7, commit `e101bd65b0faaa746142cb020b55427fecb2ac1f`.
+Status: Phase 1 and Phase 2 closed; Phase 3 local-data/import implementation in progress.  
+Desktop compatibility reference: 2.0.8, pinned to `fix/cloud-restore-orphan-purchase-line-overrides` commit `3f97220ce940808d8f4f33dd31481fef38655657`. See [Phase 3 source pin](PHASE_3_ANDROID_LOCAL_DATA.md).
 
 ## Product boundary
 
 - Android is a fully native Kotlin/Jetpack Compose application. It must not embed the desktop UI or host the desktop website in a WebView.
-- Windows Desktop 2.0.7 remains untouched by this Android work.
+- Windows Desktop production and experimental branches remain untouched by this Android work. Desktop 2.0.8 source is used as the compatibility and synthetic-fixture reference.
 - Android work is isolated on `feature/android-native-foundation`.
 - No Firebase and no paid backend are permitted by the current product direction.
 - Detailed Desktop behavior and parity inventory: [Phase 1 specification](PHASE_1_DESKTOP_PARITY_SPEC.md).
@@ -77,14 +77,14 @@ PR #9 was merged as `30a996a81877403907159335abb3a2aa14f8142a`. Its full Desktop
 
 ## Current implementation status
 
-The Android app has a native Compose shell, the Phase 2 read-only snapshot inspector and a Phase 3 branch-bound local SQLite repository foundation. The repository creates a separate app-private writable copy only after snapshot validation and source-hash checks; it refuses to overwrite an existing local branch database. A transactional purchase-line upsert is implemented. The full Excel import engine, authentication, Drive synchronization, branch locks and production workflows remain unimplemented.
+The Android app has a native Compose shell, read-only Desktop snapshot inspector, branch-bound app-private SQLite repository, raw/gzip Desktop snapshot preparation, native XLSX parser, incremental Master/Milk reference refresh, transactional sales import engine and a connected Import screen. Import logic follows Desktop 2.0.8 key, duplicate, older-upload, invoice aggregation, due-date and upload-time completion rules. It preserves Follow Up manual fields and does not replace override records. CI/JVM/Robolectric validation is in progress; emulator tests are intentionally not run. Authentication, Google Drive transport, branch locks, recovery, barcode scanning and medical-document workflows remain disabled.
 
 
 ## Phase 2 implementation checkpoint — read-only SQLite foundation
 
 The Android branch now contains:
 
-- `PortableSchemaContract`: pins the Desktop 2.0.7 / snapshot format 1 / business-rule contract 1.0.0 baseline and lists required tables and columns.
+- `PortableSchemaContract`: pins the Desktop 2.0.8 / snapshot format 1 / business-rule contract 1.0.0 baseline and lists required tables and columns.
 - `DesktopSnapshotInspector`: opens a candidate database with Android SQLite in read-only mode; checks SQLite integrity, required schema, snapshot format/branch metadata, branch-owned rows, user-table exclusion, purchase-line override ownership, saved-prescription line ownership, and optional medical-document table pairing and branch isolation.
 - A migration registry type that only accepts one-version-at-a-time migrations. It is intentionally empty until a reviewed migration is specified.
 - JVM unit tests for the portable contract and a CI step that runs `testDebugUnitTest` before assembling the APK.
