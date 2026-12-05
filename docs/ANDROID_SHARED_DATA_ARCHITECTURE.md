@@ -26,7 +26,7 @@ Desktop compatibility reference: 2.0.8, pinned to `fix/cloud-restore-orphan-purc
 
 The Windows Core uses Microsoft.Data.Sqlite and a branch-scoped SQLite database. Android must read and write the same portable SQLite file format and a deliberately versioned schema contract. Do not assume Room metadata or migrations are byte-compatible automatically.
 
-The current Desktop cloud snapshot is a gzip-compressed SQLite database package with SHA-256 verification and branch sanitization. Android compatibility must be proven using real Desktop-generated snapshot fixtures and schema migration tests before any live branch database is opened.
+The pinned Desktop 2.0.8 cloud snapshot is a gzip-compressed SQLite database package with SHA-256 verification and branch sanitization. Phase 3 CI generates sanitized synthetic 2.0.8 fixtures through the pinned Desktop services and validates them with the Android inspector. No live branch database is opened.
 
 Business-rule test vectors cover:
 - PurchaseLineKey and InvoiceKey identity.
@@ -73,11 +73,11 @@ PR #9 was merged as `30a996a81877403907159335abb3a2aa14f8142a`. Its full Desktop
 5. Atomic branch session coordinator and recovery.
 6. Native feature screens and workflows.
 7. Cross-platform integration tests against Windows-generated snapshots.
-8. Controlled pilot only after Desktop 2.0.7 compatibility and security tests pass.
+8. Controlled pilot only after Desktop 2.0.8 compatibility and security tests pass and the later cloud/session phases are complete.
 
 ## Current implementation status
 
-The Android app has a native Compose shell, read-only Desktop snapshot inspector, branch-bound app-private SQLite repository, raw/gzip Desktop snapshot preparation, native XLSX parser, incremental Master/Milk reference refresh, transactional sales import engine and a connected Import screen. Import logic follows Desktop 2.0.8 key, duplicate, older-upload, invoice aggregation, due-date and upload-time completion rules. It preserves Follow Up manual fields and does not replace override records. CI/JVM/Robolectric validation is in progress; emulator tests are intentionally not run. Authentication, Google Drive transport, branch locks, recovery, barcode scanning and medical-document workflows remain disabled.
+The Android app has a native Compose shell, read-only Desktop snapshot inspector, branch-bound app-private SQLite repository, raw/gzip Desktop snapshot preparation, bounded streaming XLSX parser, Desktop 2.0.8-compatible Master compare-then-replace and Milk merge-or-replace workflows, transactional sales import engine and a connected Import screen. Import logic follows Desktop 2.0.8 key, duplicate, older-upload, invoice aggregation, due-date and upload-time completion rules. It preserves Follow Up manual fields, PurchaseLineOverrides and saved prescriptions. JVM/Robolectric validation and APK packaging remain in progress; emulator tests are intentionally not run. Authentication, Google Drive transport, branch locks, recovery, barcode scanning and medical-document workflows remain disabled.
 
 
 ## Phase 2 implementation checkpoint — read-only SQLite foundation
@@ -98,11 +98,11 @@ Safety boundary for this checkpoint:
 - Medical-document sync remains disabled; if the optional medical tables are present, both must be present and branch isolation must pass.
 - This inspector is not yet wired to Drive or to live branch workflows. No live branch data has been opened or modified.
 
-Still required before read/write repository work: real sanitized Desktop-generated SQLite fixtures, migration tests against those fixtures, instrumented SQLite inspector tests, and two-branch medical-document isolation tests.
+Phase 2's read-only gate was subsequently completed with Desktop-generated fixtures, Robolectric inspector coverage, instrumentation APK compilation and two-branch medical-document isolation checks. The actual device/emulator runtime waiver remains documented.
 
 ## Phase 2 checkpoint — Desktop-generated SQLite fixture and isolation gates
 
-The Desktop source checked into this experimental branch declares AssemblyVersion and FileVersion 2.0.7.0 in src/InsuranceRefill.Desktop/InsuranceRefill.Desktop.csproj. The canonical table creation and legacy column additions are in src/InsuranceRefill.Core/Database.cs. The root README's older experimental-version label is not used as the schema authority.
+Historical Phase 2 note: the experimental branch at that checkpoint declared AssemblyVersion and FileVersion 2.0.7.0. Phase 3 supersedes that checkpoint and pins the actual compatibility reference to the Desktop 2.0.8 fix branch documented in PHASE_3_ANDROID_LOCAL_DATA.md. The canonical table creation and legacy column additions remain in src/InsuranceRefill.Core/Database.cs.
 
 A synthetic fixture generator now calls the actual Desktop Database.InitializeAsync and BranchCloudSnapshotService.CreateSnapshotPackageAsync methods. It creates test-only records (no real customer data), runs the same Desktop snapshot sanitizer and gzip packaging code, and emits a SHA-256 file. CI decompresses the package and passes the resulting SQLite database to the Android DesktopSnapshotInspector tests.
 
@@ -114,7 +114,7 @@ The first Android fixture run demonstrated that a P0661 Desktop snapshot still c
 
 PR #9 corrected the sanitizer and was merged into `feature/google-drive-only-no-firebase`. Its PR CI passed full Desktop restore, Release build and Core tests. The post-merge Desktop build also passed restore/build/Core tests; installer packaging was still running at the last check. No release was published: the manual-only pre-release and public release steps were skipped on the push event.
 
-The Android branch carries the same verified `BranchCloudSnapshotService` implementation for its synthetic fixture generator. CI now generates three Desktop 2.0.7 packages:
+The Android branch carries the same verified `BranchCloudSnapshotService` implementation for its synthetic fixture generator. At the historical Phase 2 checkpoint, CI generated three Desktop 2.0.7 packages. The current Phase 3 workflow instead generates the same clean/tampered fixture set from the pinned Desktop 2.0.8 services:
 - A clean P0661 branch snapshot without optional medical tables.
 - A clean P0661 snapshot containing only P0661 medical documents and queue rows.
 - A deliberately tampered package with a P0806 medical document and queue row, which Android must reject.
@@ -134,7 +134,7 @@ The latest Android CI run completed successfully:
 - Debug APK: assembled; APK v2 signature verified; package metadata and SHA-256 recorded.
 - Emulator execution: skipped by the workflow policy; no claim of a device/emulator runtime test is made.
 
-No Android migration is registered. This is deliberate: Desktop 2.0.7 uses SQLite `user_version=0`, and Android has no approved writable schema yet. The inspector rejects non-zero versions until an explicit, reviewed migration exists. The candidate snapshot remains read-only and `canWrite=false`.
+No Android migration is registered. This is deliberate: the pinned Desktop 2.0.8 schema uses SQLite `user_version=0`, and Android has not introduced a schema change. The inspector rejects non-zero versions until an explicit, reviewed migration exists. The source candidate remains read-only; only the separately validated app-private copy is opened writable in Phase 3.
 
 ### What remains outside Phase 2
 
@@ -143,4 +143,4 @@ No Android migration is registered. This is deliberate: Desktop 2.0.7 uses SQLit
 - Atomic branch session coordinator, fencing and crash recovery.
 - Real-device smoke test on the Samsung Note 20 Ultra before Beta 1.
 - Medical-document file-path portability and cross-device synchronization.
-- No live branch data has been opened or modified.\n\n## Phase 3 implementation checkpoint — local repository foundation\n\nThe current Phase 3 implementation and remaining exit criteria are tracked in [PHASE_3_ANDROID_LOCAL_DATA.md](PHASE_3_ANDROID_LOCAL_DATA.md). The local repository is not connected to Drive or to the UI. Its only bootstrap input is a validated synthetic or otherwise explicitly supplied snapshot file; the source file is never modified. No live branch data has been opened.\n
+- No live branch data has been opened or modified.\n\n## Phase 3 implementation checkpoint — local repository foundation\n\nThe current Phase 3 implementation and exit criteria are tracked in [PHASE_3_ANDROID_LOCAL_DATA.md](PHASE_3_ANDROID_LOCAL_DATA.md). The local repository and import workflow are connected to the native Import screen, but not to Drive or multi-device branch sessions. Bootstrap accepts only a validated explicitly selected snapshot file; the source file is never modified. No live branch data has been opened.\n
