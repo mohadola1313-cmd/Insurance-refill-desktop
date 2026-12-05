@@ -313,7 +313,14 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         groups.forEach { (identity, lines) ->
             val membershipId = identity.first
             val itemCode = identity.second
-            val newestFullTime = lines.maxOf { it.fullTrxTime }
+            val newestFullTime = db.rawQuery(
+                """SELECT MAX(FullTrxTime) FROM PurchaseLines
+                   WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?""",
+                arrayOf(session.branch, membershipId, itemCode)
+            ).use { cursor ->
+                check(cursor.moveToFirst() && !cursor.isNull(0)) { "تعذر تحديد أحدث وقت للصنف." }
+                cursor.getString(0)
+            }
             db.rawQuery(
                 """SELECT DISTINCT InvoiceKey FROM PurchaseLines
                    WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
