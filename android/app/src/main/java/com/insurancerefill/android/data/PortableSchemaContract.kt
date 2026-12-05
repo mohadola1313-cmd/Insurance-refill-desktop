@@ -3,10 +3,9 @@ package com.insurancerefill.android.data
 /**
  * Portable schema contract for Windows Desktop 2.0.7 branch snapshots.
  *
- * Desktop 2.0.7 currently leaves SQLite PRAGMA user_version at 0. Therefore
- * Android must not infer compatibility from user_version alone: the legacy
- * format is identified by BranchSnapshotMetadata.FormatVersion = "1" and
- * verified by the required table/column contract.
+ * Desktop 2.0.7 leaves SQLite PRAGMA user_version at 0. Android therefore
+ * verifies the complete structural contract and snapshot metadata instead
+ * of inferring compatibility from user_version alone.
  */
 object PortableSchemaContract {
     const val DESKTOP_VERSION = "2.0.7"
@@ -17,24 +16,70 @@ object PortableSchemaContract {
 
     data class TableContract(val name: String, val requiredColumns: Set<String>)
 
+    // Kept in sync with Database.InitializeAsync in Desktop 2.0.7.
+    // These are the canonical table and column names, not a guessed Android schema.
     val requiredTables = listOf(
-        TableContract("Users", setOf("UserId", "Role", "Approval", "Branch")),
+        TableContract("Users", setOf(
+            "UserId", "PasswordHash", "PasswordSalt", "Role", "Approval",
+            "Branch", "Contact", "CreatedAt", "UpdatedAt"
+        )),
+        TableContract("MasterCodes", setOf("Code", "Description", "UpdatedAt")),
+        TableContract("MilkCodes", setOf("Code", "Description", "UpdatedAt")),
         TableContract("PurchaseLines", setOf(
-            "PurchaseLineKey", "InvoiceKey", "MembershipId", "FullTrxTime",
-            "Branch", "ItemCode", "Quantity", "CalculatedDueDate", "AutoStatus"
+            "PurchaseLineKey", "InvoiceKey", "MembershipId", "FullTrxTime", "Branch",
+            "ItemCode", "Description", "NphiesPayerCode", "Quantity", "PreNetValue",
+            "ReceiptNumber", "TrxMonth", "TrxDate", "TrxTime", "LoyaltyName",
+            "LoyaltyPhone", "SourceFile", "IsMilk", "AverageQuantity", "NetValueSum",
+            "CalculatedDueDate", "PayloadJson", "UpdatedAt", "AutoStatus"
         )),
         TableContract("PurchaseLineOverrides", setOf(
-            "PurchaseLineKey", "ModifiedStatus", "ModifiedDueDate"
+            "PurchaseLineKey", "ModifiedStatus", "ModifiedDueDate", "UpdatedAt", "UpdatedBy"
+        )),
+        TableContract("ImportRuns", setOf(
+            "Id", "StartedAt", "SourceFiles", "AcceptedRows", "RejectedRows",
+            "InsertedRows", "UpdatedRows", "DuplicateRowsMerged", "MilkRowsOmitted"
+        )),
+        TableContract("MasterRefreshRuns", setOf(
+            "Id", "RefreshedAt", "SourceFile", "AddedCount", "RemovedCount", "TotalCodes"
+        )),
+        TableContract("MilkRefreshRuns", setOf(
+            "Id", "RefreshedAt", "SourceFile", "TotalCodes"
         )),
         TableContract("FollowUp", setOf(
-            "FollowUpKey", "InvoiceKey", "Branch", "Action", "Notes",
-            "AutoStatus", "ModifiedStatus", "ModifiedDueDate"
+            "FollowUpKey", "InvoiceKey", "Branch", "LoyaltyPhone", "MembershipId",
+            "TrxDate", "TrxTime", "LoyaltyName", "Action", "Notes", "AutoStatus",
+            "ModifiedStatus", "ModifiedDueDate", "Updated", "UpdatedBy"
         )),
-        TableContract("LegacyFollowUpRows", setOf("LegacyRowKey", "Branch", "MembershipId")),
-        TableContract("SavedPrescriptions", setOf("Id", "InvoiceKey", "MembershipId", "Branch")),
-        TableContract("SavedPrescriptionLines", setOf("PrescriptionId", "ItemCode", "Quantity")),
+        TableContract("LegacyFollowUpRows", setOf(
+            "LegacyRowKey", "SourceFile", "SourceRowNumber", "Branch", "LoyaltyPhone",
+            "DueDate", "TrxDate", "TrxTime", "LoyaltyName", "MembershipId", "Action",
+            "Notes", "Updated", "UpdatedBy", "OriginalStatus", "StatusUpdated",
+            "ModifiedDueDate", "ModifiedDate", "ItemCode", "ImportedAt", "Matched", "MatchReason"
+        )),
+        TableContract("LegacyMigrationRuns", setOf(
+            "Id", "ImportedAt", "SourceFile", "TotalRows", "MatchedRows", "UnmatchedRows"
+        )),
+        TableContract("SavedPrescriptions", setOf(
+            "Id", "InvoiceKey", "MembershipId", "Branch", "LoyaltyPhone",
+            "LoyaltyName", "DueDate", "CreatedAt", "CreatedBy"
+        )),
+        TableContract("SavedPrescriptionLines", setOf(
+            "Id", "PrescriptionId", "ItemCode", "Description", "Quantity", "PreNetValue"
+        )),
+        TableContract("CentralReferenceState", setOf("Id", "Version", "PublishedAt")),
+        TableContract("BranchDriveBackupState", setOf(
+            "Branch", "GoogleEmail", "DriveFolderId", "LastSuccessfulBackupUtc",
+            "LastSha256", "LastDriveFileId", "UpdatedAt"
+        )),
+        TableContract("BranchCloudSnapshotState", setOf(
+            "Branch", "BaseCloudVersion", "LastLocalHash", "UpdatedAt"
+        )),
         TableContract("BranchSnapshotMetadata", setOf("Id", "Branch", "FormatVersion"))
     )
+
+    // MedicalDocuments and MedicalDocumentSyncQueue are created lazily by
+    // MedicalDocumentsService.InitializeAsync and must either both exist or both be absent.
+    val optionalPairedTables = setOf("MedicalDocuments", "MedicalDocumentSyncQueue")
 
     /** Only explicit, reviewed migrations may be registered here. */
     val migrations: List<SchemaMigration> = emptyList()
