@@ -235,9 +235,9 @@ public sealed class GoogleDriveBackupService(Database database, BranchCloudSnaps
         var tokenPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "InsuranceRefill-GoogleDrive", "GoogleDriveBackupTokens", tokenKey);
-        var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
+        var credential = await GoogleOAuthAuthorization.AuthorizeAsync(
             secrets.Secrets, [DriveService.Scope.Drive], "branch-backup-" + tokenKey,
-            ct, new FileDataStore(tokenPath, true));
+            new FileDataStore(tokenPath, true), ct);
         return new DriveService(new BaseClientService.Initializer
         {
             HttpClientInitializer = credential,

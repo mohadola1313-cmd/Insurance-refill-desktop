@@ -303,12 +303,18 @@ public sealed class GoogleDriveCentralReferenceSyncService
 
     private static async Task EnsureWriterPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
     {
-        var request = drive.Permissions.List(folderId);
-        request.Fields = "permissions(id,type,emailAddress,role)";
-        var permissions = await request.ExecuteAsync(ct);
-        var access = permissions.Permissions?.FirstOrDefault(x =>
-            string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
-        if (access is null || !string.Equals(access.Role, "writer", StringComparison.OrdinalIgnoreCase))
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        if (!string.Equals(actualEmail, email, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The authenticated Google account does not match the registered branch email.");
+
+        // capabilities.canEdit reports the effective permission without requiring
+        // the branch user to enumerate the folder's permission list.
+        var request = drive.Files.Get(folderId);
+        request.Fields = "id,mimeType,owners(emailAddress),capabilities(canEdit)";
+        var folder = await request.ExecuteAsync(ct);
+        EnsureFolderOwner(folder, AdminEmail);
+        if (!string.Equals(folder.MimeType, "application/vnd.google-apps.folder", StringComparison.OrdinalIgnoreCase) ||
+            folder.Capabilities?.CanEdit != true)
             throw new UnauthorizedAccessException("The branch does not have Writer access to its dedicated snapshot folder.");
     }
 
@@ -428,8 +434,8 @@ public sealed class GoogleDriveCentralReferenceSyncService
         var scope = isAdmin || writeAccess ? DriveService.Scope.Drive : DriveService.Scope.DriveReadonly;
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToLowerInvariant() + "|" + scope))).ToLowerInvariant();
         var tokenPath = Path.Combine(_tokenRoot, key);
-        var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
-            secrets.Secrets, [scope], "central-reference-" + key, ct, new FileDataStore(tokenPath, true));
+        var credential = await GoogleOAuthAuthorization.AuthorizeAsync(
+            secrets.Secrets, [scope], "central-reference-" + key, new FileDataStore(tokenPath, true), ct);
         return new DriveService(new BaseClientService.Initializer
         {
             HttpClientInitializer = credential,
@@ -493,7 +499,7 @@ public sealed class GoogleDriveCentralReferenceSyncService
         var escaped = CentralFolderName.Replace("\\", "\\\\").Replace("'", "\\'");
         list.Q = $"name='{escaped}' and mimeType='application/vnd.google-apps.folder' and trashed=false";
         list.PageSize = 100;
-        list.Fields = "files(id,name,mimeType,owners(emailAddress),permissions(id,type,emailAddress,role))";
+        list.Fields = "files(id,name,mimeType,owners(emailAddress))";
         list.Spaces = "drive";
         var result = await list.ExecuteAsync(ct);
         return (result.Files ?? []).FirstOrDefault(x => x.Owners?.Any(o =>
@@ -508,12 +514,18 @@ public sealed class GoogleDriveCentralReferenceSyncService
 
     private static async Task EnsureViewerPermissionAsync(DriveService drive, string folderId, string email, CancellationToken ct)
     {
-        var request = drive.Permissions.List(folderId);
-        request.Fields = "permissions(id,type,emailAddress,role)";
-        var permissions = await request.ExecuteAsync(ct);
-        var access = permissions.Permissions?.FirstOrDefault(x =>
-            string.Equals(x.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
-        if (access is null || !string.Equals(access.Role, "reader", StringComparison.OrdinalIgnoreCase))
+        var actualEmail = await GetSignedInEmailAsync(drive, ct);
+        if (!string.Equals(actualEmail, email, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The authenticated Google account does not match the registered branch email.");
+
+        // A shared Viewer may be allowed to read the folder without being allowed
+        // to enumerate its permission list. Verify effective access through metadata.
+        var request = drive.Files.Get(folderId);
+        request.Fields = "id,mimeType,owners(emailAddress),capabilities(canEdit)";
+        var folder = await request.ExecuteAsync(ct);
+        EnsureFolderOwner(folder, AdminEmail);
+        if (!string.Equals(folder.MimeType, "application/vnd.google-apps.folder", StringComparison.OrdinalIgnoreCase) ||
+            folder.Capabilities?.CanEdit != false)
             throw new UnauthorizedAccessException("The branch must have Viewer (read-only) access to the Admin central reference folder.");
     }
 
