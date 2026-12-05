@@ -65,7 +65,6 @@ class AndroidReferenceManager(
         require(table == "MasterCodes" || table == "MilkCodes")
         require(logTable == "MasterRefreshRuns" || logTable == "MilkRefreshRuns")
         check(expectedPreview.table == table) { "Reference preview belongs to a different list." }
-        check(expectedPreview.preserveExisting == !isMaster || isMaster) { "Invalid reference preview mode." }
         val incoming = readIncomingCodes(file)
         check(incoming.toSet() == expectedPreview.incomingCodes.toSet()) {
             "تغير محتوى ملف المرجع بعد المعاينة؛ أعد المقارنة قبل الحفظ."
