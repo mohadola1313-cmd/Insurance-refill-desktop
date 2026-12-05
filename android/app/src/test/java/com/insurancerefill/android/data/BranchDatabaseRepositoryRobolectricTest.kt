@@ -34,6 +34,10 @@ class BranchDatabaseRepositoryRobolectricTest {
                 "UPDATE PurchaseLines SET AutoStatus='Complete' WHERE PurchaseLineKey=?",
                 arrayOf(sampleLine().purchaseLineKey)
             )
+            it.database.execSQL(
+                "INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES(?,?,?,?,?)",
+                arrayOf(sampleLine().purchaseLineKey, "Incomplete", "2027-01-20", "before", "operator")
+            )
             it.upsertPurchaseLine(sampleLine(description = "Updated description"))
             assertEquals(before + 1, it.purchaseLineCount())
             it.database.rawQuery(
@@ -42,6 +46,16 @@ class BranchDatabaseRepositoryRobolectricTest {
             ).use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Complete", cursor.getString(0))
+            }
+            it.database.rawQuery(
+                "SELECT ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy FROM PurchaseLineOverrides WHERE PurchaseLineKey=?",
+                arrayOf(sampleLine().purchaseLineKey)
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Incomplete", cursor.getString(0))
+                assertEquals("2027-01-20", cursor.getString(1))
+                assertEquals("before", cursor.getString(2))
+                assertEquals("operator", cursor.getString(3))
             }
             assertTrue(it.databaseFile.canonicalPath.startsWith(app.getDatabasePath("placeholder").parentFile!!.canonicalPath))
         }
