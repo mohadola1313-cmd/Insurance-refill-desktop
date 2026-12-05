@@ -59,24 +59,25 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         }
 
         val latestIncoming = prepared.maxOfOrNull { RefillRules.parseDate(it.row.trxDate) }
-        val latestStored = db.rawQuery(
-            "SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE AND TrxDate <> '';",
-            arrayOf(session.branch)
-        ).use { cursor ->
-            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
-        }
-        if (latestStored != null && latestIncoming != null) {
-            check(latestIncoming.isAfter(RefillRules.parseDate(latestStored))) {
-                "تم رفض الملف: أحدث تاريخ محفوظ هو $latestStored، ويجب أن يحتوي الملف على تاريخ أحدث منه."
-            }
-        }
-
         val now = Instant.now().toString()
         var inserted = 0
         var updated = 0
         db.beginTransaction()
         try {
             verifySessionBranch(db)
+            // Keep upload chronology validation in the same write transaction
+            // as the import, preventing a stale check if another writer commits.
+            val latestStored = db.rawQuery(
+                "SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE AND TrxDate <> '';",
+                arrayOf(session.branch)
+            ).use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+            }
+            if (latestStored != null && latestIncoming != null) {
+                check(latestIncoming.isAfter(RefillRules.parseDate(latestStored))) {
+                    "تم رفض الملف: أحدث تاريخ محفوظ هو $latestStored، ويجب أن يحتوي الملف على تاريخ أحدث منه."
+                }
+            }
             merged.forEach { line ->
                 val existing = db.rawQuery(
                     "SELECT 1 FROM PurchaseLines WHERE PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
