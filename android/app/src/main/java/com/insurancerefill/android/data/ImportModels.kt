@@ -51,7 +51,24 @@ data class WorkbookReadResult(
     val dataRowCount: Int,
     val warnings: List<String>
 )
-data class ReferenceImportResult(val totalCodes: Int, val addedCodes: Int, val retainedCodes: Int, val sourceFile: String)
+data class ReferencePreviewResult(
+    val currentCount: Int,
+    val incomingCount: Int,
+    val addedCodes: List<String>,
+    val removedCodes: List<String>,
+    val unchangedCount: Int,
+    val incomingCodes: List<String>,
+    val currentCodes: Set<String>,
+    val preserveExisting: Boolean,
+    val sourceFile: String
+)
+data class ReferenceImportResult(
+    val totalCodes: Int,
+    val addedCodes: Int,
+    val retainedCodes: Int,
+    val sourceFile: String,
+    val removedCodes: Int = 0
+)
 
 object CodeNormalizer {
     fun normalize(value: String?): String =
