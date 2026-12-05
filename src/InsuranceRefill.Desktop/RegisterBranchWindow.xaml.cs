@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
 using InsuranceRefill.Core;
-using Microsoft.Win32;
 
 namespace InsuranceRefill.Desktop;
 
@@ -9,7 +8,6 @@ public partial class RegisterBranchWindow : Window
 {
     private readonly AuthService _auth;
     private readonly Database _database;
-    private string? _oauthSourcePath;
 
     public RegisterBranchWindow(AuthService auth, Database database)
     {
@@ -18,34 +16,17 @@ public partial class RegisterBranchWindow : Window
         _database = database;
     }
 
-    private void ChooseOAuth_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "Select Google OAuth Desktop client JSON",
-            Filter = "Google OAuth client JSON (*.json)|*.json",
-            CheckFileExists = true,
-            Multiselect = false
-        };
-        if (dialog.ShowDialog(this) != true) return;
-        _oauthSourcePath = dialog.FileName;
-        OAuthPathBox.Text = Path.GetFileName(dialog.FileName);
-    }
-
     private async void Submit_Click(object sender, RoutedEventArgs e)
     {
         SubmitButton.IsEnabled = false;
         try
         {
-            if (string.IsNullOrWhiteSpace(_oauthSourcePath) || !File.Exists(_oauthSourcePath))
-                throw new InvalidOperationException("Select the Google OAuth Desktop client JSON file first.");
+            if (!File.Exists(GoogleDriveBackupService.OAuthClientPath))
+                throw new InvalidOperationException(
+                    "Central Google OAuth is not configured on this device. Contact the Admin; branch users cannot select or replace OAuth settings.");
 
             await _auth.RegisterBranchAsync(BranchBox.Text, PasswordBox.Password,
                 ConfirmPasswordBox.Password, ContactBox.Text);
-
-            var target = GoogleDriveBackupService.OAuthClientPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(_oauthSourcePath, target, overwrite: true);
 
             var drive = new GoogleDriveBackupService(_database, new BranchCloudSnapshotService(_database));
             await drive.VerifyAndRegisterBranchAccountAsync(BranchBox.Text, EmailBox.Text);
