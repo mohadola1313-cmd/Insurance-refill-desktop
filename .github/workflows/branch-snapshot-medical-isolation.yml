@@ -1,0 +1,24 @@
+name: Branch Snapshot Medical Isolation
+on:
+  push:
+    branches: [ fix/branch-snapshot-medical-isolation ]
+  pull_request:
+    branches: [ feature/google-drive-only-no-firebase ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  medical-snapshot-isolation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore core test project
+        run: dotnet restore tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj
+      - name: Build core test project
+        run: dotnet build tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj --configuration Release --no-restore
+      - name: Run all core tests including branch medical isolation
+        run: dotnet test tests/InsuranceRefill.Core.Tests/InsuranceRefill.Core.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal"
