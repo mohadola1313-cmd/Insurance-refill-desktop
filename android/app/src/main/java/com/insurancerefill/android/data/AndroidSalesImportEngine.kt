@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.math.MathContext
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
@@ -244,7 +245,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         if (lines.isEmpty()) return
 
         val totalQuantity = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
-        val average = totalQuantity.divide(BigDecimal(lines.size), 8, RoundingMode.HALF_UP)
+        val average = totalQuantity.divide(BigDecimal(lines.size), MathContext.DECIMAL128)
         val totalNet = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.net }
         val hasMilk = lines.any { it.isMilk }
         val milkQuantity = lines.filter { it.isMilk }.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
