@@ -40,9 +40,10 @@ class XlsxWorkbookReader {
             val numberFormats = readNumberFormats(zip)
             val sheetPath = firstSheetPath(zip)
             val rows = readSheet(zip, sheetPath, shared, numberFormats)
-            require(rows.isNotEmpty()) { "ورقة العمل فارغة." }
+            val headerRowIndex = rows.indexOfFirst { row -> row.any(String::isNotBlank) }
+            require(headerRowIndex >= 0) { "ورقة العمل فارغة." }
 
-            val headerMap = rows.first().mapIndexedNotNull { index, value ->
+            val headerMap = rows[headerRowIndex].mapIndexedNotNull { index, value ->
                 val key = normalizeHeader(value)
                 if (key.isBlank()) null else key to index
             }.toMap()
@@ -58,27 +59,28 @@ class XlsxWorkbookReader {
 
             val result = mutableListOf<IncomingSaleRow>()
             val warnings = mutableListOf<String>()
-            rows.drop(1).forEachIndexed { offset, cells ->
+            rows.drop(headerRowIndex + 1).forEachIndexed { offset, cells ->
+                val sourceRowNumber = offset + headerRowIndex + 2
                 fun cell(name: String): String = cells.getOrNull(headerMap[name] ?: -1).orEmpty().trim()
                 val code = cell("CODE")
                 if (code.isBlank()) {
-                    if (cells.any(String::isNotBlank)) warnings += "Row ${offset + 2}: empty Code; skipped."
+                    if (cells.any(String::isNotBlank)) warnings += "Row $sourceRowNumber: empty Code; skipped."
                     return@forEachIndexed
                 }
                 val quantity = parseDecimal(cell("QUANTITY"))
                 if (quantity == null) {
-                    warnings += "Row ${offset + 2}: invalid Quantity; skipped."
+                    warnings += "Row $sourceRowNumber: invalid Quantity; skipped."
                     return@forEachIndexed
                 }
                 val net = parseDecimal(cell("PRENETVALUE")) ?: BigDecimal.ZERO
                 val rawDate = cell("TRXDATE")
                 val rawTime = cell("TRXTIME")
                 val normalizedDate = runCatching { normalizeDate(rawDate) }.getOrElse {
-                    warnings += "Row ${offset + 2}: invalid Trx Date; row retained for preview rejection."
+                    warnings += "Row $sourceRowNumber: invalid Trx Date; row retained for preview rejection."
                     rawDate
                 }
                 val normalizedTime = runCatching { normalizeTime(rawTime) }.getOrElse {
-                    warnings += "Row ${offset + 2}: invalid Trx Time; row retained for preview rejection."
+                    warnings += "Row $sourceRowNumber: invalid Trx Time; row retained for preview rejection."
                     rawTime
                 }
                 result += IncomingSaleRow(
@@ -101,7 +103,7 @@ class XlsxWorkbookReader {
             return WorkbookReadResult(
                 result,
                 sheetPath.substringAfterLast('/'),
-                rows.size - 1,
+                rows.size - headerRowIndex - 1,
                 warnings
             )
         }
