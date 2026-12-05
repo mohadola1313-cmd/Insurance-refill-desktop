@@ -46,20 +46,22 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 - Desktop `.db.gz` package preparation with gzip CRC validation, compressed/expanded size limits, SHA-256 calculation, and raw SQLite signature checks. Raw source packages are never modified.
 - Native Import screen wired into bottom navigation: branch snapshot bootstrap/reopen, Master/Milk incremental refresh, sales workbook preview and explicit import confirmation.
 - Native XLSX reader for the first worksheet, shared strings, inline strings, formula cached values, Excel date/time serials, and numeric item-code zero masks. It reads sales columns by header and Master/Milk codes from column A.
-- Incremental Master and Milk reference refresh. Newly uploaded reference workbooks add unseen codes while retaining existing codes; Master refresh history records added/removed/total counts.
+- Desktop 2.0.8-compatible Master workflow: preview normalized incoming/current codes, show added/removed/unchanged counts, require explicit confirmation, then transactionally replace Master and record Added/Removed/Total. Historical purchase lines, Follow Up, PurchaseLineOverrides and saved prescriptions are untouched.
+- Desktop 2.0.8-compatible Milk workflow: preview first, then either merge with the saved list (default) or replace it. Milk remains an independent classification list and does not require codes to exist in Master.
+- Reference previews are bound to the exact incoming code set and current stored set. Commit rejects a changed workbook or a changed database reference list instead of applying a stale comparison.
 - Import preview with accepted/rejected/milk-omitted counts and grouped rejection reasons.
 - Native XLSX parsing handles nested OOXML shared/inline strings and custom numeric zero masks, preserving leading-zero item codes (including numeric cells formatted as `00000`).
-- Master/Milk refresh canonicalizes legacy whitespace/case variants before merging, preserves existing descriptions, adds unseen codes, and records refresh history without deleting prior reference codes.
+- Reference comparisons normalize legacy whitespace/case variants. Master replacement rewrites the normalized incoming list as Desktop 2.0.8 does; Milk merge retains old codes by default and Milk replacement removes codes absent from the new file. Reference changes never delete sales, Follow Up or manual overrides.
 - Transactional sales import with Desktop-compatible purchase-line and invoice keys, same-key duplicate quantity/value merge, branch restriction, newer-upload requirement, invoice-level recalculation, milk/non-milk due-date rules, upload-time automatic completion, and import history.
 - Automatic completion is scoped to member/item identities touched by the upload; unrelated purchase lines and invoice statuses are not rewritten. Existing rows already marked Complete are not updated again.
 - The local session exposes Effective Status and Effective Due Date resolution, with manual overrides taking precedence over automatic values.
 - Existing FollowUp Action, Notes, ModifiedStatus, ModifiedDueDate, Updated and UpdatedBy are preserved. PurchaseLineOverrides, legacy follow-up rows and saved prescriptions are not replaced or deleted.
-- Robolectric/JVM coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp and PurchaseLineOverrides preservation, effective-value precedence, upload-time completion limited to affected identities, older/equal upload rejection, milk omission, branch mismatch, atomic rollback, incremental Master merge, XLSX parsing/leading-zero preservation, and compressed snapshot preparation.
+- Robolectric/JVM coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp and PurchaseLineOverrides preservation, effective-value precedence, upload-time completion limited to affected identities, preserving completed status on historical reimport, older/equal upload rejection, stale-reference-preview rejection, milk omission, branch mismatch, atomic rollback, Master compare/replace with historical-data preservation, Milk merge/replace modes, XLSX parsing/leading-zero and localized-number preservation, ZIP/XML resource limits, and compressed snapshot preparation.
 - CI no longer contains an emulator-runner step for Phase 3. Instrumentation tests are compile-only; no emulator boot or `connectedDebugAndroidTest` is permitted in this phase.
 
 ## Still required before Phase 3 closure
 
-- Resolve any CI compile/test failures and rerun the final branch head.
+- Resolve any CI compile/test failures and rerun the final branch head after the latest Desktop 2.0.8 reference workflow parity changes.
 - Add explicit rollback and reference-merge regression tests if any issue is found during CI.
 - Verify the full instrumentation test APK compiles. Emulator execution remains intentionally disabled by user instruction; do not report instrumentation runtime tests as passed.
 - Review the final CI artifacts, APK signature and SHA-256 before calling the phase complete.
