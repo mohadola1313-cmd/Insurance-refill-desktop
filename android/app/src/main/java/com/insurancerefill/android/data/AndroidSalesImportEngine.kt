@@ -170,7 +170,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 put("RejectedRows", classified.rejected.values.sumOf { it.count })
                 put("InsertedRows", inserted)
                 put("UpdatedRows", updated)
-                put("DuplicateRowsMerged", prepared.size - merged.size)
+                put("DuplicateRowsMerged", classified.accepted.size - merged.size)
                 put("MilkRowsOmitted", classified.milkOmitted)
             }
             db.insertOrThrow("ImportRuns", null, log)
