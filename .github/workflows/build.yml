@@ -1,6 +1,6 @@
 name: Build Windows Desktop
 # Google Drive version is built and tested on its isolated feature branch.
-# Current isolated patch target: 2.0.6 -> 2.0.7 (never production 1.0.13).
+# Current isolated patch target: 2.0.7 -> 2.0.8 (never production 1.0.13).
 # Backup service validates a branch-only compressed SQLite snapshot before promotion.
 on:
   push:
@@ -180,7 +180,7 @@ jobs:
         if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
         shell: pwsh
         run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater/InsuranceRefill.Updater.exe
-      - name: Create Google Drive incremental patch 2.0.6 to 2.0.7
+      - name: Create Google Drive incremental patch 2.0.7 to 2.0.8
         if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
         shell: pwsh
         run: |
@@ -253,8 +253,8 @@ jobs:
           draft: false
           prerelease: true
           files: |
-            artifacts/patch-google-drive-2.0.6/InsuranceRefill-Patch-GoogleDrive-2.0.7-to-2.0.8.zip
-            artifacts/patch-google-drive-2.0.6/InsuranceRefill-Patch-GoogleDrive-2.0.6-to-2.0.7.zip.sha256
+            artifacts/patch-google-drive-2.0.7/InsuranceRefill-Patch-GoogleDrive-2.0.7-to-2.0.8.zip
+            artifacts/patch-google-drive-2.0.7/InsuranceRefill-Patch-GoogleDrive-2.0.7-to-2.0.8.zip.sha256
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
