@@ -2,6 +2,7 @@ package com.insurancerefill.android.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONObject
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -122,7 +123,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                     put("LoyaltyPhone", line.row.loyaltyPhone)
                     put("SourceFile", line.row.sourceFile)
                     put("IsMilk", if (line.isMilk) 1 else 0)
-                    put("PayloadJson", "{}")
+                    put("PayloadJson", payloadJson(line))
                     put("UpdatedAt", now)
                     put("AutoStatus", "Incomplete")
                 }
@@ -165,6 +166,28 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             preview.rejectedRows, preview.milkRowsOmitted, preview.rejectedCodes, now
         )
     }
+
+    private fun payloadJson(line: PreparedLine): String = JSONObject()
+        .put("PurchaseLineKey", line.purchaseLineKey)
+        .put("InvoiceKey", line.invoiceKey)
+        .put("MembershipId", line.row.membershipId.trim())
+        .put("FullTrxTime", line.fullTrxTime)
+        .put("Branch", session.branch)
+        .put("ItemCode", line.itemCode)
+        .put("Description", line.row.description)
+        .put("Quantity", line.row.quantity.toDouble())
+        .put("PreNetValue", line.row.preNetValue.toDouble())
+        .put("ReceiptNumber", line.row.receiptNumber)
+        .put("TrxMonth", line.row.trxMonth)
+        .put("TrxDate", RefillRules.parseDate(line.row.trxDate).toString())
+        .put("TrxTime", line.row.trxTime)
+        .put("LoyaltyName", line.row.loyaltyName)
+        .put("LoyaltyPhone", line.row.loyaltyPhone)
+        .put("SourceFile", line.row.sourceFile)
+        .put("IsMilk", line.isMilk)
+        .put("AutoStatus", "Incomplete")
+        .put("NphiesPayerCode", line.row.nphiesPayerCode)
+        .toString()
 
     private fun recalculateInvoice(db: SQLiteDatabase, invoiceKey: String, now: String) {
         val lines = mutableListOf<InvoiceLine>()
