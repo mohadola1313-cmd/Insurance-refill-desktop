@@ -89,7 +89,7 @@ class XlsxWorkbookReader {
         val rels = zip.getEntry("xl/_rels/workbook.xml.rels") ?: error("ملف XLSX غير صالح: علاقات الأوراق مفقودة.")
         val workbookXml = descendants(parseXml(zip.getInputStream(workbook))).firstOrNull { it.name == "sheet" }
             ?: error("لا توجد ورقة عمل في الملف.")
-        val relationId = workbookXml.attributes["r:id"] ?: error("معرّف ورقة العمل مفقود.")
+        val relationId = (workbookXml.attributes["r:id"] ?: workbookXml.attributes["id"]) ?: error("معرّف ورقة العمل مفقود.")
         val relation = descendants(parseXml(zip.getInputStream(rels))).firstOrNull {
             it.name == "Relationship" && it.attributes["Id"] == relationId
         } ?: error("تعذر تحديد مسار ورقة العمل.")
