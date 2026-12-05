@@ -63,6 +63,18 @@ class BranchDatabaseRepositoryRobolectricTest {
     }
 
     @Test
+    fun reopensExistingLocalBranchDatabaseAfterSnapshotBootstrap() {
+        val source = fixture()
+        val repository = BranchDatabaseRepository(app)
+        repository.openFromValidatedSnapshot(source, "P0661").close()
+        assertTrue(repository.hasLocalDatabase("P0661"))
+        repository.openExistingBranchDatabase("P0661").use { session ->
+            assertEquals("P0661", session.branch)
+            assertEquals(0L, session.purchaseLineCount())
+        }
+    }
+
+    @Test
     fun rejectsSnapshotForDifferentBranchWithoutCreatingLocalDatabase() {
         val source = fixture()
         val error = assertThrows(IllegalStateException::class.java) {
