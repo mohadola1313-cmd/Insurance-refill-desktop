@@ -27,14 +27,22 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 - The upsert rejects cross-branch writes and preserves related override rows by avoiding `INSERT OR REPLACE`.
 - Robolectric tests cover source immutability, local copy creation, idempotent upsert, cross-branch write rejection, wrong-branch snapshot rejection and no-overwrite behavior.
 
+## Implemented Phase 3 work
+
+- Android import domain records and the shared key/due-date rule implementation.
+- Native XLSX reader for the first worksheet, shared strings, inline strings, formula cached values, Excel date/time serials, and numeric item-code zero masks. It reads sales columns by header and Master/Milk codes from column A.
+- Incremental Master and Milk reference refresh. Newly uploaded reference workbooks add unseen codes while retaining existing codes; Master refresh history records added/removed/total counts.
+- Import preview with accepted/rejected/milk-omitted counts and grouped rejection reasons.
+- Transactional sales import with Desktop-compatible purchase-line and invoice keys, same-key duplicate quantity/value merge, branch restriction, newer-upload requirement, invoice-level recalculation, milk/non-milk due-date rules, upload-time automatic completion, and import history.
+- Existing FollowUp Action, Notes, ModifiedStatus, ModifiedDueDate, Updated and UpdatedBy are preserved. PurchaseLineOverrides, legacy follow-up rows and saved prescriptions are not replaced or deleted.
+- Robolectric coverage for key and due-date parity, duplicate merge, invoice aggregation, manual FollowUp preservation, upload-time completion, older/equal upload rejection, milk omission, branch mismatch and XLSX parsing/leading-zero preservation.
+
 ## Still required before Phase 3 closure
 
-- Implement the Android import domain models and shared row-validation behavior.
-- Implement Excel workbook parsing and preview/rejection reporting.
-- Implement transactional import with Desktop parity: master/milk validation, milk omission, branch restriction, duplicate merge, older-upload rejection, invoice recalculation, due-date rules, automatic completion, and import history.
-- Preserve `PurchaseLineOverrides`, FollowUp user fields, modified due dates and audit history during imports.
-- Add synthetic Desktop fixture-based repository/import tests, including rollback and repeated import behavior.
-- Run JVM/Robolectric tests and compile instrumentation tests in CI. Emulator execution remains intentionally disabled by user instruction; do not report instrumentation runtime tests as passed.
+- Resolve any CI compile/test failures and rerun the final branch head.
+- Add explicit rollback and reference-merge regression tests if any issue is found during CI.
+- Verify the full instrumentation test APK compiles. Emulator execution remains intentionally disabled by user instruction; do not report instrumentation runtime tests as passed.
+- Review the final CI artifacts, APK signature and SHA-256 before calling the phase complete.
 
 ## Explicitly out of scope
 
