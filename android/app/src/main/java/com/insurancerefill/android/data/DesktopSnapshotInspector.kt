@@ -183,11 +183,23 @@ class DesktopSnapshotInspector {
         if (hasMedical && hasQueue) {
             val medicalColumns = tableColumns(db, "MedicalDocuments")
             val queueColumns = tableColumns(db, "MedicalDocumentSyncQueue")
-            if (medicalColumns.none { it.equals("Branch", true) } ||
-                medicalColumns.none { it.equals("DocumentID", true) } ||
-                queueColumns.none { it.equals("DocumentID", true) }
-            ) {
-                errors += "Medical document schema lacks required branch/document identity columns."
+            val requiredMedicalColumns = setOf(
+                "DocumentID", "Branch", "MembershipID", "DocumentType", "OriginalFileName",
+                "LocalFilePath", "DriveFileID", "MimeType", "FileSize", "SHA256",
+                "UploadedAt", "UploadedBy", "Notes", "SyncStatus", "IsDeleted"
+            )
+            val requiredQueueColumns = setOf(
+                "QueueID", "DocumentID", "Operation", "AttemptCount",
+                "NextRetryAt", "LastError", "Status", "CreatedAt"
+            )
+            val missingMedical = requiredMedicalColumns.filterNot { required ->
+                medicalColumns.any { it.equals(required, true) }
+            }
+            val missingQueue = requiredQueueColumns.filterNot { required ->
+                queueColumns.any { it.equals(required, true) }
+            }
+            if (missingMedical.isNotEmpty() || missingQueue.isNotEmpty()) {
+                errors += "Medical document schema is incomplete. Missing MedicalDocuments columns: ${missingMedical.joinToString()}; missing MedicalDocumentSyncQueue columns: ${missingQueue.joinToString()}."
             } else {
                 val medicalOther = scalar(
                     db,
@@ -197,14 +209,17 @@ class DesktopSnapshotInspector {
                 if (medicalOther == null || medicalOther != 0L) {
                     errors += "MedicalDocuments contains rows outside the requested branch or could not be checked."
                 }
-                val queueOrphans = scalar(
+                val queueOutsideBranch = scalar(
                     db,
                     """SELECT COUNT(*) FROM MedicalDocumentSyncQueue q
-                       LEFT JOIN MedicalDocuments d ON d.DocumentID=q.DocumentID
-                       WHERE d.DocumentID IS NULL;"""
+                       WHERE NOT EXISTS (
+                           SELECT 1 FROM MedicalDocuments d
+                           WHERE d.DocumentID=q.DocumentID AND d.Branch=? COLLATE NOCASE
+                       );""",
+                    arrayOf(branch)
                 )?.toLongOrNull()
-                if (queueOrphans == null || queueOrphans != 0L) {
-                    errors += "MedicalDocumentSyncQueue contains orphan records or could not be checked."
+                if (queueOutsideBranch == null || queueOutsideBranch != 0L) {
+                    errors += "MedicalDocumentSyncQueue contains records outside the requested branch or orphan records."
                 }
             }
         }
