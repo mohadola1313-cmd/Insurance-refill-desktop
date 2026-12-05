@@ -70,3 +70,24 @@ The Desktop 2.0.7 snapshot sanitizer/validator does not currently include the op
 ## Current implementation status
 
 Only the Android Gradle project skeleton, Arabic-first Compose dashboard shell and bottom navigation exist. Authentication, persistence, Drive synchronization, branch locks, import workflows and production features are not implemented or tested.
+
+
+## Phase 2 implementation checkpoint — read-only SQLite foundation
+
+The Android branch now contains:
+
+- `PortableSchemaContract`: pins the Desktop 2.0.7 / snapshot format 1 / business-rule contract 1.0.0 baseline and lists required tables and columns.
+- `DesktopSnapshotInspector`: opens a candidate database with Android SQLite in read-only mode; checks SQLite integrity, required schema, snapshot format/branch metadata, branch-owned rows, user-table exclusion, purchase-line override ownership, saved-prescription line ownership, and optional medical-document table pairing and branch isolation.
+- A migration registry type that only accepts one-version-at-a-time migrations. It is intentionally empty until a reviewed migration is specified.
+- JVM unit tests for the portable contract and a CI step that runs `testDebugUnitTest` before assembling the APK.
+
+Safety boundary for this checkpoint:
+
+- The inspector never writes to the candidate database.
+- `canWrite` is always false.
+- No automatic schema migration is performed.
+- A snapshot missing required schema or failing isolation is rejected.
+- Medical-document sync remains disabled; if the optional medical tables are present, both must be present and branch isolation must pass.
+- This inspector is not yet wired to Drive or to live branch workflows. No live branch data has been opened or modified.
+
+Still required before read/write repository work: real sanitized Desktop-generated SQLite fixtures, migration tests against those fixtures, instrumented SQLite inspector tests, and two-branch medical-document isolation tests.
