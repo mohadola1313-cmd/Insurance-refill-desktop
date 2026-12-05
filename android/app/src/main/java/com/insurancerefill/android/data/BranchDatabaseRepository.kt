@@ -20,6 +20,26 @@ class BranchDatabaseRepository(
 ) {
     private val appContext = context.applicationContext
 
+    fun hasLocalDatabase(expectedBranch: String): Boolean {
+        val branch = normalizeBranch(expectedBranch)
+        return appContext.getDatabasePath(databaseName(branch)).isFile
+    }
+
+    fun openExistingBranchDatabase(expectedBranch: String): BranchDatabaseSession {
+        val branch = normalizeBranch(expectedBranch)
+        val target = appContext.getDatabasePath(databaseName(branch))
+        check(target.isFile) { "No local database exists for branch $branch." }
+        val inspection = inspector.inspect(target, branch)
+        check(inspection.canRead) { "Local database rejected: ${inspection.message}" }
+        val database = SQLiteDatabase.openDatabase(
+            target.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        )
+        database.setForeignKeyConstraintsEnabled(true)
+        return BranchDatabaseSession(database, target, branch)
+    }
+
     fun openFromValidatedSnapshot(snapshotFile: File, expectedBranch: String): BranchDatabaseSession {
         val branch = normalizeBranch(expectedBranch)
         val beforeHash = sha256(snapshotFile)
@@ -35,7 +55,8 @@ class BranchDatabaseRepository(
         val parent = target.parentFile ?: error("Private database directory is unavailable.")
         if (!parent.exists()) check(parent.mkdirs()) { "Could not create the private database directory." }
 
-        val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
+        val temporary = File(parent, "${target.name}.${UUID.randomUUID()}.tmp")
+        var promoted = false
         try {
             snapshotFile.inputStream().use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output) }
@@ -48,6 +69,7 @@ class BranchDatabaseRepository(
                 "Copied snapshot failed validation; local database was not opened: ${copiedInspection.message}"
             }
             Files.move(temporary.toPath(), target.toPath())
+            promoted = true
 
             val database = SQLiteDatabase.openDatabase(
                 target.absolutePath,
@@ -58,7 +80,7 @@ class BranchDatabaseRepository(
             return BranchDatabaseSession(database, target, branch)
         } catch (error: Exception) {
             temporary.delete()
-            target.delete()
+            if (promoted) target.delete()
             throw error
         }
     }
