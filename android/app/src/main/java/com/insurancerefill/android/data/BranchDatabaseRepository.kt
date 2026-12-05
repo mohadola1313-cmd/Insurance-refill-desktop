@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteConstraintException
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -46,7 +47,7 @@ class BranchDatabaseRepository(
             check(copiedInspection.canRead) {
                 "Copied snapshot failed validation; local database was not opened: ${copiedInspection.message}"
             }
-            check(temporary.renameTo(target)) { "Could not atomically promote the validated local database copy." }
+            Files.move(temporary.toPath(), target.toPath())
 
             val database = SQLiteDatabase.openDatabase(
                 target.absolutePath,
@@ -71,10 +72,18 @@ class BranchDatabaseRepository(
     private fun databaseName(branch: String): String =
         "insurance_refill_branch_${branch.lowercase()}.db"
 
-    private fun sha256(file: File): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(file.readBytes())
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
 
 /** A branch-bound handle. Every mutation is transactional and branch checked. */
