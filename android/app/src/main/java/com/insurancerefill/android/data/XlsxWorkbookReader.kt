@@ -315,8 +315,26 @@ class XlsxWorkbookReader {
         value.trim().filterNot(Char::isWhitespace).uppercase(Locale.ROOT)
             .replace("-", "").replace("_", "")
 
-    private fun parseDecimal(value: String): BigDecimal? =
-        value.trim().replace(",", "").toBigDecimalOrNull()
+    private fun parseDecimal(value: String): BigDecimal? {
+        val raw = value.trim().replace("\u00A0", "").replace(" ", "")
+        if (raw.isBlank()) return null
+        val comma = raw.lastIndexOf(',')
+        val dot = raw.lastIndexOf('.')
+        val normalized = when {
+            comma >= 0 && dot >= 0 -> {
+                val decimal = if (comma > dot) ',' else '.'
+                val grouping = if (decimal == ',') '.' else ','
+                raw.replace(grouping.toString(), "").replace(decimal, '.')
+            }
+            comma >= 0 -> {
+                val fractionalDigits = raw.length - comma - 1
+                if (fractionalDigits in 1..2) raw.replace(',', '.')
+                else raw.replace(",", "")
+            }
+            else -> raw
+        }
+        return normalized.toBigDecimalOrNull()
+    }
 
     private fun normalizeDate(value: String): String {
         val raw = value.trim()
@@ -330,8 +348,8 @@ class XlsxWorkbookReader {
         val raw = value.trim()
         raw.toDoubleOrNull()?.let { serial ->
             val seconds = (serial * 86400.0).toLong().coerceIn(0, 86399)
-            return LocalTime.ofSecondOfDay(seconds).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+            return LocalTime.ofSecondOfDay(seconds).format(DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT))
         }
-        return RefillRules.parseTime(raw).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+        return RefillRules.parseTime(raw).format(DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT))
     }
 }
