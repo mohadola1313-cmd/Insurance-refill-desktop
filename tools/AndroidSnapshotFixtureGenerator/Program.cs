@@ -7,6 +7,7 @@ var outputPath = args.Length > 0
     ? Path.GetFullPath(args[0])
     : throw new ArgumentException("Output .gz path is required.");
 var includeMedicalLeak = args.Contains("--include-medical-leak", StringComparer.OrdinalIgnoreCase);
+var includeMedicalClean = args.Contains("--include-medical-clean", StringComparer.OrdinalIgnoreCase);
 const string branch = "P0661";
 
 var root = Path.Combine(Path.GetTempPath(), "InsuranceRefill-AndroidFixture-" + Guid.NewGuid().ToString("N"));
@@ -77,17 +78,23 @@ try
         await transaction.CommitAsync();
     }
 
-    if (includeMedicalLeak)
+    if (includeMedicalLeak || includeMedicalClean)
     {
         var medicalDocuments = new MedicalDocumentsService(database);
         await medicalDocuments.InitializeAsync();
         await using var connection = await database.OpenAsync();
         await using var transaction = connection.BeginTransaction();
-        foreach (var item in new[]
-        {
-            (Id: "11111111111141118111111111111111", Branch: "P0661"),
-            (Id: "22222222222242228222222222222222", Branch: "P0806")
-        })
+        var medicalRows = includeMedicalLeak
+            ? new[]
+            {
+                (Id: "11111111111141118111111111111111", Branch: "P0661"),
+                (Id: "22222222222242228222222222222222", Branch: "P0806")
+            }
+            : new[]
+            {
+                (Id: "11111111111141118111111111111111", Branch: "P0661")
+            };
+        foreach (var item in medicalRows)
         {
             await using var document = connection.CreateCommand();
             document.Transaction = transaction;
@@ -121,6 +128,13 @@ try
 
     if (includeMedicalLeak)
     {
+        // Preserve the clean Desktop-generated package before creating the tampered copy.
+        var cleanMedicalOutputPath = Path.Combine(Path.GetDirectoryName(outputPath)!, "medical-clean.db.gz");
+        await File.WriteAllBytesAsync(cleanMedicalOutputPath, package.Data);
+        await File.WriteAllTextAsync(
+            cleanMedicalOutputPath + ".sha256",
+            package.Sha256 + "  " + Path.GetFileName(cleanMedicalOutputPath) + Environment.NewLine);
+
         // The Desktop snapshot service must sanitize the foreign-branch rows.
         // Re-introduce a synthetic foreign-branch document only after sanitization
         // so Android receives a deliberately tampered package for rejection tests.
