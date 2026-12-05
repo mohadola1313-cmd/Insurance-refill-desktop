@@ -95,7 +95,6 @@ class XlsxWorkbookReader {
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
             val entry = entries.nextElement()
-            require(!entry.isDirectory) { "Unexpected directory entry in workbook archive." }
             require(entry.size >= 0 && entry.size <= MAX_ENTRY_BYTES) { "Workbook contains an oversized or invalid archive entry." }
             expanded += entry.size
             require(expanded <= MAX_EXPANDED_BYTES) { "Workbook expands beyond the safety limit." }
