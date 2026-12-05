@@ -2,7 +2,20 @@
 
 Status: IN PROGRESS — native XLSX reader, incremental reference refresh, transactional import engine and parity tests are implemented; CI validation and remaining hardening are in progress.
 Branch: `feature/android-native-foundation`
-Desktop compatibility baseline: 2.0.8 / snapshot format 1 / business-rule contract 1.0.0. The 2.0.8 cloud-restore override-collision fix does not alter the SQLite schema; Database.cs is byte-identical between the Desktop experimental branch and the 2.0.8 fix branch.
+Desktop compatibility baseline: 2.0.8 / snapshot format 1 / business-rule contract 1.0.0.
+
+## Pinned Desktop 2.0.8 reference
+
+The 2.0.8 reference is pinned to the reviewed fix branch `fix/cloud-restore-orphan-purchase-line-overrides`, PR #10 head commit `3f97220ce940808d8f4f33dd31481fef38655657`. PR #10 remains open/draft and the Desktop patch is not published or installed; this Android workstream consumes its source as a compatibility reference only.
+
+Verified source parity between the 2.0.8 fix branch and the Desktop experimental branch:
+- `Database.cs`: blob `65c0a22c768764a6ecc7439841817f7f91884e5f` — identical; no SQLite schema change.
+- `RefillRules.cs`: blob `52bb0e5eaa9fd687f4ae3be68c9e101ed080f9c2` — identical.
+- `ImportEngineService.cs`: blob `ba5d40110dbda6ffcbdefe7f13212948add853c0` — identical.
+- `ExcelImportService.cs`: blob `7bff052de0eda4f5d454e73e9a933c8d58db1607` — identical.
+- `BranchCloudSnapshotService.cs`: 2.0.8 blob `141321a0e7a88fcc6d97a6f0bbc318487497b44e` — copied into this Android branch for CI fixture generation, including the orphan PurchaseLineOverrides restore-collision fix.
+
+Therefore the Android schema/key/import/due-date contract is grounded in the same Desktop source, while the 2.0.8 restore behavior is present in the fixture-generation baseline. No Desktop experimental or production branch was modified by this Android work.
 
 ## Scope
 
