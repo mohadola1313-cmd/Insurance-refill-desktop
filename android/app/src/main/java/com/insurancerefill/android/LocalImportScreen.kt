@@ -65,6 +65,8 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("الاستيراد المحلي يعمل دون اتصال سحابي في هذه المرحلة.") }
 
+    val localDatabaseExists = branch.matches(Regex("[A-Za-z0-9_-]{1,32}")) && repository.hasLocalDatabase(branch)
+
     DisposableEffect(session) {
         onDispose { session?.close() }
     }
@@ -133,10 +135,10 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                     enabled = session == null
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { snapshotPicker.launch(arrayOf("*/*")) }, enabled = session == null && !busy) {
+                    Button(onClick = { snapshotPicker.launch(arrayOf("*/*")) }, enabled = session == null && !busy && !localDatabaseExists) {
                         Text("اختيار Snapshot (.db / .db.gz)")
                     }
-                    Text(snapshotFile?.name ?: "لم يتم اختيار ملف")
+                    Text(if (localDatabaseExists) "توجد قاعدة محلية؛ لن يتم استبدالها." else snapshotFile?.name ?: "لم يتم اختيار ملف")
                 }
                 Button(
                     onClick = {
@@ -158,8 +160,8 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                                     }
                                 }
                                 session = opened
-                                status = if (repository.hasLocalDatabase(branch) && snapshotFile == null) {
-                                    "تم فتح قاعدة الفرع المحلية."
+                                status = if (localDatabaseExists) {
+                                    "تم فتح قاعدة الفرع المحلية الحالية دون استبدالها."
                                 } else {
                                     "تم فتح قاعدة الفرع بعد فحص Snapshot. ملف المصدر لم يتغير."
                                 }
