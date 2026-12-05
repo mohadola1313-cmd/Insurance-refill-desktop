@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 
 data class IncomingSaleRow(
     val receiptNumber: String = "",
@@ -67,7 +68,7 @@ object RefillRules {
     fun fullTrxTime(date: String, time: String): String {
         val d = parseDate(date)
         val t = parseTime(time)
-        return LocalDateTime.of(d, t).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        return LocalDateTime.of(d, t).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT))
     }
 
     fun dueDate(transactionDate: LocalDate, hasMilk: Boolean, milkInvoiceQuantity: BigDecimal, nonMilkAverage: BigDecimal): LocalDate {
@@ -87,14 +88,14 @@ object RefillRules {
     fun parseDate(value: String): LocalDate {
         val raw = value.trim()
         val patterns = listOf("yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy", "d/M/yyyy", "dd/MM/yyyy", "dd-MM-yyyy")
-        for (pattern in patterns) try { return LocalDate.parse(raw, DateTimeFormatter.ofPattern(pattern)) } catch (_: DateTimeParseException) {}
+        for (pattern in patterns) try { return LocalDate.parse(raw, DateTimeFormatter.ofPattern(pattern, Locale.US)) } catch (_: DateTimeParseException) {}
         return LocalDate.parse(raw)
     }
 
     fun parseTime(value: String): LocalTime {
         val raw = value.trim()
         val patterns = listOf("H:mm:ss", "HH:mm:ss", "H:mm", "HH:mm", "h:mm:ss a", "h:mm a")
-        for (pattern in patterns) try { return LocalTime.parse(raw, DateTimeFormatter.ofPattern(pattern)) } catch (_: DateTimeParseException) {}
+        for (pattern in patterns) try { return LocalTime.parse(raw, DateTimeFormatter.ofPattern(pattern, Locale.US)) } catch (_: DateTimeParseException) {}
         return LocalTime.parse(raw)
     }
 }
