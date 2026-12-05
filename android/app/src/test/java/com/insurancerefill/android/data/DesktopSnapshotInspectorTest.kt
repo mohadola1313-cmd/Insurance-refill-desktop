@@ -101,6 +101,19 @@ class DesktopSnapshotInspectorTest {
         assertFalse(result.canRead)
     }
 
+    @Test
+    fun acceptsSnapshotGeneratedByDesktopCloudSnapshotService() {
+        val input = javaClass.getResourceAsStream("/desktop-2.0.7-p0661.db") ?: return
+        val file = File(RuntimeEnvironment.getApplication().cacheDir, "desktop-generated-${System.nanoTime()}.db")
+        input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
+
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+
+        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertTrue(result.canRead)
+        assertFalse(result.canWrite)
+    }
+
     private fun createSnapshot(
         metadataBranch: String = branch,
         includeForeignPurchaseLine: Boolean = false,
