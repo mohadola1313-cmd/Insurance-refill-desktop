@@ -91,3 +91,28 @@ Safety boundary for this checkpoint:
 - This inspector is not yet wired to Drive or to live branch workflows. No live branch data has been opened or modified.
 
 Still required before read/write repository work: real sanitized Desktop-generated SQLite fixtures, migration tests against those fixtures, instrumented SQLite inspector tests, and two-branch medical-document isolation tests.
+
+## Phase 2 checkpoint — Desktop-generated SQLite fixture and isolation gates
+
+The Desktop source checked into this experimental branch declares AssemblyVersion and FileVersion 2.0.7.0 in src/InsuranceRefill.Desktop/InsuranceRefill.Desktop.csproj. The canonical table creation and legacy column additions are in src/InsuranceRefill.Core/Database.cs. The root README's older experimental-version label is not used as the schema authority.
+
+A synthetic fixture generator now calls the actual Desktop Database.InitializeAsync and BranchCloudSnapshotService.CreateSnapshotPackageAsync methods. It creates test-only records (no real customer data), runs the same Desktop snapshot sanitizer and gzip packaging code, and emits a SHA-256 file. CI decompresses the package and passes the resulting SQLite database to the Android DesktopSnapshotInspector tests.
+
+The Android inspector additionally rejects cross-branch rows in BranchDriveBackupState and BranchCloudSnapshotState when those tables exist. These tables are not needed by the read-only data viewer, but their branch identifiers and Drive metadata must not leak across branch snapshots.
+
+### Medical-document isolation finding
+
+MedicalDocumentsService.InitializeAsync creates MedicalDocuments and MedicalDocumentSyncQueue in the same local SQLite database. BranchCloudSnapshotService.SanitizeSnapshotDatabaseAsync currently does not filter either table. Therefore a Desktop-generated snapshot can retain medical documents from other branches. The Android inspector rejects such a snapshot rather than exposing the records.
+
+CI now generates two synthetic Desktop packages:
+- A clean branch package, which Android must accept read-only.
+- A package containing synthetic medical-document rows for branches P0661 and P0806, which Android must reject for P0661.
+
+This is a proven Desktop snapshot-sanitization gap, not a reason to weaken Android validation. No Desktop source has been changed. Medical-document cloud snapshot synchronization remains blocked until the Desktop sanitizer is corrected and cross-branch tests pass under explicit Desktop-change approval.
+
+### Remaining Phase 2 work
+
+- Confirm the latest CI run passes the .NET fixture generator and all Robolectric SQLite inspector tests.
+- Validate every table/column needed for actual Android repository reads, not just the initial inspection subset.
+- Add versioned, non-destructive migration tests against Desktop-generated databases.
+- Test recovery and two-branch isolation before enabling any writes or Drive synchronization.
