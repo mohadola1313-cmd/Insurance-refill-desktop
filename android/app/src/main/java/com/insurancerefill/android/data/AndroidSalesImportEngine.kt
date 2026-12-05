@@ -112,10 +112,6 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 }
             }
             merged.forEach { line ->
-                val existing = db.rawQuery(
-                    "SELECT 1 FROM PurchaseLines WHERE PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
-                    arrayOf(line.purchaseLineKey, session.branch)
-                ).use { it.moveToFirst() }
                 val values = ContentValues().apply {
                     put("PurchaseLineKey", line.purchaseLineKey)
                     put("InvoiceKey", line.invoiceKey)
@@ -139,20 +135,18 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                     put("UpdatedAt", now)
                     put("AutoStatus", "Incomplete")
                 }
-                if (existing) {
-                    // Desktop upsert intentionally preserves AutoStatus on an existing
-                    // purchase line. A re-imported historical line must not reopen a
-                    // previously completed refill just because the upload also contains
-                    // a newer transaction for another line.
-                    values.remove("AutoStatus")
-                    val count = db.update(
-                        "PurchaseLines", values,
-                        "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
-                        arrayOf(line.purchaseLineKey, session.branch)
-                    )
-                    check(count == 1) { "تعذر تحديث سطر الشراء." }
+                // Update first without touching AutoStatus. Only a genuinely new
+                // row receives the initial Incomplete value on INSERT.
+                values.remove("AutoStatus")
+                val count = db.update(
+                    "PurchaseLines", values,
+                    "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
+                    arrayOf(line.purchaseLineKey, session.branch)
+                )
+                if (count == 1) {
                     updated++
                 } else {
+                    values.put("AutoStatus", "Incomplete")
                     db.insertOrThrow("PurchaseLines", null, values)
                     inserted++
                 }
