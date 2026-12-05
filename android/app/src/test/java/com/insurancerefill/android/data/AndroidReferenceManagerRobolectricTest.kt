@@ -25,10 +25,14 @@ class AndroidReferenceManagerRobolectricTest {
         db.execSQL("CREATE TABLE MilkRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT,SourceFile TEXT,TotalCodes INTEGER)")
         db.execSQL("CREATE TABLE PurchaseLines(PurchaseLineKey TEXT PRIMARY KEY,Branch TEXT)")
         db.execSQL("CREATE TABLE FollowUp(FollowUpKey TEXT PRIMARY KEY,Branch TEXT,Notes TEXT)")
+        db.execSQL("CREATE TABLE PurchaseLineOverrides(PurchaseLineKey TEXT PRIMARY KEY,ModifiedStatus TEXT)")
+        db.execSQL("CREATE TABLE SavedPrescriptions(Id TEXT PRIMARY KEY,Branch TEXT)")
         db.execSQL("INSERT INTO MasterCodes VALUES('old 001','Keep old description','before')")
         db.execSQL("INSERT INTO MasterCodes VALUES('REMOVE01',NULL,'before')")
         db.execSQL("INSERT INTO PurchaseLines VALUES('historical-line','P0661')")
         db.execSQL("INSERT INTO FollowUp VALUES('historical-follow','P0661','keep')")
+        db.execSQL("INSERT INTO PurchaseLineOverrides VALUES('historical-line','Complete')")
+        db.execSQL("INSERT INTO SavedPrescriptions VALUES('historical-rx','P0661')")
         val session = BranchDatabaseSession(db, dbFile, "P0661")
         session.use {
             val file = referenceWorkbook(listOf("Code", "old 001", "00123", "NEW456"))
@@ -53,6 +57,8 @@ class AndroidReferenceManagerRobolectricTest {
             }
             assertEquals(1L, count(db, "PurchaseLines"))
             assertEquals(1L, count(db, "FollowUp"))
+            assertEquals(1L, count(db, "PurchaseLineOverrides"))
+            assertEquals(1L, count(db, "SavedPrescriptions"))
 
             val secondPreview = manager.previewMasterWorkbook(file)
             assertEquals(0, secondPreview.addedCodes.size)
