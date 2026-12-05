@@ -62,6 +62,7 @@ data class ReferencePreviewResult(
     val unchangedCount: Int,
     val incomingCodes: List<String>,
     val currentCodes: Set<String>,
+    val table: String,
     val preserveExisting: Boolean,
     val sourceFile: String
 )
