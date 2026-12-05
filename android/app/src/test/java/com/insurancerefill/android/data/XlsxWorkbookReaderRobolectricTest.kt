@@ -30,6 +30,17 @@ class XlsxWorkbookReaderRobolectricTest {
     }
 
     @Test
+    fun preservesLeadingZeroesFromNumericExcelCodeFormatting() {
+        val file = workbook(
+            listOf(
+                listOf("Location","Receipt Number","Trx Month","Trx Date","Trx Time","Membership ID","Loyalty Name","Loyalty Phone","Code","Description","Quantity","Pre-Net Value"),
+                listOf("P0661","R-2","2026-12","2026-12-01","10:30:00","MEM-1","Test Customer","0500000000","#NUM:123","Product","1","5")
+            )
+        )
+        assertEquals("00123", XlsxWorkbookReader().readSales(file).rows.single().itemCode)
+    }
+
+    @Test
     fun readsMasterAndMilkReferenceCodesFromColumnA() {
         val file = workbook(listOf(listOf("Code"), listOf("00123"), listOf(" milk 01 "), listOf("00123")))
         assertEquals(listOf("00123", "MILK01"), XlsxWorkbookReader().readReferenceCodes(file).sorted())
@@ -40,15 +51,20 @@ class XlsxWorkbookReaderRobolectricTest {
         ZipOutputStream(file.outputStream()).use { zip ->
             put(zip, "xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sales" sheetId="1" r:id="rId1"/></sheets></workbook>""")
             put(zip, "xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""")
+            put(zip, "xl/styles.xml", """<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="00000"/></numFmts><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs></styleSheet>""")
             val sheet = buildString {
                 append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
                 rows.forEachIndexed { rowIndex, row ->
                     append("<row r=\"${rowIndex + 1}\">")
                     row.forEachIndexed { colIndex, value ->
                         val ref = columnName(colIndex) + (rowIndex + 1)
-                        append("<c r=\"$ref\" t=\"inlineStr\"><is><t>")
-                        append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
-                        append("</t></is></c>")
+                        if (value.startsWith("#NUM:")) {
+                            append("<c r=\"$ref\" s=\"1\"><v>${value.removePrefix("#NUM:")}</v></c>")
+                        } else {
+                            append("<c r=\"$ref\" t=\"inlineStr\"><is><t>")
+                            append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                            append("</t></is></c>")
+                        }
                     }
                     append("</row>")
                 }
