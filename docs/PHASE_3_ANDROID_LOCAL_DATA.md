@@ -34,7 +34,7 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 
 ## Implemented checkpoint
 
-- `BranchDatabaseRepository` validates the source snapshot, hashes it, copies it into the app-private database directory through a temporary file, rechecks compatibility and hash, then atomically promotes the copy.
+- `BranchDatabaseRepository` validates the source snapshot, hashes it, copies it into the app-private database directory through a temporary file, rechecks compatibility and hash, then promotes the temporary copy with a same-directory move that refuses to replace an existing target.
 - Existing branch database files are not silently replaced. Orphan `-wal`/`-shm` sidecars without a main database also block bootstrap so stale SQLite journal data cannot be attached to a new snapshot.
 - `BranchDatabaseSession` provides branch-filtered counts and a transactional purchase-line upsert.
 - The upsert rejects cross-branch writes and preserves related override rows by avoiding `INSERT OR REPLACE`.
