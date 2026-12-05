@@ -254,7 +254,6 @@ class XlsxWorkbookReader {
                         require(nodeCount <= MAX_XML_NODES && stack.size < MAX_XML_DEPTH) {
                             "ملف Excel يحتوي على بنية XML أكبر من الحد الآمن."
                         }
-                    XmlPullParser.START_TAG -> {
                         val attrs = (0 until parser.attributeCount).associate { i ->
                             val prefix = parser.getAttributePrefix(i)
                             val name = parser.getAttributeName(i)
