@@ -124,6 +124,18 @@ class DesktopSnapshotInspectorTest {
         assertFalse(result.canWrite)
     }
 
+    @Test
+    fun rejectsDesktopGeneratedSnapshotWithCrossBranchMedicalDocuments() {
+        val input = javaClass.getResourceAsStream("/desktop-2.0.7-medical-leak.db") ?: return
+        val file = File(RuntimeEnvironment.getApplication().cacheDir, "desktop-medical-leak-${System.nanoTime()}.db")
+        input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
+
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+
+        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertTrue(result.message.contains("MedicalDocuments"))
+    }
+
     private fun createSnapshot(
         metadataBranch: String = branch,
         includeForeignPurchaseLine: Boolean = false,
