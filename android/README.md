@@ -7,7 +7,8 @@ Native Android client built with Kotlin and Jetpack Compose. This is an independ
 - Native Android project skeleton.
 - Arabic-first RTL dashboard shell and Material 3 bottom navigation.
 - Explore, Follow-up and Settings are placeholders.
-- No production authentication, SQLite persistence, Google Drive integration, branch-session lock, import, scanner or production workflow is connected yet.
+- No production authentication, writable SQLite repository, Google Drive integration, branch-session lock, import, scanner or production workflow is connected yet.
+- Phase 2 adds a read-only Desktop snapshot inspector and real Desktop-generated SQLite compatibility fixtures; no live branch data is opened or modified.
 
 ## Phase 1 — Desktop parity audit
 
@@ -17,7 +18,7 @@ The audited Windows reference is Desktop 2.0.7 at commit `e101bd65b0faaa746142cb
 - [Cross-platform business-rule test vectors](../docs/ANDROID_CROSS_PLATFORM_TEST_VECTORS.json)
 - [Shared data and session architecture](../docs/ANDROID_SHARED_DATA_ARCHITECTURE.md)
 
-Phase 1 is not formally closed until its remaining acceptance items are resolved, especially medical-document branch isolation, portable schema/snapshot fixtures, and the destructive whole-branch deletion policy.
+Phase 1 is closed on the Android branch. Phase 2 is the current workstream: portable schema inspection, real Desktop-generated SQLite fixtures, and non-destructive compatibility tests.
 
 ## Architecture direction
 
