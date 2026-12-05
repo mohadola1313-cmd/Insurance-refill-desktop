@@ -144,6 +144,12 @@ class BranchDatabaseSession internal constructor(
         require(line.membershipId.isNotBlank() && line.fullTrxTime.isNotBlank() && line.itemCode.isNotBlank()) {
             "Purchase line identity fields are required."
         }
+        require(line.purchaseLineKey == RefillRules.purchaseLineKey(
+            line.membershipId, line.fullTrxTime, branch, line.itemCode
+        )) { "Purchase line key does not match the Desktop 2.0.8 identity rule." }
+        require(line.invoiceKey == RefillRules.invoiceKey(
+            line.membershipId, line.fullTrxTime, branch
+        )) { "Invoice key does not match the Desktop 2.0.8 identity rule." }
 
         database.beginTransaction()
         try {
