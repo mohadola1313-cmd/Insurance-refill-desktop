@@ -47,7 +47,7 @@ The audited Windows reference is Desktop 2.0.8. The Android compatibility pin an
 - [Cross-platform business-rule test vectors](../docs/ANDROID_CROSS_PLATFORM_TEST_VECTORS.json)
 - [Shared data and session architecture](../docs/ANDROID_SHARED_DATA_ARCHITECTURE.md)
 
-Phase 1 is closed. Phase 2 is closed with a documented emulator-test waiver. Phase 3 remains on the isolated Android branch until final CI validation is green.
+Phase 1 is closed. Phase 2 is closed with a documented emulator-test waiver. Phase 3 local-data/import scope is closed on the isolated Android branch (final CI run #47573359016 succeeded). It has not been merged into `main` or any Desktop production branch.
 
 ## Architecture direction for later phases
 
