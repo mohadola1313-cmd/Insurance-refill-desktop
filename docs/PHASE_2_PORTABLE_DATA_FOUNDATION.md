@@ -65,6 +65,7 @@ These are genuine Desktop-service-generated SQLite snapshots, but they contain s
 - Android SQLite instrumentation tests: 11 scenarios, including clean Desktop-generated snapshot acceptance, cross-branch medical-data rejection, wrong branch, foreign purchase rows, user leakage, orphan relationships, partial medical schema, corrupt database and read-only hash stability.
 - CI compiles the Android instrumentation test APK on normal pushes.
 - A one-time API 34 emulator run is gated by the `[phase2-emulator]` commit marker; emulator tests are not run on every push.
+- The API 34 milestone run is being explicitly triggered to execute the instrumentation suite and record its pass/fail result.
 
 ## Safety gates and known limitations
 
