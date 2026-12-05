@@ -69,13 +69,44 @@ public sealed class RefillCoreTests
     await cmd.ExecuteNonQueryAsync();
    }
 
+   var sourceWorkspace=new RefillWorkspaceService(source);
+   var sourceLine=Assert.Single(await sourceWorkspace.GetInvoiceLinesAsync(
+    RefillRules.BuildInvoiceKey("MEM001","2026-10-01 10:00:00","B1")));
+   await sourceWorkspace.SetLineStatusAsync(sourceLine.PurchaseLineKey,"Complete","source-admin");
+
    var sourceCloud=new BranchCloudSnapshotService(source);
    var package=await sourceCloud.CreateSnapshotPackageAsync("B1");
    Assert.True(package.SizeBytes>0);
    Assert.Equal(package.Sha256,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(package.Data)).ToLowerInvariant());
 
+   // Simulate a stale orphan override left by an earlier local restore/cleanup.
+   // It has the same key as the incoming snapshot but no matching local PurchaseLines row.
+   await using(var c=await target.OpenAsync())
+   {
+    var stale=c.CreateCommand();
+    stale.CommandText="""
+     INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
+     VALUES($incomingKey,'Incomplete','old','stale-local');
+     INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,UpdatedAt,UpdatedBy)
+     VALUES('B2|unrelated-line','Complete','old','other-branch');
+     """;
+    stale.Parameters.AddWithValue("$incomingKey",sourceLine.PurchaseLineKey);
+    await stale.ExecuteNonQueryAsync();
+   }
+
    var targetCloud=new BranchCloudSnapshotService(target);
    await targetCloud.ApplySnapshotPackageAsync("B1",package.Data);
+
+   await using(var c=await target.OpenAsync())
+   {
+    var incoming=c.CreateCommand();
+    incoming.CommandText="SELECT ModifiedStatus FROM PurchaseLineOverrides WHERE PurchaseLineKey=$key;";
+    incoming.Parameters.AddWithValue("$key",sourceLine.PurchaseLineKey);
+    Assert.Equal("Complete",Convert.ToString(await incoming.ExecuteScalarAsync()));
+    var otherBranch=c.CreateCommand();
+    otherBranch.CommandText="SELECT ModifiedStatus FROM PurchaseLineOverrides WHERE PurchaseLineKey='B2|unrelated-line';";
+    Assert.Equal("Complete",Convert.ToString(await otherBranch.ExecuteScalarAsync()));
+   }
    var emptyOtherBranchBackup=await targetCloud.CreateLocalBackupPackageAsync("B3");
    await Assert.ThrowsAsync<InvalidOperationException>(()=>targetCloud.ApplyLocalBackupPackageAsync("B2",emptyOtherBranchBackup.Data));
 
