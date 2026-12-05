@@ -19,8 +19,9 @@ class XlsxWorkbookReader {
         require(file.isFile && file.length() > 0) { "ملف Excel غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
             val shared = readSharedStrings(zip)
+            val styles = readZeroMasks(zip)
             val sheetPath = firstSheetPath(zip)
-            val rows = readSheet(zip, sheetPath, shared)
+            val rows = readSheet(zip, sheetPath, shared, styles)
             require(rows.isNotEmpty()) { "ورقة العمل فارغة." }
             val header = rows.first()
             val headerMap = header.mapIndexedNotNull { index, value ->
@@ -74,7 +75,8 @@ class XlsxWorkbookReader {
         require(file.isFile && file.length() > 0) { "ملف المرجع غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
             val shared = readSharedStrings(zip)
-            val sheet = readSheet(zip, firstSheetPath(zip), shared)
+            val styles = readZeroMasks(zip)
+            val sheet = readSheet(zip, firstSheetPath(zip), shared, styles)
             val headerNames = setOf("CODE", "ITEMCODE", "PRODUCTCODE", "MATERIALCODE", "SKU", "MILKCODE", "MILKCODES", "MILKITEMCODE", "MILKPRODUCTCODE")
             return sheet.mapNotNull { row ->
                 val raw = row.firstOrNull().orEmpty()
@@ -105,7 +107,27 @@ class XlsxWorkbookReader {
         }
     }
 
-    private fun readSheet(zip: ZipFile, path: String, shared: List<String>): List<List<String>> {
+    private fun readZeroMasks(zip: ZipFile): List<String?> {
+        val entry = zip.getEntry("xl/styles.xml") ?: return emptyList()
+        val nodes = descendants(parseXml(zip.getInputStream(entry)))
+        val customFormats = nodes.filter { it.name == "numFmt" }.associate {
+            (it.attributes["numFmtId"] ?: "") to (it.attributes["formatCode"] ?: "")
+        }
+        val cellXfs = nodes.firstOrNull { it.name == "cellXfs" }?.children.orEmpty().filter { it.name == "xf" }
+        return cellXfs.map { xf ->
+            val id = xf.attributes["numFmtId"] ?: ""
+            customFormats[id]
+        }
+    }
+
+    private fun applyZeroMask(raw: String, mask: String?): String {
+        if (mask.isNullOrBlank() || raw.isBlank()) return raw
+        if (!raw.matches(Regex("\\d+"))) return raw
+        if (!mask.matches(Regex("0+"))) return raw
+        return raw.padStart(mask.length, '0')
+    }
+
+    private fun readSheet(zip: ZipFile, path: String, shared: List<String>, zeroMasks: List<String?>): List<List<String>> {
         val entry = zip.getEntry(path) ?: error("ورقة العمل غير موجودة: $path")
         val parsed = parseXml(zip.getInputStream(entry))
         val output = mutableListOf<List<String>>()
@@ -117,12 +139,13 @@ class XlsxWorkbookReader {
                 val index = columnIndex(cell.attributes["r"].orEmpty())
                 if (index >= 0) {
                     val raw = cell.text
-                    values[index] = when (cell.attributes["t"]) {
+                    val value = when (cell.attributes["t"]) {
                         "s" -> shared.getOrNull(raw.toIntOrNull() ?: -1).orEmpty()
                         "inlineStr" -> cell.children.firstOrNull { it.name == "is" }?.text.orEmpty()
                         "b" -> if (raw == "1") "TRUE" else "FALSE"
-                        else -> raw
-                    }.trim()
+                        else -> applyZeroMask(raw, zeroMasks.getOrNull(cell.attributes["s"]?.toIntOrNull() ?: 0))
+                    }
+                    values[index] = value.trim()
                 }
             }
             output += values
