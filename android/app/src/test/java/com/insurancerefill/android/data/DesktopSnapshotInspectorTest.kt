@@ -77,7 +77,7 @@ class DesktopSnapshotInspectorTest {
         val result = DesktopSnapshotInspector().inspect(file, branch)
 
         assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
-        assertTrue(result.message.contains("orphan records"))
+        assertTrue(result.message.contains("orphan saved-prescription lines"))
     }
 
     @Test
