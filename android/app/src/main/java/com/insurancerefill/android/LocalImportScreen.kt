@@ -84,10 +84,33 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                     } ?: uri.lastPathSegment ?: "$prefix.bin"
                     val safeName = originalName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
                     val target = File(context.cacheDir, "$prefix-${System.currentTimeMillis()}-$safeName")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("تعذر قراءة الملف المحدد.")
-                    target
+                    val maxBytes = if (prefix == "desktop-snapshot") {
+                        300L * 1024 * 1024
+                    } else {
+                        64L * 1024 * 1024
+                    }
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().buffered().use { output ->
+                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                var copied = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    copied += read
+                                    require(copied <= maxBytes) {
+                                        if (prefix == "desktop-snapshot") "حجم Snapshot يتجاوز 300 MB."
+                                        else "حجم ملف Excel يتجاوز 64 MB."
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
+                            }
+                        } ?: error("تعذر قراءة الملف المحدد.")
+                        target
+                    } catch (error: Exception) {
+                        target.delete()
+                        throw error
+                    }
                 }
                 callback(file)
                 status = "تم اختيار الملف: ${file.name}"
