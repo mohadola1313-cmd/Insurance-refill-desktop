@@ -36,6 +36,23 @@ jobs:
           gradle-version: '8.9'
       - name: Assemble debug APK
         run: gradle -p android assembleDebug
+      - name: Verify APK signature and package metadata
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -n 5
+      - name: Install and launch on Android 13 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.insurancerefill.android 1
+            sleep 5
+            adb shell pidof com.insurancerefill.android
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
