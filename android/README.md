@@ -38,9 +38,9 @@ Google Drive is storage, not a transactional lock manager. A Drive lock file alo
 
 ## Build and test policy
 
-Every push builds the APK, verifies its signature/package metadata and uploads the artifact. Emulator boot/install is not part of every push because the hosted emulator runner has repeatedly failed to expose `emulator-5554`; this infrastructure failure must not block routine development.
+For Phase 3, CI runs JVM/Robolectric tests, compiles the instrumentation test APK, assembles the debug APK, verifies its signature/package metadata and uploads artifacts. Emulator boot, `connectedDebugAndroidTest`, and device runtime tests are intentionally disabled by the user's instruction for this phase. This is a deliberate test-scope waiver, not evidence of runtime validation.
 
-Run emulator checks only at planned release gates or when a change specifically needs emulator validation. Before Beta 1, perform a real-device install and workflow smoke test on the Samsung Note 20 Ultra (Android 13), then record the APK version, SHA-256 and test results.
+Any later real-device release gate must be separately authorized and documented; it is not part of the current Phase 3 completion criteria.
 
 ## Build
 
