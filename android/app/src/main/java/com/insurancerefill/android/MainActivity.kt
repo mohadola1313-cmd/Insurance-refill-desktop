@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +67,7 @@ private data class NavDestination(val label: String, val icon: ImageVector)
 private fun InsuranceRefillApp() {
     val destinations = listOf(
         NavDestination("الرئيسية", Icons.Default.Home),
+        NavDestination("استيراد", Icons.Default.UploadFile),
         NavDestination("استكشاف", Icons.Default.Search),
         NavDestination("المتابعة", Icons.Default.AssignmentTurnedIn),
         NavDestination("الإعدادات", Icons.Default.Settings)
@@ -100,6 +102,7 @@ private fun InsuranceRefillApp() {
     ) { innerPadding ->
         when (selected) {
             0 -> DashboardScreen(Modifier.padding(innerPadding))
+            1 -> LocalImportScreen(Modifier.padding(innerPadding))
             else -> PlaceholderScreen(destinations[selected].label, Modifier.padding(innerPadding))
         }
     }
