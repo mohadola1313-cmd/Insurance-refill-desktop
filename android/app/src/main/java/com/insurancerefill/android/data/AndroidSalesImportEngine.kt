@@ -24,7 +24,6 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 !row.branch.trim().equals(session.branch, true) -> "العملية تخص فرعًا آخر"
                 code.isBlank() -> "كود الصنف فارغ"
                 row.membershipId.isBlank() -> "Membership ID مفقود"
-                row.quantity < BigDecimal.ZERO -> "الكمية غير صالحة"
                 !master.contains(code) && !milk.contains(code) -> "الكود غير موجود في Master أو Milk"
                 milk.contains(code) && !keepMilk -> null
                 else -> ""
@@ -59,8 +58,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             val code = CodeNormalizer.normalize(row.itemCode)
             if (row.branch.trim().equals(session.branch, true) &&
                 row.membershipId.isNotBlank() && code.isNotBlank() &&
-                (master.contains(code) || milk.contains(code)) && (keepMilk || !milk.contains(code)) &&
-                row.quantity >= BigDecimal.ZERO
+                (master.contains(code) || milk.contains(code)) && (keepMilk || !milk.contains(code))
             ) {
                 try {
                     val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
