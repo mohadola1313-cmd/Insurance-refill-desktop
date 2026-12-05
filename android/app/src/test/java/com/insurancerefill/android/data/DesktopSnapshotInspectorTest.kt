@@ -81,6 +81,16 @@ class DesktopSnapshotInspectorTest {
     }
 
     @Test
+    fun rejectsCrossBranchSnapshotStateMetadata() {
+        val file = createSnapshot(includeCrossBranchMetadata = true)
+
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+
+        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertTrue(result.message.contains("BranchCloudSnapshotState"))
+    }
+
+    @Test
     fun rejectsPartialMedicalDocumentSchema() {
         val file = createSnapshot(includeOnlyMedicalDocumentsTable = true)
 
@@ -120,7 +130,8 @@ class DesktopSnapshotInspectorTest {
         includeUser: Boolean = false,
         includeOrphanOverride: Boolean = false,
         includeOrphanPrescriptionLine: Boolean = false,
-        includeOnlyMedicalDocumentsTable: Boolean = false
+        includeOnlyMedicalDocumentsTable: Boolean = false,
+        includeCrossBranchMetadata: Boolean = false
     ): File {
         val file = File(RuntimeEnvironment.getApplication().cacheDir, "snapshot-${System.nanoTime()}.db")
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -137,6 +148,10 @@ class DesktopSnapshotInspectorTest {
             db.execSQL("CREATE TABLE SavedPrescriptions(Id TEXT PRIMARY KEY, InvoiceKey TEXT, MembershipId TEXT, Branch TEXT)")
             db.execSQL("CREATE TABLE SavedPrescriptionLines(Id INTEGER PRIMARY KEY, PrescriptionId TEXT, ItemCode TEXT, Quantity REAL)")
             db.execSQL("CREATE TABLE BranchSnapshotMetadata(Id INTEGER PRIMARY KEY CHECK(Id=1), Branch TEXT, FormatVersion TEXT)")
+            if (includeCrossBranchMetadata) {
+                db.execSQL("CREATE TABLE BranchCloudSnapshotState(Branch TEXT PRIMARY KEY, BaseCloudVersion TEXT, LastLocalHash TEXT, UpdatedAt TEXT)")
+                db.execSQL("INSERT INTO BranchCloudSnapshotState(Branch, BaseCloudVersion, LastLocalHash, UpdatedAt) VALUES('P0806','v1','hash','2026-12-01')")
+            }
             db.execSQL("PRAGMA user_version=0")
             db.execSQL("INSERT INTO BranchSnapshotMetadata(Id, Branch, FormatVersion) VALUES(1, ?, '1')", arrayOf(metadataBranch))
             db.execSQL(
