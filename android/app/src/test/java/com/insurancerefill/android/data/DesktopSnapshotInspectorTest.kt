@@ -29,6 +29,23 @@ class DesktopSnapshotInspectorTest {
     }
 
     @Test
+    fun acceptsSnapshotGeneratedByDesktop207Services() {
+        val file = copyClasspathFixture("desktop-2.0.7-p0661.db")
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertTrue(result.canRead)
+        assertFalse(result.canWrite)
+    }
+
+    @Test
+    fun rejectsDesktopGeneratedSnapshotContainingCrossBranchMedicalDocuments() {
+        val file = copyClasspathFixture("desktop-2.0.7-medical-leak.db")
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+        assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
+        assertTrue(result.message.contains("MedicalDocuments"))
+    }
+
+    @Test
     fun rejectsSnapshotForDifferentBranch() {
         val file = createSnapshot(metadataBranch = "P0806")
         val result = DesktopSnapshotInspector().inspect(file, branch)
@@ -83,6 +100,15 @@ class DesktopSnapshotInspectorTest {
         val result = DesktopSnapshotInspector().inspect(file, branch)
         assertEquals(SnapshotCompatibility.INVALID_OR_UNSAFE, result.compatibility)
         assertFalse(result.canRead)
+    }
+
+    private fun copyClasspathFixture(name: String): File {
+        val stream = requireNotNull(javaClass.classLoader?.getResourceAsStream(name)) {
+            "Desktop-generated SQLite fixture $name is missing from the JVM test classpath."
+        }
+        val file = File(RuntimeEnvironment.getApplication().cacheDir, "fixture-${System.nanoTime()}.db")
+        stream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+        return file
     }
 
     private fun createSnapshot(
