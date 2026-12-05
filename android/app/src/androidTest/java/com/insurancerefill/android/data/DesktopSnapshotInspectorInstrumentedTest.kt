@@ -112,7 +112,7 @@ class DesktopSnapshotInspectorTest {
 
     @Test
     fun acceptsSnapshotGeneratedByDesktopCloudSnapshotService() {
-        val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-p0661.db")) { "Desktop-generated clean fixture is missing from the test classpath." }
+        val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.8-p0661.db")) { "Desktop-generated clean fixture is missing from the test classpath." }
         val file = File(context.cacheDir, "desktop-generated-${System.nanoTime()}.db")
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
 
@@ -125,7 +125,7 @@ class DesktopSnapshotInspectorTest {
 
     @Test
     fun acceptsDesktopGeneratedSnapshotWithBranchScopedMedicalDocumentsReadOnly() {
-        val input = InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-medical-clean.db")
+        val input = InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.8-medical-clean.db")
         val file = File(context.cacheDir, "desktop-medical-clean-${System.nanoTime()}.db")
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
 
@@ -140,7 +140,7 @@ class DesktopSnapshotInspectorTest {
 
     @Test
     fun rejectsDesktopGeneratedSnapshotWithCrossBranchMedicalDocuments() {
-        val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-medical-leak.db")) { "Desktop-generated medical-leak fixture is missing from the test classpath." }
+        val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.8-medical-leak.db")) { "Desktop-generated medical-leak fixture is missing from the test classpath." }
         val file = File(context.cacheDir, "desktop-medical-leak-${System.nanoTime()}.db")
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
 
