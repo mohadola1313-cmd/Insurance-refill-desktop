@@ -24,6 +24,15 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 }
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // Robolectric downloads the matching Android runtime separately from Gradle dependencies.
+    // Use the Google-hosted Maven Central mirror to avoid transient Central rate limiting in CI.
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2"
+    )
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
