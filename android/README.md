@@ -7,7 +7,7 @@ Native Android client built with Kotlin and Jetpack Compose. This is an independ
 - Native Android project skeleton.
 - Arabic-first RTL dashboard shell and Material 3 bottom navigation.
 - Explore, Follow-up and Settings are placeholders.
-- No production authentication, writable SQLite repository, Google Drive integration, branch-session lock, import, scanner or production workflow is connected yet.
+- A Phase 3 local SQLite repository foundation is now implemented on an isolated, app-private copy of a validated Desktop snapshot. Transactional branch-bound purchase-line upsert is available; the full import engine is still in progress.\n- No production authentication, Google Drive integration, branch-session lock, Excel import workflow, scanner or production workflow is connected yet.
 - Phase 2 read-only foundation passed CI: Desktop-generated clean and clean-medical fixtures are accepted, tampered cross-branch medical data and unreviewed SQLite versions are rejected, and instrumentation tests compile.
 - Debug APK 0.1.0 built and its v2 signature and SHA-256 were verified. Emulator execution remains a later milestone; no live branch data is opened or modified.
 
@@ -19,7 +19,7 @@ The audited Windows reference is Desktop 2.0.7 at commit `e101bd65b0faaa746142cb
 - [Cross-platform business-rule test vectors](../docs/ANDROID_CROSS_PLATFORM_TEST_VECTORS.json)
 - [Shared data and session architecture](../docs/ANDROID_SHARED_DATA_ARCHITECTURE.md)
 
-Phase 1 is closed on the Android branch. Phase 2 is the current workstream: portable schema inspection, real Desktop-generated SQLite fixtures, and non-destructive compatibility tests.
+Phase 1 is closed on the Android branch. Phase 2 is closed with a documented emulator-test waiver. Phase 3 is in progress: local SQLite repository and import engine. See [Phase 3 implementation record](../docs/PHASE_3_ANDROID_LOCAL_DATA.md).
 
 ## Architecture direction
 
