@@ -26,16 +26,17 @@ class XlsxWorkbookReaderTest {
             sheet = """
                 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
                   <sheetData>
-                    <row r="1">
-                      ${(0..12).joinToString("") { col -> sharedCell("${column(col)}1", itos(col)) }}
-                    </row>
+                    <row r="1"></row>
                     <row r="2">
-                      ${(13..20).mapIndexed { index, value -> sharedCell("${column(index)}2", value) }.joinToString("")}
-                      ${sharedCell("I2", 21)}
-                      ${sharedCell("J2", 22)}
-                      ${numericCell("K2", "2")}
-                      ${numericCell("L2", "1.5")}
-                      ${sharedCell("M2", 23)}
+                      ${(0..12).joinToString("") { col -> sharedCell("${column(col)}2", itos(col)) }}
+                    </row>
+                    <row r="3">
+                      ${(13..20).mapIndexed { index, value -> sharedCell("${column(index)}3", value) }.joinToString("")}
+                      ${sharedCell("I3", 21)}
+                      ${sharedCell("J3", 22)}
+                      ${numericCell("K3", "2")}
+                      ${numericCell("L3", "1.5")}
+                      ${sharedCell("M3", 23)}
                     </row>
                   </sheetData>
                 </worksheet>
@@ -43,6 +44,7 @@ class XlsxWorkbookReaderTest {
         )
         val result = XlsxWorkbookReader().readSales(file)
         assertEquals("sheet1.xml", result.worksheetName)
+        assertEquals(1, result.dataRowCount)
         assertEquals(1, result.rows.size)
         assertEquals("P0661", result.rows.single().branch)
         assertEquals("000123", result.rows.single().itemCode)
