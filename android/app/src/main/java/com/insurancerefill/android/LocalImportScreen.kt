@@ -203,7 +203,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         busy = true
                         try {
                             val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMasterWorkbook(file) }
-                            status = "Master: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
+                            preview = null\n                            result = null\n                            status = "Master: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
                         } catch (error: Exception) { status = error.message ?: "فشل تحديث Master." }
                         finally { busy = false }
                     }
@@ -220,7 +220,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         busy = true
                         try {
                             val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMilkWorkbook(file) }
-                            status = "Milk: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
+                            preview = null\n                            result = null\n                            status = "Milk: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
                         } catch (error: Exception) { status = error.message ?: "فشل تحديث Milk." }
                         finally { busy = false }
                     }
@@ -236,7 +236,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                     Text(salesFile?.name ?: "لم يتم اختيار ملف")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = keepMilk, onCheckedChange = { keepMilk = it }, enabled = session != null && !busy)
+                    Checkbox(checked = keepMilk, onCheckedChange = { keepMilk = it; preview = null; result = null }, enabled = session != null && !busy)
                     Text("تضمين أصناف Milk في الاستيراد")
                 }
                 Button(onClick = {
@@ -281,7 +281,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                             } catch (error: Exception) { status = error.message ?: "فشل الاستيراد؛ تم التراجع عن المعاملة." }
                             finally { busy = false }
                         }
-                    }, enabled = session != null && p.acceptedRows > 0 && !busy) { Text("تأكيد الاستيراد") }
+                    }, enabled = session != null && p.acceptedRows > 0 && !busy && result == null) { Text("تأكيد الاستيراد") }
                 }
                 result?.let { r ->
                     Text("تم: ${r.insertedRows} جديد، ${r.updatedRows} تحديث، ${r.duplicateRowsMerged} تكرار مدمج.")
