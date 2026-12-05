@@ -88,7 +88,7 @@ class BranchDatabaseRepository(
 
 /** A branch-bound handle. Every mutation is transactional and branch checked. */
 class BranchDatabaseSession internal constructor(
-    private val database: SQLiteDatabase,
+    internal val database: SQLiteDatabase,
     val databaseFile: File,
     val branch: String
 ) : AutoCloseable {
