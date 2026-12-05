@@ -132,6 +132,10 @@ class AndroidSalesImportEngineRobolectricTest {
                    VALUES(?,?,?,?,?,'ABC001',1,'2026-12-01','10:00:00','Complete')""",
                 arrayOf(existingKey, existingInvoice, "MEM-1", "2026-12-01 10:00:00", "P0661")
             )
+            db.execSQL(
+                "INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES(?,?,?,?,?)",
+                arrayOf(existingKey, "Incomplete", "2027-01-20", "before-import", "operator")
+            )
             AndroidSalesImportEngine(it).import(
                 listOf(
                     sale("ABC001", "1", "5", date = "2026-12-01"),
@@ -143,6 +147,15 @@ class AndroidSalesImportEngineRobolectricTest {
                 assertTrue(cursor.moveToFirst())
                 assertEquals("Complete", cursor.getString(0))
             }
+            db.rawQuery("SELECT ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy FROM PurchaseLineOverrides WHERE PurchaseLineKey=?", arrayOf(existingKey)).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Incomplete", cursor.getString(0))
+                assertEquals("2027-01-20", cursor.getString(1))
+                assertEquals("before-import", cursor.getString(2))
+                assertEquals("operator", cursor.getString(3))
+            }
+            assertEquals("Incomplete", it.effectivePurchaseLineStatus(existingKey))
+            assertEquals("2027-01-20", it.effectivePurchaseLineDueDate(existingKey))
         }
     }
 
