@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate shared Desktop and Android business-rule vectors
+        run: python3 tools/validate_android_test_vectors.py
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
