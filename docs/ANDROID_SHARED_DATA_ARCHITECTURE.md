@@ -114,12 +114,33 @@ The first Android fixture run demonstrated that a P0661 Desktop snapshot still c
 
 PR #9 corrected the sanitizer and was merged into `feature/google-drive-only-no-firebase`. Its PR CI passed full Desktop restore, Release build and Core tests. The post-merge Desktop build also passed restore/build/Core tests; installer packaging was still running at the last check. No release was published: the manual-only pre-release and public release steps were skipped on the push event.
 
-The Android branch now carries the same verified `BranchCloudSnapshotService` implementation for its synthetic fixture generator. The generator step passed on the Android CI run, including the check that the sanitized P0661 package has no P0806 medical row. It then generates a separate deliberately tampered package so Android must reject it.
+The Android branch carries the same verified `BranchCloudSnapshotService` implementation for its synthetic fixture generator. CI now generates three Desktop 2.0.7 packages:
+- A clean P0661 branch snapshot without optional medical tables.
+- A clean P0661 snapshot containing only P0661 medical documents and queue rows.
+- A deliberately tampered package with a P0806 medical document and queue row, which Android must reject.
 
-### Remaining Phase 2 work
+The generator verifies that Desktop sanitization removes the foreign medical row before it creates the tampered package. This check passed in the Android CI run.
 
-- Finish Robolectric tests against the actual Desktop-generated SQLite fixtures.
-- Confirm the Android SQLite inspector instrumentation tests compile.
-- Confirm APK build, signature verification and SHA-256 artifact generation.
-- Validate any future migration only after its source/target schema and non-destructive behavior are explicitly tested.
-- Keep writes, Drive synchronization and medical-document synchronization disabled until the repository, path portability and branch-session protocol are implemented and tested.
+### Phase 2 — portable read-only foundation checkpoint
+
+The latest Android CI run completed successfully:
+- Shared Desktop/Android business-rule vectors: 10/10.
+- JVM unit suite: passed, including the contract tests and Robolectric SQLite inspector tests.
+- Real Desktop-generated clean snapshot: accepted read-only, and the source file hash remained unchanged.
+- Real Desktop-generated clean medical snapshot: accepted read-only, and the source file hash remained unchanged.
+- Deliberately tampered medical snapshot: rejected.
+- Unsupported non-zero SQLite `user_version`: rejected.
+- Android SQLite instrumentation test APK: compiled successfully.
+- Debug APK: assembled; APK v2 signature verified; package metadata and SHA-256 recorded.
+- Emulator execution: skipped by the workflow policy; no claim of a device/emulator runtime test is made.
+
+No Android migration is registered. This is deliberate: Desktop 2.0.7 uses SQLite `user_version=0`, and Android has no approved writable schema yet. The inspector rejects non-zero versions until an explicit, reviewed migration exists. The candidate snapshot remains read-only and `canWrite=false`.
+
+### What remains outside Phase 2
+
+- Android local write repository and import engine (Phase 3).
+- Google OAuth and Drive transport.
+- Atomic branch session coordinator, fencing and crash recovery.
+- Real-device smoke test on the Samsung Note 20 Ultra before Beta 1.
+- Medical-document file-path portability and cross-device synchronization.
+- No live branch data has been opened or modified.
