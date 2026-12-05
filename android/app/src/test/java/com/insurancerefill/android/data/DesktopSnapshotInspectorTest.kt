@@ -96,18 +96,7 @@ class DesktopSnapshotInspectorTest {
         val file = File(RuntimeEnvironment.getApplication().cacheDir, "snapshot-${System.nanoTime()}.db")
         val db = SQLiteDatabase.openOrCreateDatabase(file.absolutePath, null)
         try {
-            db.execSQL("CREATE TABLE Users(UserId TEXT PRIMARY KEY, Role TEXT, Approval TEXT, Branch TEXT)")
-            db.execSQL("""CREATE TABLE PurchaseLines(
-                PurchaseLineKey TEXT PRIMARY KEY, InvoiceKey TEXT, MembershipId TEXT, FullTrxTime TEXT,
-                Branch TEXT, ItemCode TEXT, Quantity REAL, CalculatedDueDate TEXT, AutoStatus TEXT)""")
-            db.execSQL("CREATE TABLE PurchaseLineOverrides(PurchaseLineKey TEXT PRIMARY KEY, ModifiedStatus TEXT, ModifiedDueDate TEXT)")
-            db.execSQL("""CREATE TABLE FollowUp(
-                FollowUpKey TEXT PRIMARY KEY, InvoiceKey TEXT, Branch TEXT, Action TEXT, Notes TEXT,
-                AutoStatus TEXT, ModifiedStatus TEXT, ModifiedDueDate TEXT)""")
-            db.execSQL("CREATE TABLE LegacyFollowUpRows(LegacyRowKey TEXT PRIMARY KEY, Branch TEXT, MembershipId TEXT)")
-            db.execSQL("CREATE TABLE SavedPrescriptions(Id TEXT PRIMARY KEY, InvoiceKey TEXT, MembershipId TEXT, Branch TEXT)")
-            db.execSQL("CREATE TABLE SavedPrescriptionLines(Id INTEGER PRIMARY KEY, PrescriptionId TEXT, ItemCode TEXT, Quantity REAL)")
-            db.execSQL("CREATE TABLE BranchSnapshotMetadata(Id INTEGER PRIMARY KEY CHECK(Id=1), Branch TEXT, FormatVersion TEXT)")
+            createContractTables(db)
             db.execSQL("PRAGMA user_version=0")
             db.execSQL("INSERT INTO BranchSnapshotMetadata(Id, Branch, FormatVersion) VALUES(1, ?, '1')", arrayOf(metadataBranch))
             val rowBranch = if (includeForeignPurchaseLine) "P0806" else branch
@@ -115,15 +104,45 @@ class DesktopSnapshotInspectorTest {
             db.execSQL("INSERT INTO FollowUp(FollowUpKey, InvoiceKey, Branch, Action, Notes, AutoStatus, ModifiedStatus, ModifiedDueDate) VALUES('follow-1','invoice-1',?,'Not contacted','','Incomplete',NULL,NULL)", arrayOf(branch))
             db.execSQL("INSERT INTO LegacyFollowUpRows(LegacyRowKey, Branch, MembershipId) VALUES('legacy-1',?,'member-1')", arrayOf(branch))
             db.execSQL("INSERT INTO SavedPrescriptions(Id, InvoiceKey, MembershipId, Branch) VALUES('rx-1','invoice-1','member-1',?)", arrayOf(branch))
-            db.execSQL("INSERT INTO SavedPrescriptionLines(PrescriptionId, ItemCode, Quantity) VALUES('rx-1','ITEM-1',1)")
+            db.execSQL("INSERT INTO SavedPrescriptionLines(Id, PrescriptionId, ItemCode, Quantity) VALUES(1,'rx-1','ITEM-1',1)")
             if (includeUser) db.execSQL("INSERT INTO Users(UserId, Role, Approval, Branch) VALUES('test-user','User','Approved',?)", arrayOf(branch))
             if (includeOrphanOverride) db.execSQL("INSERT INTO PurchaseLineOverrides(PurchaseLineKey, ModifiedStatus, ModifiedDueDate) VALUES('missing-line','Complete',NULL)")
-            if (includeOrphanPrescriptionLine) db.execSQL("INSERT INTO SavedPrescriptionLines(PrescriptionId, ItemCode, Quantity) VALUES('missing-rx','ITEM-2',1)")
+            if (includeOrphanPrescriptionLine) db.execSQL("INSERT INTO SavedPrescriptionLines(Id, PrescriptionId, ItemCode, Quantity) VALUES(2,'missing-rx','ITEM-2',1)")
             if (includeOnlyMedicalDocumentsTable) db.execSQL("CREATE TABLE MedicalDocuments(DocumentID TEXT, Branch TEXT)")
         } finally {
             db.close()
         }
         return file
+    }
+
+    private fun createContractTables(db: SQLiteDatabase) {
+        val primaryKeys = mapOf(
+            "Users" to "UserId",
+            "MasterCodes" to "Code",
+            "MilkCodes" to "Code",
+            "PurchaseLines" to "PurchaseLineKey",
+            "PurchaseLineOverrides" to "PurchaseLineKey",
+            "ImportRuns" to "Id",
+            "MasterRefreshRuns" to "Id",
+            "MilkRefreshRuns" to "Id",
+            "FollowUp" to "FollowUpKey",
+            "LegacyFollowUpRows" to "LegacyRowKey",
+            "LegacyMigrationRuns" to "Id",
+            "SavedPrescriptions" to "Id",
+            "SavedPrescriptionLines" to "Id",
+            "CentralReferenceState" to "Id",
+            "BranchDriveBackupState" to "Branch",
+            "BranchCloudSnapshotState" to "Branch",
+            "BranchSnapshotMetadata" to "Id"
+        )
+        for (contract in PortableSchemaContract.requiredTables) {
+            val primaryKey = primaryKeys.getValue(contract.name)
+            val definitions = contract.requiredColumns.sorted().map { column ->
+                val type = if (column == "Id" || column == "SourceRowNumber") "INTEGER" else "TEXT"
+                if (column == primaryKey) "$column $type PRIMARY KEY" else "$column $type"
+            }
+            db.execSQL("CREATE TABLE ${contract.name}(${definitions.joinToString(",")})")
+        }
     }
 
     private fun sha256(file: File): String =
