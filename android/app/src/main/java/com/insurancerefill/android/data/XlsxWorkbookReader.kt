@@ -276,7 +276,7 @@ class XlsxWorkbookReader {
                             cellText = StringBuilder()
                             cellCount++
                             require(cellCount <= MAX_CELLS) { "عدد خلايا Excel يتجاوز الحد الآمن." }
-                            require(cellIndex in 0 until MAX_COLUMNS) {
+                            if (cellIndex >= 0) require(cellIndex < MAX_COLUMNS) {
                                 "ورقة Excel تحتوي على عمود يتجاوز الحد المسموح."
                             }
                         }
