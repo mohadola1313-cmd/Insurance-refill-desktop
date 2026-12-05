@@ -32,7 +32,10 @@ data class ImportPreview(
     val acceptedRows: Int,
     val rejectedRows: Int,
     val milkRowsOmitted: Int,
-    val rejectedCodes: List<RejectedImportRow>
+    val rejectedCodes: List<RejectedImportRow>,
+    val masterCodes: Set<String> = emptySet(),
+    val milkCodes: Set<String> = emptySet(),
+    val keepMilk: Boolean = false
 )
 data class ImportResult(
     val sourceRows: Int,
