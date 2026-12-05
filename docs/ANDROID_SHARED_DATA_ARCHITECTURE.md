@@ -77,7 +77,7 @@ PR #9 was merged as `30a996a81877403907159335abb3a2aa14f8142a`. Its full Desktop
 
 ## Current implementation status
 
-Only the Android Gradle project skeleton, Arabic-first Compose dashboard shell and bottom navigation exist. Authentication, persistence, Drive synchronization, branch locks, import workflows and production features are not implemented or tested.
+The Android app has a native Compose shell, the Phase 2 read-only snapshot inspector and a Phase 3 branch-bound local SQLite repository foundation. The repository creates a separate app-private writable copy only after snapshot validation and source-hash checks; it refuses to overwrite an existing local branch database. A transactional purchase-line upsert is implemented. The full Excel import engine, authentication, Drive synchronization, branch locks and production workflows remain unimplemented.
 
 
 ## Phase 2 implementation checkpoint — read-only SQLite foundation
@@ -143,4 +143,4 @@ No Android migration is registered. This is deliberate: Desktop 2.0.7 uses SQLit
 - Atomic branch session coordinator, fencing and crash recovery.
 - Real-device smoke test on the Samsung Note 20 Ultra before Beta 1.
 - Medical-document file-path portability and cross-device synchronization.
-- No live branch data has been opened or modified.
+- No live branch data has been opened or modified.\n\n## Phase 3 implementation checkpoint — local repository foundation\n\nThe current Phase 3 implementation and remaining exit criteria are tracked in [PHASE_3_ANDROID_LOCAL_DATA.md](PHASE_3_ANDROID_LOCAL_DATA.md). The local repository is not connected to Drive or to the UI. Its only bootstrap input is a validated synthetic or otherwise explicitly supplied snapshot file; the source file is never modified. No live branch data has been opened.\n
