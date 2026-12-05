@@ -245,7 +245,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         if (lines.isEmpty()) return
 
         val totalQuantity = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
-        val average = totalQuantity.divide(BigDecimal(lines.size), MathContext.DECIMAL128)
+        val average = totalQuantity.divide(BigDecimal(lines.size), MathContext(28, RoundingMode.HALF_UP))
         val totalNet = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.net }
         val hasMilk = lines.any { it.isMilk }
         val milkQuantity = lines.filter { it.isMilk }.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
