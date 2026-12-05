@@ -160,6 +160,28 @@ class AndroidSalesImportEngineRobolectricTest {
     }
 
     @Test
+    fun rejectsImportWhenReferenceCodesChangedAfterPreview() {
+        val session = newSession()
+        session.use {
+            val db = it.database
+            db.execSQL("INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC001',NULL,'now')")
+            db.execSQL("INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('MILK01',NULL,'now')")
+            val rows = listOf(sale("ABC001", "1", "5"))
+            val engine = AndroidSalesImportEngine(it)
+            val preview = engine.preview(rows, keepMilk = false)
+            db.execSQL("INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC002',NULL,'changed-after-preview')")
+            try {
+                engine.import(rows, keepMilk = false, expectedPreview = preview)
+                fail("Import must reject reference changes made after preview")
+            } catch (expected: IllegalStateException) {
+                assertTrue(expected.message.orEmpty().contains("تغيرت قوائم Master"))
+            }
+            assertEquals(0L, count(db, "PurchaseLines"))
+            assertEquals(0L, count(db, "ImportRuns"))
+        }
+    }
+
+    @Test
     fun rejectsOlderOrSameDateUploadWithoutChangingDatabase() {
         val session = newSession()
         session.use {
