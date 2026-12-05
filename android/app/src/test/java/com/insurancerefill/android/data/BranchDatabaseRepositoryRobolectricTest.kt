@@ -88,6 +88,22 @@ class BranchDatabaseRepositoryRobolectricTest {
     }
 
     @Test
+    fun refusesToBootstrapOverOrphanWalOrShmSidecars() {
+        val database = app.getDatabasePath("insurance_refill_branch_p0661.db")
+        val wal = File(database.absolutePath + "-wal")
+        wal.parentFile?.mkdirs()
+        wal.writeText("orphan wal")
+        val repository = BranchDatabaseRepository(app)
+        assertTrue(repository.hasLocalDatabase("P0661"))
+        val error = assertThrows(IllegalStateException::class.java) {
+            repository.openFromValidatedSnapshot(fixture(), "P0661")
+        }
+        assertTrue(error.message.orEmpty().contains("SQLite sidecar"))
+        assertTrue(wal.exists())
+        assertFalse(database.exists())
+    }
+
+    @Test
     fun rejectsSnapshotForDifferentBranchWithoutCreatingLocalDatabase() {
         val source = fixture()
         val error = assertThrows(IllegalStateException::class.java) {
