@@ -113,7 +113,7 @@ class DesktopSnapshotInspectorTest {
     @Test
     fun acceptsSnapshotGeneratedByDesktopCloudSnapshotService() {
         val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-p0661.db")) { "Desktop-generated clean fixture is missing from the test classpath." }
-        val file = File(RuntimeEnvironment.getApplication().cacheDir, "desktop-generated-${System.nanoTime()}.db")
+        val file = File(context.cacheDir, "desktop-generated-${System.nanoTime()}.db")
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
 
         val result = DesktopSnapshotInspector().inspect(file, branch)
@@ -126,7 +126,7 @@ class DesktopSnapshotInspectorTest {
     @Test
     fun rejectsDesktopGeneratedSnapshotWithCrossBranchMedicalDocuments() {
         val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-medical-leak.db")) { "Desktop-generated medical-leak fixture is missing from the test classpath." }
-        val file = File(RuntimeEnvironment.getApplication().cacheDir, "desktop-medical-leak-${System.nanoTime()}.db")
+        val file = File(context.cacheDir, "desktop-medical-leak-${System.nanoTime()}.db")
         input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
 
         val result = DesktopSnapshotInspector().inspect(file, branch)
@@ -144,7 +144,7 @@ class DesktopSnapshotInspectorTest {
         includeOnlyMedicalDocumentsTable: Boolean = false,
         includeCrossBranchMetadata: Boolean = false
     ): File {
-        val file = File(RuntimeEnvironment.getApplication().cacheDir, "snapshot-${System.nanoTime()}.db")
+        val file = File(context.cacheDir, "snapshot-${System.nanoTime()}.db")
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
             createContractTables(db)
