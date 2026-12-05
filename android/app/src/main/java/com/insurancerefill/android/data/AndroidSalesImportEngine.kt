@@ -310,7 +310,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
     ): Set<String> {
         val affectedInvoices = linkedSetOf<String>()
         val groups = importedLines.groupBy { it.row.membershipId.trim() to it.itemCode }
-        groups.forEach { (identity, lines) ->
+        groups.forEach { (identity, _) ->
             val membershipId = identity.first
             val itemCode = identity.second
             val newestFullTime = db.rawQuery(
@@ -324,7 +324,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             db.rawQuery(
                 """SELECT DISTINCT InvoiceKey FROM PurchaseLines
                    WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
-                     AND FullTrxTime<? AND InvoiceKey<>''""",
+                     AND FullTrxTime<? AND AutoStatus<>'Complete' AND InvoiceKey<>''""",
                 arrayOf(session.branch, membershipId, itemCode, newestFullTime)
             ).use { cursor ->
                 while (cursor.moveToNext()) affectedInvoices += cursor.getString(0)
@@ -332,7 +332,7 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             db.execSQL(
                 """UPDATE PurchaseLines SET AutoStatus='Complete'
                    WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
-                     AND FullTrxTime<?""",
+                     AND FullTrxTime<? AND AutoStatus<>'Complete'""",
                 arrayOf(session.branch, membershipId, itemCode, newestFullTime)
             )
         }
@@ -352,7 +352,13 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                    WHERE InvoiceKey=? AND Branch=? COLLATE NOCASE
                      AND EXISTS(SELECT 1 FROM PurchaseLines p
                                 WHERE p.InvoiceKey=FollowUp.InvoiceKey
-                                  AND p.Branch=FollowUp.Branch COLLATE NOCASE)""",
+                                  AND p.Branch=FollowUp.Branch COLLATE NOCASE)
+                     AND COALESCE(AutoStatus,'') <> CASE WHEN NOT EXISTS(
+                         SELECT 1 FROM PurchaseLines p
+                         WHERE p.InvoiceKey=FollowUp.InvoiceKey
+                           AND p.Branch=FollowUp.Branch COLLATE NOCASE
+                           AND p.AutoStatus!='Complete'
+                     ) THEN 'Complete' ELSE 'Incomplete' END""",
                 arrayOf(invoiceKey, session.branch)
             )
         }
