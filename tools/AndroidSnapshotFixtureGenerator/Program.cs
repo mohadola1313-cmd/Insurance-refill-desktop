@@ -134,18 +134,30 @@ try
             new SqliteConnectionStringBuilder { DataSource = tamperedDatabasePath, ForeignKeys = true }.ToString()))
         {
             await tamperedConnection.OpenAsync();
+
+            // Verify the real Desktop sanitizer did not leave any foreign medical row.
+            await using (var verifySanitization = tamperedConnection.CreateCommand())
+            {
+                verifySanitization.CommandText =
+                    "SELECT COUNT(*) FROM MedicalDocuments WHERE Branch <> 'P0661' COLLATE NOCASE;";
+                var foreignRows = Convert.ToInt64(await verifySanitization.ExecuteScalarAsync());
+                if (foreignRows != 0)
+                    throw new InvalidOperationException(
+                        $"Desktop snapshot sanitizer leaked {foreignRows} foreign medical document rows.");
+            }
+
             await using var tamper = tamperedConnection.CreateCommand();
             tamper.CommandText = """
                 INSERT INTO MedicalDocuments(
                     DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,
                     MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus
                 ) VALUES(
-                    '22222222222242228222222222222222','P0806','fixture-member','Other',
+                    '33333333333343338333333333333333','P0806','fixture-member','Other',
                     'tampered.pdf','/synthetic/tampered.pdf','application/pdf',10,'tampered-hash',
                     '2026-12-01T10:00:00Z','fixture',NULL,'Pending'
                 );
                 INSERT INTO MedicalDocumentSyncQueue(QueueID,DocumentID,Operation,CreatedAt)
-                VALUES('queue-tampered-foreign','22222222222242228222222222222222','Upload','2026-12-01T10:00:00Z');
+                VALUES('queue-tampered-foreign','33333333333343338333333333333333','Upload','2026-12-01T10:00:00Z');
                 """;
             await tamper.ExecuteNonQueryAsync();
         }
