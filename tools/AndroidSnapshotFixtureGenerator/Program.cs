@@ -1,6 +1,7 @@
 using InsuranceRefill.Core;
 using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
+using System.IO.Compression;
 
 var outputPath = args.Length > 0
     ? Path.GetFullPath(args[0])
@@ -117,16 +118,59 @@ try
     var snapshotService = new BranchCloudSnapshotService(database);
     var package = await snapshotService.CreateSnapshotPackageAsync(branch);
     Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-    await File.WriteAllBytesAsync(outputPath, package.Data);
-    await File.WriteAllTextAsync(outputPath + ".sha256", package.Sha256 + "  " + Path.GetFileName(outputPath) + Environment.NewLine);
 
-    var actualHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(outputPath))).ToLowerInvariant();
-    if (!string.Equals(actualHash, package.Sha256, StringComparison.Ordinal))
+    if (includeMedicalLeak)
+    {
+        // The Desktop snapshot service must sanitize the foreign-branch rows.
+        // Re-introduce a synthetic foreign-branch document only after sanitization
+        // so Android receives a deliberately tampered package for rejection tests.
+        var tamperedDatabasePath = Path.Combine(root, "tampered-medical-leak.db");
+        await using (var compressedInput = new MemoryStream(package.Data))
+        await using (var gzipInput = new GZipStream(compressedInput, CompressionMode.Decompress))
+        await using (var databaseOutput = new FileStream(tamperedDatabasePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await gzipInput.CopyToAsync(databaseOutput);
+
+        await using (var tamperedConnection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = tamperedDatabasePath, ForeignKeys = true }.ToString()))
+        {
+            await tamperedConnection.OpenAsync();
+            await using var tamper = tamperedConnection.CreateCommand();
+            tamper.CommandText = """
+                INSERT INTO MedicalDocuments(
+                    DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,
+                    MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus
+                ) VALUES(
+                    '22222222222242228222222222222222','P0806','fixture-member','Other',
+                    'tampered.pdf','/synthetic/tampered.pdf','application/pdf',10,'tampered-hash',
+                    '2026-12-01T10:00:00Z','fixture',NULL,'Pending'
+                );
+                INSERT INTO MedicalDocumentSyncQueue(QueueID,DocumentID,Operation,CreatedAt)
+                VALUES('queue-tampered-foreign','22222222222242228222222222222222','Upload','2026-12-01T10:00:00Z');
+                """;
+            await tamper.ExecuteNonQueryAsync();
+        }
+
+        await using var databaseInput = new FileStream(tamperedDatabasePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using var compressedOutput = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await using (var gzipOutput = new GZipStream(compressedOutput, CompressionLevel.Optimal))
+            await databaseInput.CopyToAsync(gzipOutput);
+    }
+    else
+    {
+        await File.WriteAllBytesAsync(outputPath, package.Data);
+    }
+
+    var outputBytes = await File.ReadAllBytesAsync(outputPath);
+    var actualHash = Convert.ToHexString(SHA256.HashData(outputBytes)).ToLowerInvariant();
+    if (!includeMedicalLeak && !string.Equals(actualHash, package.Sha256, StringComparison.Ordinal))
         throw new InvalidOperationException("Generated snapshot package SHA-256 did not match the Desktop service result.");
 
-    Console.WriteLine($"Desktop-generated snapshot package: {outputPath}");
+    await File.WriteAllTextAsync(outputPath + ".sha256", actualHash + "  " + Path.GetFileName(outputPath) + Environment.NewLine);
+    Console.WriteLine(includeMedicalLeak
+        ? $"Deliberately tampered Desktop snapshot fixture: {outputPath}"
+        : $"Desktop-generated sanitized snapshot package: {outputPath}");
     Console.WriteLine($"Branch: {branch}");
-    Console.WriteLine($"Bytes: {package.SizeBytes}");
+    Console.WriteLine($"Bytes: {outputBytes.LongLength}");
     Console.WriteLine($"SHA-256: {actualHash}");
 }
 finally
