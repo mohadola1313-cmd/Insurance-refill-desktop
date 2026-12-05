@@ -232,50 +232,6 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("2. تحديث ملفات المرجع", style = MaterialTheme.typography.titleMedium)
-                Text("يتم دمج الأكواد الجديدة مع الموجودة. لا تُحذف الأكواد القديمة عند رفع Master أو Milk.", style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { masterPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = session != null && !busy) { Text("اختيار Master") }
-                    Text(masterFile?.name ?: "لم يتم اختيار ملف")
-                }
-                Button(onClick = {
-                    val active = session
-                    val file = masterFile
-                    if (active != null && file != null) scope.launch {
-                        busy = true
-                        try {
-                            val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMasterWorkbook(file) }
-                            preview = null
-                            result = null
-                            status = "Master: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
-                        } catch (error: Exception) { status = error.message ?: "فشل تحديث Master." }
-                        finally { busy = false }
-                    }
-                }, enabled = session != null && masterFile != null && !busy) { Text("دمج تحديثات Master") }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { milkPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = session != null && !busy) { Text("اختيار Milk") }
-                    Text(milkFile?.name ?: "لم يتم اختيار ملف")
-                }
-                Button(onClick = {
-                    val active = session
-                    val file = milkFile
-                    if (active != null && file != null) scope.launch {
-                        busy = true
-                        try {
-                            val merged = withContext(Dispatchers.IO) { AndroidReferenceManager(active).mergeMilkWorkbook(file) }
-                            preview = null
-                            result = null
-                            status = "Milk: تمت إضافة ${merged.addedCodes} كود جديد. الإجمالي ${merged.totalCodes}."
-                        } catch (error: Exception) { status = error.message ?: "فشل تحديث Milk." }
-                        finally { busy = false }
-                    }
-                }, enabled = session != null && milkFile != null && !busy) { Text("دمج تحديثات Milk") }
-            }
-        }
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("2. تحديث ملفات المرجع", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Master: مقارنة ثم استبدال القائمة بعد التأكيد، مع الحفاظ على المبيعات والمتابعة والتعديلات اليدوية. Milk: استبدال أو دمج القائمة حسب اختيارك.",
                     style = MaterialTheme.typography.bodySmall
