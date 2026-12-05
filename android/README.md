@@ -13,9 +13,9 @@ Native Android client built with Kotlin and Jetpack Compose. This is an independ
 
 ## Phase 1 — Desktop parity audit
 
-The audited Windows reference is Desktop 2.0.7 at commit `e101bd65b0faaa746142cb020b55427fecb2ac1f`.
+The audited Windows reference is Desktop 2.0.8 at commit `e101bd65b0faaa746142cb020b55427fecb2ac1f`.
 
-- [Desktop 2.0.7 functional specification and Android parity map](../docs/PHASE_1_DESKTOP_PARITY_SPEC.md)
+- [Desktop 2.0.8 functional specification and Android parity map](../docs/PHASE_1_DESKTOP_PARITY_SPEC.md)
 - [Cross-platform business-rule test vectors](../docs/ANDROID_CROSS_PLATFORM_TEST_VECTORS.json)
 - [Shared data and session architecture](../docs/ANDROID_SHARED_DATA_ARCHITECTURE.md)
 
