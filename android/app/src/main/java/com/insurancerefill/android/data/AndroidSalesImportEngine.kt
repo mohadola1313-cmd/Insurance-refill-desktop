@@ -53,21 +53,25 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         check(preview.acceptedRows > 0) { "لا توجد صفوف مقبولة للاستيراد." }
         val db = session.database
         val accepted = mutableListOf<PreparedLine>()
+        val master = readCodes(db, "MasterCodes")
+        val milk = readCodes(db, "MilkCodes")
         rows.forEach { row ->
             val code = CodeNormalizer.normalize(row.itemCode)
-            val master = readCodes(db, "MasterCodes")
-            val milk = readCodes(db, "MilkCodes")
             if (row.branch.trim().equals(session.branch, true) &&
                 row.membershipId.isNotBlank() && code.isNotBlank() &&
                 (master.contains(code) || milk.contains(code)) && (keepMilk || !milk.contains(code)) &&
                 row.quantity >= BigDecimal.ZERO
             ) {
-                val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
-                accepted += PreparedLine(
-                    RefillRules.purchaseLineKey(row.membershipId, fullTime, session.branch, code),
-                    RefillRules.invoiceKey(row.membershipId, fullTime, session.branch),
-                    row, fullTime, code, milk.contains(code)
-                )
+                try {
+                    val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
+                    accepted += PreparedLine(
+                        RefillRules.purchaseLineKey(row.membershipId, fullTime, session.branch, code),
+                        RefillRules.invoiceKey(row.membershipId, fullTime, session.branch),
+                        row, fullTime, code, milk.contains(code)
+                    )
+                } catch (_: Exception) {
+                    // Invalid date/time rows were already counted as rejected by preview().
+                }
             }
         }
         val merged = accepted.groupBy { it.purchaseLineKey }.map { (_, sameKey) ->
