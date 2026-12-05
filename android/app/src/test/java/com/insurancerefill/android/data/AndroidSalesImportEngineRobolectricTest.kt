@@ -57,7 +57,7 @@ class AndroidSalesImportEngineRobolectricTest {
                 """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
                    VALUES('old-line','old-invoice','MEM-1','2026-11-01 10:00:00','P0661','ABC001',1,'2026-11-01','10:00:00','Incomplete')"""
             )
-            db.execSQL("INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES('old-line','Complete','2027-01-01','yesterday','operator')")
+            db.execSQL("INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES('old-line','Incomplete','2027-01-01','yesterday','operator')")
             val rows = listOf(
                 sale("ABC001", "2", "10"),
                 sale("ABC001", "3", "15")
@@ -70,11 +70,15 @@ class AndroidSalesImportEngineRobolectricTest {
             }
             db.rawQuery("SELECT ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy FROM PurchaseLineOverrides WHERE PurchaseLineKey='old-line'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals("Complete", cursor.getString(0))
+                assertEquals("Incomplete", cursor.getString(0))
                 assertEquals("2027-01-01", cursor.getString(1))
                 assertEquals("yesterday", cursor.getString(2))
                 assertEquals("operator", cursor.getString(3))
             }
+            assertEquals("Incomplete", it.effectivePurchaseLineStatus("old-line"))
+            assertEquals("2027-01-01", it.effectivePurchaseLineDueDate("old-line"))
+            assertEquals("Complete", it.effectiveFollowUpStatus(invoice))
+            assertEquals("2027-01-15", it.effectiveFollowUpDueDate(invoice))
             assertEquals(1, result.insertedRows)
             assertEquals(1, result.duplicateRowsMerged)
             assertEquals(0, result.rejectedRows)
