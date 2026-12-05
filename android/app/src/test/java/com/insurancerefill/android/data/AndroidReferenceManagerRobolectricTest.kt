@@ -102,6 +102,36 @@ class AndroidReferenceManagerRobolectricTest {
         }
     }
 
+    @Test
+    fun masterReplacementRollsBackCompletelyWhenHistoryWriteFails() {
+        val dbFile = File.createTempFile("phase3-master-rollback-", ".db")
+        val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        db.execSQL("CREATE TABLE BranchSnapshotMetadata(Id INTEGER PRIMARY KEY,Branch TEXT,FormatVersion TEXT)")
+        db.execSQL("INSERT INTO BranchSnapshotMetadata VALUES(1,'P0661','1')")
+        db.execSQL("CREATE TABLE MasterCodes(Code TEXT PRIMARY KEY,Description TEXT,UpdatedAt TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE MilkCodes(Code TEXT PRIMARY KEY,Description TEXT,UpdatedAt TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE MasterRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT,SourceFile TEXT,AddedCount INTEGER,RemovedCount INTEGER,TotalCodes INTEGER)")
+        db.execSQL("CREATE TABLE MilkRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT,SourceFile TEXT,TotalCodes INTEGER)")
+        db.execSQL("INSERT INTO MasterCodes VALUES('OLD001',NULL,'before')")
+        db.execSQL("""CREATE TRIGGER fail_master_history BEFORE INSERT ON MasterRefreshRuns
+            BEGIN SELECT RAISE(ABORT, 'forced history failure'); END;""")
+        val session = BranchDatabaseSession(db, dbFile, "P0661")
+        session.use {
+            val file = referenceWorkbook(listOf("Code", "NEW001"))
+            val manager = AndroidReferenceManager(it)
+            val preview = manager.previewMasterWorkbook(file)
+            try {
+                manager.replaceMasterWorkbook(file, preview)
+                fail("Forced history failure should abort reference replacement")
+            } catch (_: android.database.sqlite.SQLiteException) {
+                // Expected: both the reference replacement and history insert share one transaction.
+            }
+            assertEquals(1L, count(db, "MasterCodes WHERE Code='OLD001'"))
+            assertEquals(0L, count(db, "MasterCodes WHERE Code='NEW001'"))
+            assertEquals(0L, count(db, "MasterRefreshRuns"))
+        }
+    }
+
     private fun count(db: SQLiteDatabase, tableOrWhere: String): Long =
         db.rawQuery("SELECT COUNT(*) FROM $tableOrWhere", null).use { it.moveToFirst(); it.getLong(0) }
 
