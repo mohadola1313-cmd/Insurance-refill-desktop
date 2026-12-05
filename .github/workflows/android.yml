@@ -53,6 +53,14 @@ jobs:
           gradle-version: '8.9'
       - name: Run Android unit tests
         run: gradle -p android testDebugUnitTest
+      - name: Upload JVM/Robolectric test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: insurance-refill-android-jvm-test-report
+          path: android/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: warn
+          retention-days: 7
       - name: Compile Android SQLite instrumentation tests
         run: gradle -p android assembleDebugAndroidTest
       # Emulator execution is intentionally disabled for Phase 3 by user instruction.
