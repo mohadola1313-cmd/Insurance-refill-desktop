@@ -38,6 +38,7 @@ import com.insurancerefill.android.data.BranchDatabaseRepository
 import com.insurancerefill.android.data.BranchDatabaseSession
 import com.insurancerefill.android.data.ImportPreview
 import com.insurancerefill.android.data.ImportResult
+import com.insurancerefill.android.data.ReferencePreviewResult
 import com.insurancerefill.android.data.SnapshotPackageReader
 import com.insurancerefill.android.data.WorkbookReadResult
 import com.insurancerefill.android.data.XlsxWorkbookReader
@@ -62,6 +63,9 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
     var parsedWorkbook by remember { mutableStateOf<WorkbookReadResult?>(null) }
     var preview by remember { mutableStateOf<ImportPreview?>(null) }
     var result by remember { mutableStateOf<ImportResult?>(null) }
+    var masterReferencePreview by remember { mutableStateOf<ReferencePreviewResult?>(null) }
+    var milkReferencePreview by remember { mutableStateOf<ReferencePreviewResult?>(null) }
+    var keepSavedMilk by remember { mutableStateOf(true) }
     var keepMilk by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("الاستيراد المحلي يعمل دون اتصال سحابي في هذه المرحلة.") }
@@ -127,10 +131,16 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
         if (uri != null) copyPicked(uri, "desktop-snapshot") { snapshotFile = it }
     }
     val masterPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) copyPicked(uri, "master") { masterFile = it }
+        if (uri != null) copyPicked(uri, "master") {
+            masterFile = it
+            masterReferencePreview = null
+        }
     }
     val milkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) copyPicked(uri, "milk") { milkFile = it }
+        if (uri != null) copyPicked(uri, "milk") {
+            milkFile = it
+            milkReferencePreview = null
+        }
     }
     val salesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -265,62 +275,112 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("3. استيراد ملف المبيعات", style = MaterialTheme.typography.titleMedium)
+                Text("2. تحديث ملفات المرجع", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Master: مقارنة ثم استبدال القائمة بعد التأكيد، مع الحفاظ على المبيعات والمتابعة والتعديلات اليدوية. Milk: استبدال أو دمج القائمة حسب اختيارك.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { salesPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = session != null && !busy) { Text("اختيار ملف Excel") }
-                    Text(salesFile?.name ?: "لم يتم اختيار ملف")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = keepMilk, onCheckedChange = { keepMilk = it; preview = null; result = null }, enabled = session != null && !busy)
-                    Text("تضمين أصناف Milk في الاستيراد")
+                    Button(onClick = { masterPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = session != null && !busy) { Text("اختيار Master") }
+                    Text(masterFile?.name ?: "لم يتم اختيار ملف")
                 }
                 Button(onClick = {
-                    val file = salesFile
                     val active = session
-                    if (file != null && active != null) scope.launch {
+                    val file = masterFile
+                    if (active != null && file != null) scope.launch {
                         busy = true
                         try {
-                            val pair = withContext(Dispatchers.IO) {
-                                val parsed = reader.readSales(file)
-                                val checked = AndroidSalesImportEngine(active).preview(parsed.rows, keepMilk)
-                                parsed to checked
+                            val compared = withContext(Dispatchers.IO) {
+                                AndroidReferenceManager(active).previewMasterWorkbook(file)
                             }
-                            parsedWorkbook = pair.first
-                            preview = pair.second
-                            result = null
-                            status = "اكتملت المعاينة. راجع الأرقام قبل تنفيذ الاستيراد."
-                        } catch (error: Exception) { status = error.message ?: "تعذرت معاينة الملف." }
-                        finally { busy = false }
+                            masterReferencePreview = compared
+                            status = "اكتملت مقارنة Master. لم يتم تغيير قاعدة البيانات بعد."
+                        } catch (error: Exception) {
+                            masterReferencePreview = null
+                            status = error.message ?: "فشلت مقارنة Master."
+                        } finally { busy = false }
                     }
-                }, enabled = session != null && salesFile != null && !busy) { Text("معاينة الملف") }
+                }, enabled = session != null && masterFile != null && !busy) { Text("مقارنة Master") }
 
-                preview?.let { p ->
-                    Text("الصفوف: ${p.sourceRows} | المقبولة: ${p.acceptedRows} | المرفوضة: ${p.rejectedRows} | Milk المستبعد: ${p.milkRowsOmitted}")
-                    p.rejectedCodes.take(8).forEach { rejected ->
-                        Text("${rejected.itemCode}: ${rejected.reason} (${rejected.rowCount})", style = MaterialTheme.typography.bodySmall)
-                    }
-                    parsedWorkbook?.warnings?.take(8)?.forEach { warning ->
-                        Text(warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
+                masterReferencePreview?.let { p ->
+                    Text("Master الحالي: ${p.currentCount} | الملف الجديد: ${p.incomingCount}")
+                    Text("إضافة: ${p.addedCodes.size} | حذف: ${p.removedCodes.size} | بدون تغيير: ${p.unchangedCount}")
+                    p.addedCodes.take(6).forEach { Text("+ $it", style = MaterialTheme.typography.bodySmall) }
+                    p.removedCodes.take(6).forEach { Text("− $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     Button(onClick = {
                         val active = session
-                        val rows = parsedWorkbook?.rows
-                        if (active != null && rows != null) scope.launch {
+                        val file = masterFile
+                        if (active != null && file != null) scope.launch {
                             busy = true
                             try {
-                                val imported = withContext(Dispatchers.IO) {
-                                    AndroidSalesImportEngine(active).import(rows, keepMilk)
+                                val committed = withContext(Dispatchers.IO) {
+                                    AndroidReferenceManager(active).replaceMasterWorkbook(file, p)
                                 }
-                                result = imported
-                                status = "تم الاستيراد المحلي بنجاح."
-                            } catch (error: Exception) { status = error.message ?: "فشل الاستيراد؛ تم التراجع عن المعاملة." }
-                            finally { busy = false }
+                                masterReferencePreview = null
+                                preview = null
+                                result = null
+                                status = "تم تحديث Master: إضافة ${committed.addedCodes}، حذف ${committed.removedCodes}، الإجمالي ${committed.totalCodes}. بيانات المبيعات والمتابعة والتعديلات اليدوية محفوظة."
+                            } catch (error: Exception) {
+                                status = error.message ?: "فشل تحديث Master؛ لم يتم اعتماد التغييرات."
+                            } finally { busy = false }
                         }
-                    }, enabled = session != null && p.acceptedRows > 0 && !busy && result == null) { Text("تأكيد الاستيراد") }
+                    }, enabled = session != null && !busy) { Text("تأكيد استبدال Master") }
                 }
-                result?.let { r ->
-                    Text("تم: ${r.insertedRows} جديد، ${r.updatedRows} تحديث، ${r.duplicateRowsMerged} تكرار مدمج.")
-                    Text("مرفوض: ${r.rejectedRows} | Milk مستبعد: ${r.milkRowsOmitted}")
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { milkPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = session != null && !busy) { Text("اختيار Milk") }
+                    Text(milkFile?.name ?: "لم يتم اختيار ملف")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = keepSavedMilk,
+                        onCheckedChange = { keepSavedMilk = it; milkReferencePreview = null },
+                        enabled = session != null && !busy
+                    )
+                    Text("الاحتفاظ بأكواد Milk المحفوظة ودمج الجديد")
+                }
+                Button(onClick = {
+                    val active = session
+                    val file = milkFile
+                    if (active != null && file != null) scope.launch {
+                        busy = true
+                        try {
+                            val compared = withContext(Dispatchers.IO) {
+                                AndroidReferenceManager(active).previewMilkWorkbook(file, keepSavedMilk)
+                            }
+                            milkReferencePreview = compared
+                            status = "اكتملت مقارنة Milk. لم يتم تغيير قاعدة البيانات بعد."
+                        } catch (error: Exception) {
+                            milkReferencePreview = null
+                            status = error.message ?: "فشلت مقارنة Milk."
+                        } finally { busy = false }
+                    }
+                }, enabled = session != null && milkFile != null && !busy) { Text("مقارنة Milk") }
+
+                milkReferencePreview?.let { p ->
+                    Text("Milk الحالي: ${p.currentCount} | في الملف: ${p.incomingCount}")
+                    Text("إضافة: ${p.addedCodes.size} | حذف: ${p.removedCodes.size} | مشترك: ${p.unchangedCount}")
+                    Button(onClick = {
+                        val active = session
+                        val file = milkFile
+                        if (active != null && file != null) scope.launch {
+                            busy = true
+                            try {
+                                val committed = withContext(Dispatchers.IO) {
+                                    AndroidReferenceManager(active).refreshMilkWorkbook(file, p)
+                                }
+                                milkReferencePreview = null
+                                preview = null
+                                result = null
+                                status = "تم تحديث Milk: الإجمالي ${committed.totalCodes}. ${if (p.preserveExisting) "تم الدمج مع القائمة المحفوظة." else "تم استبدال القائمة السابقة."}"
+                            } catch (error: Exception) {
+                                status = error.message ?: "فشل تحديث Milk؛ لم يتم اعتماد التغييرات."
+                            } finally { busy = false }
+                        }
+                    }, enabled = session != null && !busy) {
+                        Text(if (p.preserveExisting) "تأكيد دمج Milk" else "تأكيد استبدال Milk")
+                    }
                 }
             }
         }
