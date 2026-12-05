@@ -12,7 +12,8 @@ object PortableSchemaContract {
     const val SNAPSHOT_FORMAT_VERSION = "1"
     const val BUSINESS_RULE_CONTRACT_VERSION = "1.0.0"
     const val LEGACY_SQLITE_USER_VERSION = 0
-    const val CURRENT_ANDROID_SCHEMA_VERSION = 1
+    // Reserved for a future reviewed Android write schema; not accepted by the inspector yet.
+    const val RESERVED_NEXT_ANDROID_SCHEMA_VERSION = 1
 
     data class TableContract(val name: String, val requiredColumns: Set<String>)
 
