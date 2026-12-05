@@ -359,6 +359,10 @@ public sealed class BranchCloudSnapshotService(Database database)
             cmd.Parameters.AddWithValue("$branch",branch);
             foreach(var sql in new[]{
               "DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM PurchaseLines WHERE Branch=$branch COLLATE NOCASE);",
+              // A previous restore or manual cleanup may have left orphaned overrides.
+              // Remove keys supplied by this branch snapshot before inserting its overrides;
+              // PurchaseLineKey is globally branch-scoped, so other branches remain untouched.
+              "DELETE FROM PurchaseLineOverrides WHERE PurchaseLineKey IN (SELECT PurchaseLineKey FROM cloud_snapshot.PurchaseLineOverrides);",
               "DELETE FROM FollowUp WHERE Branch=$branch COLLATE NOCASE;",
               "DELETE FROM LegacyFollowUpRows WHERE Branch=$branch COLLATE NOCASE;",
               "DELETE FROM SavedPrescriptions WHERE Branch=$branch COLLATE NOCASE;",
