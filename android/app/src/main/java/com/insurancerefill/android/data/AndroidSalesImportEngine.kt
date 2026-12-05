@@ -119,9 +119,10 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 }
             }
 
+            val affectedInvoices = merged.mapTo(linkedSetOf()) { it.invoiceKey }
             merged.map { it.invoiceKey }.distinct().forEach { recalculateInvoice(db, it, now) }
-            updateAutomaticCompletion(db)
-            updateFollowUpAutoStatuses(db)
+            affectedInvoices += updateAutomaticCompletion(db, merged)
+            updateFollowUpAutoStatuses(db, affectedInvoices)
 
             val log = ContentValues().apply {
                 put("StartedAt", now)
@@ -298,33 +299,56 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         }
     }
 
-    private fun updateAutomaticCompletion(db: SQLiteDatabase) {
-        db.execSQL(
-            """UPDATE PurchaseLines AS old SET AutoStatus='Complete'
-               WHERE old.Branch = ? COLLATE NOCASE AND EXISTS(
-                 SELECT 1 FROM PurchaseLines AS newer
-                 WHERE newer.MembershipId=old.MembershipId
-                   AND newer.Branch=old.Branch COLLATE NOCASE
-                   AND newer.ItemCode=old.ItemCode
-                   AND newer.FullTrxTime>old.FullTrxTime
-               );""",
-            arrayOf(session.branch)
-        )
+    /**
+     * Re-evaluate only item identities touched by this upload. A newer sale
+     * completes older lines for the same member/branch/item; unrelated lines
+     * are not scanned or rewritten during every import.
+     */
+    private fun updateAutomaticCompletion(
+        db: SQLiteDatabase,
+        importedLines: List<PreparedLine>
+    ): Set<String> {
+        val affectedInvoices = linkedSetOf<String>()
+        val groups = importedLines.groupBy { it.row.membershipId.trim() to it.itemCode }
+        groups.forEach { (identity, lines) ->
+            val membershipId = identity.first
+            val itemCode = identity.second
+            val newestFullTime = lines.maxOf { it.fullTrxTime }
+            db.rawQuery(
+                """SELECT DISTINCT InvoiceKey FROM PurchaseLines
+                   WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
+                     AND FullTrxTime<? AND InvoiceKey<>''""",
+                arrayOf(session.branch, membershipId, itemCode, newestFullTime)
+            ).use { cursor ->
+                while (cursor.moveToNext()) affectedInvoices += cursor.getString(0)
+            }
+            db.execSQL(
+                """UPDATE PurchaseLines SET AutoStatus='Complete'
+                   WHERE Branch=? COLLATE NOCASE AND MembershipId=? AND ItemCode=?
+                     AND FullTrxTime<?""",
+                arrayOf(session.branch, membershipId, itemCode, newestFullTime)
+            )
+        }
+        return affectedInvoices
     }
 
-    private fun updateFollowUpAutoStatuses(db: SQLiteDatabase) {
-        db.execSQL(
-            """UPDATE FollowUp SET AutoStatus=CASE WHEN NOT EXISTS(
-                 SELECT 1 FROM PurchaseLines p
-                 WHERE p.InvoiceKey=FollowUp.InvoiceKey
-                   AND p.Branch=FollowUp.Branch COLLATE NOCASE
-                   AND p.AutoStatus!='Complete'
-               ) THEN 'Complete' ELSE 'Incomplete' END
-               WHERE Branch = ? COLLATE NOCASE
-                 AND EXISTS(SELECT 1 FROM PurchaseLines p
-                            WHERE p.InvoiceKey=FollowUp.InvoiceKey AND p.Branch=FollowUp.Branch COLLATE NOCASE);""",
-            arrayOf(session.branch)
-        )
+    /** Recompute only invoice cards touched by this import or its auto-completion effects. */
+    private fun updateFollowUpAutoStatuses(db: SQLiteDatabase, invoiceKeys: Set<String>) {
+        invoiceKeys.forEach { invoiceKey ->
+            db.execSQL(
+                """UPDATE FollowUp SET AutoStatus=CASE WHEN NOT EXISTS(
+                     SELECT 1 FROM PurchaseLines p
+                     WHERE p.InvoiceKey=FollowUp.InvoiceKey
+                       AND p.Branch=FollowUp.Branch COLLATE NOCASE
+                       AND p.AutoStatus!='Complete'
+                   ) THEN 'Complete' ELSE 'Incomplete' END
+                   WHERE InvoiceKey=? AND Branch=? COLLATE NOCASE
+                     AND EXISTS(SELECT 1 FROM PurchaseLines p
+                                WHERE p.InvoiceKey=FollowUp.InvoiceKey
+                                  AND p.Branch=FollowUp.Branch COLLATE NOCASE)""",
+                arrayOf(invoiceKey, session.branch)
+            )
+        }
     }
 
     private fun verifySessionBranch(db: SQLiteDatabase) {
