@@ -17,9 +17,19 @@ import java.util.zip.ZipFile
  * Formula cells use their cached values; formulas are never recalculated.
  */
 class XlsxWorkbookReader {
+    companion object {
+        private const val MAX_COMPRESSED_BYTES = 64L * 1024 * 1024
+        private const val MAX_EXPANDED_BYTES = 128L * 1024 * 1024
+        private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+        private const val MAX_ZIP_ENTRIES = 2048
+        private const val MAX_XML_NODES = 1_000_000
+        private const val MAX_XML_DEPTH = 128
+    }
+
     fun readSales(file: File): WorkbookReadResult {
         require(file.isFile && file.length() > 0) { "ملف Excel غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
+            validateArchive(file, zip)
             val shared = readSharedStrings(zip)
             val numberFormats = readNumberFormats(zip)
             val sheetPath = firstSheetPath(zip)
@@ -95,6 +105,7 @@ class XlsxWorkbookReader {
     fun readReferenceCodes(file: File): List<String> {
         require(file.isFile && file.length() > 0) { "ملف المرجع غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
+            validateArchive(file, zip)
             val shared = readSharedStrings(zip)
             val numberFormats = readNumberFormats(zip)
             val rows = readSheet(zip, firstSheetPath(zip), shared, numberFormats)
@@ -107,6 +118,28 @@ class XlsxWorkbookReader {
                 if (code.isBlank() || code in headerNames) null else code
             }.distinct().also {
                 require(it.isNotEmpty()) { "لم يتم العثور على أكواد في العمود A." }
+            }
+        }
+    }
+
+    private fun validateArchive(file: File, zip: ZipFile) {
+        require(file.length() <= MAX_COMPRESSED_BYTES) {
+            "ملف Excel أكبر من الحد المسموح به (64 MB)."
+        }
+        var entries = 0
+        var expandedBytes = 0L
+        val enumeration = zip.entries()
+        while (enumeration.hasMoreElements()) {
+            val entry = enumeration.nextElement()
+            entries++
+            require(entries <= MAX_ZIP_ENTRIES) { "ملف Excel يحتوي على عدد غير طبيعي من المكونات." }
+            val size = entry.size
+            require(size >= 0L && size <= MAX_ENTRY_BYTES) {
+                "أحد مكونات ملف Excel يتجاوز الحد الآمن للحجم."
+            }
+            expandedBytes += size
+            require(expandedBytes <= MAX_EXPANDED_BYTES) {
+                "الحجم الداخلي المضغوط لملف Excel يتجاوز الحد الآمن."
             }
         }
     }
@@ -208,12 +241,19 @@ class XlsxWorkbookReader {
     private fun parseXml(input: InputStream): Node {
         input.use {
             val parser = XmlPullParserFactory.newInstance().newPullParser()
+            runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
             parser.setInput(it, "UTF-8")
             val stack = ArrayDeque<MutableNode>()
             var root: Node? = null
             var event = parser.eventType
+            var nodeCount = 0
             while (event != XmlPullParser.END_DOCUMENT) {
                 when (event) {
+                    XmlPullParser.START_TAG -> {
+                        nodeCount++
+                        require(nodeCount <= MAX_XML_NODES && stack.size < MAX_XML_DEPTH) {
+                            "ملف Excel يحتوي على بنية XML أكبر من الحد الآمن."
+                        }
                     XmlPullParser.START_TAG -> {
                         val attrs = (0 until parser.attributeCount).associate { i ->
                             val prefix = parser.getAttributePrefix(i)
