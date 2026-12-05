@@ -27,6 +27,19 @@ class DesktopSnapshotInspectorRobolectricTest {
     }
 
     @Test
+    fun acceptsDesktopGeneratedSnapshotWithBranchScopedMedicalDocumentsReadOnly() {
+        val file = copyFixture("desktop-2.0.7-medical-clean.db")
+        val before = sha256(file)
+
+        val result = DesktopSnapshotInspector().inspect(file, "P0661")
+
+        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertTrue(result.canRead)
+        assertFalse(result.canWrite)
+        assertEquals(before, sha256(file))
+    }
+
+    @Test
     fun rejectsTamperedDesktopSnapshotContainingAnotherBranchesMedicalDocument() {
         val file = copyFixture("desktop-2.0.7-medical-leak.db")
 
