@@ -124,6 +124,21 @@ class DesktopSnapshotInspectorTest {
     }
 
     @Test
+    fun acceptsDesktopGeneratedSnapshotWithBranchScopedMedicalDocumentsReadOnly() {
+        val input = InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-medical-clean.db")
+        val file = File(context.cacheDir, "desktop-medical-clean-${System.nanoTime()}.db")
+        input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
+
+        val before = sha256(file)
+        val result = DesktopSnapshotInspector().inspect(file, branch)
+
+        assertEquals(SnapshotCompatibility.COMPATIBLE_READ_ONLY, result.compatibility)
+        assertTrue(result.canRead)
+        assertFalse(result.canWrite)
+        assertEquals(before, sha256(file))
+    }
+
+    @Test
     fun rejectsDesktopGeneratedSnapshotWithCrossBranchMedicalDocuments() {
         val input = requireNotNull(InstrumentationRegistry.getInstrumentation().context.assets.open("desktop-2.0.7-medical-leak.db")) { "Desktop-generated medical-leak fixture is missing from the test classpath." }
         val file = File(context.cacheDir, "desktop-medical-leak-${System.nanoTime()}.db")
