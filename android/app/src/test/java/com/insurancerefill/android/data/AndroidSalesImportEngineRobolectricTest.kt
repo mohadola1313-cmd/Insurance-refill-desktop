@@ -58,6 +58,15 @@ class AndroidSalesImportEngineRobolectricTest {
                    VALUES('old-line','old-invoice','MEM-1','2026-11-01 10:00:00','P0661','ABC001',1,'2026-11-01','10:00:00','Incomplete')"""
             )
             db.execSQL("INSERT INTO PurchaseLineOverrides(PurchaseLineKey,ModifiedStatus,ModifiedDueDate,UpdatedAt,UpdatedBy) VALUES('old-line','Incomplete','2027-01-01','yesterday','operator')")
+            db.execSQL(
+                """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
+                   VALUES('unrelated-old','unrelated-invoice-old','OTHER-MEMBER','2026-10-01 10:00:00','P0661','UNRELATED',1,'','','Incomplete')"""
+            )
+            db.execSQL(
+                """INSERT INTO PurchaseLines(PurchaseLineKey,InvoiceKey,MembershipId,FullTrxTime,Branch,ItemCode,Quantity,TrxDate,TrxTime,AutoStatus)
+                   VALUES('unrelated-new','unrelated-invoice-new','OTHER-MEMBER','2026-11-01 10:00:00','P0661','UNRELATED',1,'','','Incomplete')"""
+            )
+            db.execSQL("INSERT INTO FollowUp(FollowUpKey,InvoiceKey,Branch,AutoStatus) VALUES('unrelated-invoice-old','unrelated-invoice-old','P0661','Incomplete')")
             val rows = listOf(
                 sale("ABC001", "2", "10"),
                 sale("ABC001", "3", "15")
