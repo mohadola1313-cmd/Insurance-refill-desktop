@@ -8,7 +8,7 @@ import org.junit.Test
 class PortableSchemaContractTest {
     @Test
     fun desktopBaselineIsExplicitlyPinned() {
-        assertEquals("2.0.7", PortableSchemaContract.DESKTOP_VERSION)
+        assertEquals("2.0.8", PortableSchemaContract.DESKTOP_VERSION)
         assertEquals("1", PortableSchemaContract.SNAPSHOT_FORMAT_VERSION)
         assertEquals("1.0.0", PortableSchemaContract.BUSINESS_RULE_CONTRACT_VERSION)
         assertEquals(0, PortableSchemaContract.LEGACY_SQLITE_USER_VERSION)
