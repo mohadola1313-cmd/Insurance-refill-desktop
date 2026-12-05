@@ -35,7 +35,7 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 ## Implemented checkpoint
 
 - `BranchDatabaseRepository` validates the source snapshot, hashes it, copies it into the app-private database directory through a temporary file, rechecks compatibility and hash, then atomically promotes the copy.
-- Existing branch database files are not silently replaced.
+- Existing branch database files are not silently replaced. Orphan `-wal`/`-shm` sidecars without a main database also block bootstrap so stale SQLite journal data cannot be attached to a new snapshot.
 - `BranchDatabaseSession` provides branch-filtered counts and a transactional purchase-line upsert.
 - The upsert rejects cross-branch writes and preserves related override rows by avoiding `INSERT OR REPLACE`.
 - Robolectric tests cover source immutability, local copy creation, idempotent upsert, cross-branch write rejection, wrong-branch snapshot rejection and no-overwrite behavior.
@@ -50,7 +50,7 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 - Desktop 2.0.8-compatible Milk workflow: preview first, then either merge with the saved list (default) or replace it. Milk remains an independent classification list and does not require codes to exist in Master.
 - Reference previews are bound to the exact incoming code set and current stored set. Commit rejects a changed workbook or a changed database reference list instead of applying a stale comparison.
 - Import preview with accepted/rejected/milk-omitted counts and grouped rejection reasons.
-- Native XLSX parsing handles nested OOXML shared/inline strings and custom numeric zero masks, preserving leading-zero item codes (including numeric cells formatted as `00000`).
+- Native XLSX parsing handles nested OOXML shared/inline strings and custom numeric zero masks, preserving leading-zero item codes (including numeric cells formatted as `00000`). ZIP entry count/expanded-size limits and XML node/depth limits protect the parser from oversized or pathological workbooks.
 - Reference comparisons normalize legacy whitespace/case variants. Master replacement rewrites the normalized incoming list as Desktop 2.0.8 does; Milk merge retains old codes by default and Milk replacement removes codes absent from the new file. Reference changes never delete sales, Follow Up or manual overrides.
 - Transactional sales import with Desktop-compatible purchase-line and invoice keys, same-key duplicate quantity/value merge, branch restriction, newer-upload requirement, invoice-level recalculation, milk/non-milk due-date rules, upload-time automatic completion, and import history.
 - Automatic completion is scoped to member/item identities touched by the upload; unrelated purchase lines and invoice statuses are not rewritten. Existing rows already marked Complete are not updated again.
