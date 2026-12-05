@@ -23,7 +23,7 @@ class AndroidReferenceManagerRobolectricTest {
         db.execSQL("CREATE TABLE MilkCodes(Code TEXT PRIMARY KEY,Description TEXT,UpdatedAt TEXT NOT NULL)")
         db.execSQL("CREATE TABLE MasterRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT,SourceFile TEXT,AddedCount INTEGER,RemovedCount INTEGER,TotalCodes INTEGER)")
         db.execSQL("CREATE TABLE MilkRefreshRuns(Id INTEGER PRIMARY KEY AUTOINCREMENT,RefreshedAt TEXT,SourceFile TEXT,TotalCodes INTEGER)")
-        db.execSQL("INSERT INTO MasterCodes VALUES('OLD001','Keep old description','before')")
+        db.execSQL("INSERT INTO MasterCodes VALUES('old 001','Keep old description','before')")
         val session = BranchDatabaseSession(db, dbFile, "P0661")
         session.use {
             val file = referenceWorkbook(listOf("Code", "00123", "NEW456"))
