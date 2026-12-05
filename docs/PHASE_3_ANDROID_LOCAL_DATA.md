@@ -1,8 +1,8 @@
 # Phase 3 — Android Local SQLite Repository and Import Engine
 
-Status: IN PROGRESS — repository foundation committed; import engine and full business-rule parity remain open.
+Status: IN PROGRESS — native XLSX reader, incremental reference refresh, transactional import engine and parity tests are implemented; CI validation and remaining hardening are in progress.
 Branch: `feature/android-native-foundation`
-Desktop compatibility baseline: 2.0.7 / snapshot format 1 / business-rule contract 1.0.0.
+Desktop compatibility baseline: 2.0.8 / snapshot format 1 / business-rule contract 1.0.0. The 2.0.8 cloud-restore override-collision fix does not alter the SQLite schema; Database.cs is byte-identical between the Desktop experimental branch and the 2.0.8 fix branch.
 
 ## Scope
 
@@ -16,7 +16,7 @@ Phase 3 implements the native Android local-data layer and the sales import engi
 4. A local database session is permanently bound to one normalized branch ID.
 5. Every write is transactional and checks branch ownership and snapshot metadata.
 6. Purchase-line updates must not use SQLite `REPLACE`, because its delete-and-insert semantics can orphan or lose related override data. The repository uses UPDATE-then-INSERT within a transaction.
-7. The Desktop 2.0.7 schema remains unchanged. No migration is registered and `PRAGMA user_version` remains 0 until a separately reviewed schema migration is implemented.
+7. The Desktop 2.0.8 schema remains unchanged. No migration is registered and `PRAGMA user_version` remains 0 until a separately reviewed schema migration is implemented.
 8. No live customer database or production branch is used by CI; tests use synthetic Desktop-generated fixtures only.
 
 ## Implemented checkpoint
