@@ -4,76 +4,51 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
 import java.math.BigDecimal
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.math.RoundingMode
 import java.time.Instant
+import java.time.format.DateTimeFormatter
 
 class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
     fun preview(rows: List<IncomingSaleRow>, keepMilk: Boolean): ImportPreview {
-        require(rows.isNotEmpty()) { "لا توجد صفوف صالحة للمعاينة." }
-        val db = session.database
-        val master = readCodes(db, "MasterCodes")
-        val milk = readCodes(db, "MilkCodes")
-        check(master.isNotEmpty()) { "ملف Master غير محمّل." }
-        check(milk.isNotEmpty()) { "قائمة Milk غير محمّلة." }
-        val rejected = linkedMapOf<String, MutableList<String>>()
-        var accepted = 0
-        var omittedMilk = 0
-        rows.forEach { row ->
-            val code = CodeNormalizer.normalize(row.itemCode)
-            val reason = when {
-                !row.branch.trim().equals(session.branch, true) -> "العملية تخص فرعًا آخر"
-                code.isBlank() -> "كود الصنف فارغ"
-                row.membershipId.isBlank() -> "Membership ID مفقود"
-                !master.contains(code) && !milk.contains(code) -> "الكود غير موجود في Master أو Milk"
-                milk.contains(code) && !keepMilk -> null
-                else -> ""
+        require(rows.isNotEmpty()) { "لا توجد صفوف مبيعات للمعاينة." }
+        val (master, milk) = readReferenceSets(session.database)
+        require(master.isNotEmpty()) { "ملف Master غير محمّل." }
+        require(milk.isNotEmpty()) { "قائمة Milk غير محمّلة." }
+        val classified = classify(rows, master, milk, keepMilk)
+        return ImportPreview(
+            sourceRows = rows.size,
+            acceptedRows = classified.accepted.size,
+            rejectedRows = classified.rejected.values.sumOf { it.count },
+            milkRowsOmitted = classified.milkOmitted,
+            rejectedCodes = classified.rejected.map { (code, rejection) ->
+                RejectedImportRow(code, rejection.description, rejection.count, rejection.reason)
             }
-            when {
-                reason == null -> omittedMilk++
-                reason.isNotEmpty() -> rejected.getOrPut(code.ifBlank { "[EMPTY CODE]" }) { mutableListOf() }.add(reason)
-                else -> {
-                    try {
-                        RefillRules.fullTrxTime(row.trxDate, row.trxTime)
-                        accepted++
-                    } catch (_: Exception) {
-                        rejected.getOrPut("[INVALID DATE/TIME]") { mutableListOf() }.add("تاريخ أو وقت غير صالح")
-                    }
-                }
-            }
-        }
-        val groups = rejected.map { (code, reasons) ->
-            RejectedImportRow(code, "", reasons.size, reasons.first())
-        }
-        return ImportPreview(rows.size, accepted, groups.sumOf { it.rowCount }, omittedMilk, groups)
+        )
     }
 
     fun import(rows: List<IncomingSaleRow>, keepMilk: Boolean): ImportResult {
-        val preview = preview(rows, keepMilk)
-        check(preview.acceptedRows > 0) { "لا توجد صفوف مقبولة للاستيراد." }
+        require(rows.isNotEmpty()) { "لا توجد صفوف مبيعات للاستيراد." }
         val db = session.database
-        val accepted = mutableListOf<PreparedLine>()
-        val master = readCodes(db, "MasterCodes")
-        val milk = readCodes(db, "MilkCodes")
-        rows.forEach { row ->
+        val (master, milk) = readReferenceSets(db)
+        check(master.isNotEmpty()) { "ملف Master غير محمّل." }
+        check(milk.isNotEmpty()) { "قائمة Milk غير محمّلة." }
+        val classified = classify(rows, master, milk, keepMilk)
+        check(classified.accepted.isNotEmpty()) { "لا توجد صفوف مقبولة للاستيراد." }
+
+        val prepared = classified.accepted.map { row ->
             val code = CodeNormalizer.normalize(row.itemCode)
-            if (row.branch.trim().equals(session.branch, true) &&
-                row.membershipId.isNotBlank() && code.isNotBlank() &&
-                (master.contains(code) || milk.contains(code)) && (keepMilk || !milk.contains(code))
-            ) {
-                try {
-                    val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
-                    accepted += PreparedLine(
-                        RefillRules.purchaseLineKey(row.membershipId, fullTime, session.branch, code),
-                        RefillRules.invoiceKey(row.membershipId, fullTime, session.branch),
-                        row, fullTime, code, milk.contains(code)
-                    )
-                } catch (_: Exception) {
-                    // Invalid date/time rows were already counted as rejected by preview().
-                }
-            }
+            val fullTime = RefillRules.fullTrxTime(row.trxDate, row.trxTime)
+            val branch = session.branch
+            PreparedLine(
+                purchaseLineKey = RefillRules.purchaseLineKey(row.membershipId, fullTime, branch, code),
+                invoiceKey = RefillRules.invoiceKey(row.membershipId, fullTime, branch),
+                row = row,
+                fullTrxTime = fullTime,
+                itemCode = code,
+                isMilk = milk.contains(code)
+            )
         }
-        val merged = accepted.groupBy { it.purchaseLineKey }.map { (_, sameKey) ->
+        val merged = prepared.groupBy { it.purchaseLineKey }.map { (_, sameKey) ->
             val first = sameKey.first()
             first.copy(
                 row = first.row.copy(
@@ -82,14 +57,17 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 )
             )
         }
-        val latestIncoming = accepted.maxOfOrNull { RefillRules.parseDate(it.row.trxDate) }
+
+        val latestIncoming = prepared.maxOfOrNull { RefillRules.parseDate(it.row.trxDate) }
         val latestStored = db.rawQuery(
-            "SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE",
+            "SELECT MAX(TrxDate) FROM PurchaseLines WHERE Branch = ? COLLATE NOCASE AND TrxDate <> '';",
             arrayOf(session.branch)
-        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
         if (latestStored != null && latestIncoming != null) {
             check(latestIncoming.isAfter(RefillRules.parseDate(latestStored))) {
-                "تم رفض الملف: أحدث تاريخ محفوظ هو $latestStored، وأحدث تاريخ في الملف ليس أحدث منه."
+                "تم رفض الملف: أحدث تاريخ محفوظ هو $latestStored، ويجب أن يحتوي الملف على تاريخ أحدث منه."
             }
         }
 
@@ -141,30 +119,78 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 }
             }
 
-            val affectedInvoices = merged.map { it.invoiceKey }.distinct()
-            affectedInvoices.forEach { recalculateInvoice(db, it, now) }
+            merged.map { it.invoiceKey }.distinct().forEach { recalculateInvoice(db, it, now) }
             updateAutomaticCompletion(db)
             updateFollowUpAutoStatuses(db)
 
             val log = ContentValues().apply {
                 put("StartedAt", now)
                 put("SourceFiles", rows.map { it.sourceFile }.distinct().joinToString(" | "))
-                put("AcceptedRows", accepted.size)
-                put("RejectedRows", preview.rejectedRows)
+                put("AcceptedRows", classified.accepted.size)
+                put("RejectedRows", classified.rejected.values.sumOf { it.count })
                 put("InsertedRows", inserted)
                 put("UpdatedRows", updated)
-                put("DuplicateRowsMerged", accepted.size - merged.size)
-                put("MilkRowsOmitted", preview.milkRowsOmitted)
+                put("DuplicateRowsMerged", prepared.size - merged.size)
+                put("MilkRowsOmitted", classified.milkOmitted)
             }
             db.insertOrThrow("ImportRuns", null, log)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+
         return ImportResult(
-            rows.size, accepted.size, inserted, updated, accepted.size - merged.size,
-            preview.rejectedRows, preview.milkRowsOmitted, preview.rejectedCodes, now
+            sourceRows = rows.size,
+            acceptedRows = classified.accepted.size,
+            insertedRows = inserted,
+            updatedRows = updated,
+            duplicateRowsMerged = prepared.size - merged.size,
+            rejectedRows = classified.rejected.values.sumOf { it.count },
+            milkRowsOmitted = classified.milkOmitted,
+            rejectedCodes = classified.rejected.map { (code, rejection) ->
+                RejectedImportRow(code, rejection.description, rejection.count, rejection.reason)
+            },
+            importedAt = now
         )
+    }
+
+    private fun classify(
+        rows: List<IncomingSaleRow>,
+        master: Set<String>,
+        milk: Set<String>,
+        keepMilk: Boolean
+    ): ClassifiedRows {
+        val accepted = mutableListOf<IncomingSaleRow>()
+        val rejected = linkedMapOf<String, Rejection>()
+        var milkOmitted = 0
+
+        fun reject(key: String, description: String, reason: String) {
+            val previous = rejected[key]
+            rejected[key] = if (previous == null) Rejection(description, 1, reason)
+            else previous.copy(count = previous.count + 1)
+        }
+
+        rows.forEach { row ->
+            val code = CodeNormalizer.normalize(row.itemCode)
+            when {
+                !row.branch.trim().equals(session.branch, true) ->
+                    reject("[BRANCH MISMATCH]", "Rows outside assigned branch ${session.branch}", "العملية تخص فرعًا آخر")
+                code.isBlank() ->
+                    reject("[EMPTY CODE]", "Missing item code", "كود الصنف فارغ")
+                !master.contains(code) && !milk.contains(code) ->
+                    reject(code, row.description, "الكود غير موجود في Master أو Milk")
+                milk.contains(code) && !keepMilk -> milkOmitted++
+                row.membershipId.isBlank() || row.branch.isBlank() ||
+                    row.trxDate.isBlank() || row.trxTime.isBlank() ->
+                    reject("[INVALID IDENTITY]", "Missing transaction identity", "بيانات العضوية أو الفرع أو التاريخ والوقت ناقصة")
+                else -> {
+                    val validTime = runCatching { RefillRules.fullTrxTime(row.trxDate, row.trxTime) }.isSuccess
+                    if (validTime) accepted += row.copy(itemCode = code)
+                    else reject("[INVALID IDENTITY]", "Invalid transaction date/time", "التاريخ أو الوقت غير صالح")
+                }
+            }
+        }
+        return ClassifiedRows(accepted, rejected, milkOmitted)
     }
 
     private fun payloadJson(line: PreparedLine): String = JSONObject()
@@ -192,23 +218,33 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
     private fun recalculateInvoice(db: SQLiteDatabase, invoiceKey: String, now: String) {
         val lines = mutableListOf<InvoiceLine>()
         db.rawQuery(
-            "SELECT PurchaseLineKey, TrxDate, Quantity, PreNetValue, IsMilk, LoyaltyPhone FROM PurchaseLines WHERE InvoiceKey = ? AND Branch = ? COLLATE NOCASE",
+            """SELECT PurchaseLineKey, TrxDate, Quantity, PreNetValue, IsMilk, LoyaltyPhone
+               FROM PurchaseLines WHERE InvoiceKey = ? AND Branch = ? COLLATE NOCASE""",
             arrayOf(invoiceKey, session.branch)
         ).use { cursor ->
             while (cursor.moveToNext()) lines += InvoiceLine(
-                cursor.getString(0), cursor.getString(1), BigDecimal.valueOf(cursor.getDouble(2)),
-                BigDecimal.valueOf(cursor.getDouble(3)), cursor.getInt(4) != 0,
+                cursor.getString(0), cursor.getString(1),
+                BigDecimal.valueOf(cursor.getDouble(2)),
+                BigDecimal.valueOf(cursor.getDouble(3)),
+                cursor.getInt(4) != 0,
                 if (cursor.isNull(5)) "" else cursor.getString(5)
             )
         }
         if (lines.isEmpty()) return
+
         val totalQuantity = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
-        val average = totalQuantity.divide(BigDecimal(lines.size), 8, java.math.RoundingMode.HALF_UP)
+        val average = totalQuantity.divide(BigDecimal(lines.size), 8, RoundingMode.HALF_UP)
         val totalNet = lines.fold(BigDecimal.ZERO) { sum, line -> sum + line.net }
         val hasMilk = lines.any { it.isMilk }
         val milkQuantity = lines.filter { it.isMilk }.fold(BigDecimal.ZERO) { sum, line -> sum + line.quantity }
-        val dueDate = if (lines.all { it.phone.isBlank() }) "" else
-            RefillRules.dueDate(RefillRules.parseDate(lines.first().date), hasMilk, milkQuantity, average).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val dueDate = if (lines.all { it.phone.isBlank() }) "" else {
+            RefillRules.dueDate(
+                RefillRules.parseDate(lines.first().date),
+                hasMilk,
+                milkQuantity,
+                average
+            ).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        }
 
         lines.forEach { line ->
             val values = ContentValues().apply {
@@ -217,18 +253,26 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                 put("CalculatedDueDate", dueDate)
                 put("UpdatedAt", now)
             }
-            db.update("PurchaseLines", values, "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE", arrayOf(line.key, session.branch))
+            check(db.update(
+                "PurchaseLines", values,
+                "PurchaseLineKey = ? AND Branch = ? COLLATE NOCASE",
+                arrayOf(line.key, session.branch)
+            ) == 1) { "تعذر تحديث ملخص الفاتورة." }
         }
 
-        // Update only system-owned identity fields. Existing Action, Notes, ModifiedStatus,
-        // ModifiedDueDate, Updated and UpdatedBy are deliberately preserved.
-        val existing = db.rawQuery("SELECT 1 FROM FollowUp WHERE FollowUpKey = ?", arrayOf(invoiceKey)).use { it.moveToFirst() }
+        // Only system-owned identity and AutoStatus are changed. User-owned fields
+        // (Action, Notes, ModifiedStatus, ModifiedDueDate, Updated, UpdatedBy) remain intact.
         val first = db.rawQuery(
-            "SELECT Branch, LoyaltyPhone, MembershipId, TrxDate, TrxTime, LoyaltyName FROM PurchaseLines WHERE InvoiceKey = ? AND Branch = ? COLLATE NOCASE ORDER BY CASE WHEN LoyaltyPhone <> '' THEN 0 ELSE 1 END LIMIT 1",
+            """SELECT Branch, LoyaltyPhone, MembershipId, TrxDate, TrxTime, LoyaltyName
+               FROM PurchaseLines WHERE InvoiceKey = ? AND Branch = ? COLLATE NOCASE
+               ORDER BY CASE WHEN LoyaltyPhone <> '' THEN 0 ELSE 1 END LIMIT 1""",
             arrayOf(invoiceKey, session.branch)
         ).use { cursor ->
             check(cursor.moveToFirst())
-            arrayOf(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4), cursor.getString(5))
+            arrayOf(
+                cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                cursor.getString(3), cursor.getString(4), cursor.getString(5)
+            )
         }
         val values = ContentValues().apply {
             put("FollowUpKey", invoiceKey)
@@ -241,8 +285,17 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
             put("LoyaltyName", first[5])
             put("AutoStatus", "Incomplete")
         }
-        if (existing) db.update("FollowUp", values, "FollowUpKey = ?", arrayOf(invoiceKey))
-        else db.insertOrThrow("FollowUp", null, values)
+        val existing = db.rawQuery(
+            "SELECT 1 FROM FollowUp WHERE FollowUpKey = ?",
+            arrayOf(invoiceKey)
+        ).use { it.moveToFirst() }
+        if (existing) {
+            check(db.update("FollowUp", values, "FollowUpKey = ?", arrayOf(invoiceKey)) == 1) {
+                "تعذر تحديث بيانات المتابعة."
+            }
+        } else {
+            db.insertOrThrow("FollowUp", null, values)
+        }
     }
 
     private fun updateAutomaticCompletion(db: SQLiteDatabase) {
@@ -268,7 +321,8 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
                    AND p.AutoStatus!='Complete'
                ) THEN 'Complete' ELSE 'Incomplete' END
                WHERE Branch = ? COLLATE NOCASE
-                 AND EXISTS(SELECT 1 FROM PurchaseLines p WHERE p.InvoiceKey=FollowUp.InvoiceKey AND p.Branch=FollowUp.Branch COLLATE NOCASE);""",
+                 AND EXISTS(SELECT 1 FROM PurchaseLines p
+                            WHERE p.InvoiceKey=FollowUp.InvoiceKey AND p.Branch=FollowUp.Branch COLLATE NOCASE);""",
             arrayOf(session.branch)
         )
     }
@@ -281,17 +335,33 @@ class AndroidSalesImportEngine(private val session: BranchDatabaseSession) {
         check(branch.equals(session.branch, true)) { "تم رفض الكتابة بسبب اختلاف الفرع." }
     }
 
-    private fun readCodes(db: SQLiteDatabase, table: String): Set<String> =
-        db.rawQuery("SELECT Code FROM $table", null).use { cursor ->
+    private fun readReferenceSets(db: SQLiteDatabase): Pair<Set<String>, Set<String>> {
+        fun read(table: String) = db.rawQuery("SELECT Code FROM $table", null).use { cursor ->
             buildSet { while (cursor.moveToNext()) add(CodeNormalizer.normalize(cursor.getString(0))) }
         }
+        return read("MasterCodes") to read("MilkCodes")
+    }
 
     private data class PreparedLine(
-        val purchaseLineKey: String, val invoiceKey: String, val row: IncomingSaleRow,
-        val fullTrxTime: String, val itemCode: String, val isMilk: Boolean
+        val purchaseLineKey: String,
+        val invoiceKey: String,
+        val row: IncomingSaleRow,
+        val fullTrxTime: String,
+        val itemCode: String,
+        val isMilk: Boolean
     )
     private data class InvoiceLine(
-        val key: String, val date: String, val quantity: BigDecimal, val net: BigDecimal,
-        val isMilk: Boolean, val phone: String
+        val key: String,
+        val date: String,
+        val quantity: BigDecimal,
+        val net: BigDecimal,
+        val isMilk: Boolean,
+        val phone: String
+    )
+    private data class Rejection(val description: String, val count: Int, val reason: String)
+    private data class ClassifiedRows(
+        val accepted: List<IncomingSaleRow>,
+        val rejected: Map<String, Rejection>,
+        val milkOmitted: Int
     )
 }
