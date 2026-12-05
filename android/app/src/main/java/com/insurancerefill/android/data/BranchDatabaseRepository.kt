@@ -190,6 +190,10 @@ class BranchDatabaseSession internal constructor(
                 put("UpdatedAt", line.updatedAt)
                 put("AutoStatus", line.autoStatus)
             }
+            // AutoStatus is upload-generated state. Re-upserting an existing
+            // line must not reset a completed refill to the default Incomplete.
+            val requestedAutoStatus = line.autoStatus
+            values.remove("AutoStatus")
             val updated = database.update(
                 "PurchaseLines",
                 values,
@@ -197,6 +201,7 @@ class BranchDatabaseSession internal constructor(
                 arrayOf(line.purchaseLineKey, branch)
             )
             if (updated == 0) {
+                values.put("AutoStatus", requestedAutoStatus)
                 try {
                     database.insertOrThrow("PurchaseLines", null, values)
                 } catch (error: SQLiteConstraintException) {
