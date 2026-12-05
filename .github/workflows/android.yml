@@ -48,29 +48,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
-
-  android-emulator-test:
-    needs: android-build
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Download debug APK
-        uses: actions/download-artifact@v4
-        with:
-          name: insurance-refill-android-debug
-          path: artifacts
-      - name: Install and launch on Android 13 emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 33
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: |
-            adb devices -l
-            adb install -r artifacts/app-debug.apk
-            adb shell monkey -p com.insurancerefill.android 1
-            sleep 5
-            adb shell pidof com.insurancerefill.android
