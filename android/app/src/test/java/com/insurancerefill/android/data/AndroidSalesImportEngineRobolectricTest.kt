@@ -120,6 +120,26 @@ class AndroidSalesImportEngineRobolectricTest {
     }
 
     @Test
+    fun rollsBackPurchaseLinesAndImportHistoryWhenInvoiceFollowUpWriteFails() {
+        val session = newSession()
+        session.use {
+            val db = it.database
+            db.execSQL("INSERT INTO MasterCodes(Code,Description,UpdatedAt) VALUES('ABC001',NULL,'now')")
+            db.execSQL("INSERT INTO MilkCodes(Code,Description,UpdatedAt) VALUES('MILK01',NULL,'now')")
+            db.execSQL("""CREATE TRIGGER fail_followup_insert BEFORE INSERT ON FollowUp
+                BEGIN SELECT RAISE(ABORT, 'forced follow-up failure'); END;""")
+            try {
+                AndroidSalesImportEngine(it).import(listOf(sale("ABC001", "1", "5")), false)
+                fail("The forced FollowUp failure should abort import")
+            } catch (_: android.database.sqlite.SQLiteException) {
+                // Expected: the surrounding SQLite transaction must roll back all import writes.
+            }
+            assertEquals(0L, count(db, "PurchaseLines"))
+            assertEquals(0L, count(db, "ImportRuns"))
+        }
+    }
+
+    @Test
     fun omitsMilkWhenDisabledAndRejectsRowsFromAnotherBranch() {
         val session = newSession()
         session.use {
