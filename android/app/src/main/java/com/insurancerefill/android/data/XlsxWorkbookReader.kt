@@ -19,6 +19,7 @@ class XlsxWorkbookReader {
     fun readSales(file: File): WorkbookReadResult {
         require(file.isFile && file.length() > 0) { "ملف Excel غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
+            validateWorkbookArchive(zip, file)
             val shared = readSharedStrings(zip)
             val styles = readZeroMasks(zip)
             val sheetPath = firstSheetPath(zip)
@@ -75,6 +76,7 @@ class XlsxWorkbookReader {
     fun readReferenceCodes(file: File): List<String> {
         require(file.isFile && file.length() > 0) { "ملف المرجع غير موجود أو فارغ." }
         ZipFile(file).use { zip ->
+            validateWorkbookArchive(zip, file)
             val shared = readSharedStrings(zip)
             val styles = readZeroMasks(zip)
             val sheet = readSheet(zip, firstSheetPath(zip), shared, styles)
@@ -84,6 +86,19 @@ class XlsxWorkbookReader {
                 val code = CodeNormalizer.normalize(raw)
                 if (code.isBlank() || code in headerNames) null else code
             }.distinct().also { require(it.isNotEmpty()) { "لم يتم العثور على أكواد في العمود A." } }
+        }
+    }
+
+    private fun validateWorkbookArchive(zip: ZipFile, file: File) {
+        require(file.length() <= MAX_COMPRESSED_BYTES) { "Excel workbook exceeds the 50 MB safety limit." }
+        var expanded = 0L
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            require(!entry.isDirectory) { "Unexpected directory entry in workbook archive." }
+            require(entry.size >= 0 && entry.size <= MAX_ENTRY_BYTES) { "Workbook contains an oversized or invalid archive entry." }
+            expanded += entry.size
+            require(expanded <= MAX_EXPANDED_BYTES) { "Workbook expands beyond the safety limit." }
         }
     }
 
@@ -166,6 +181,7 @@ class XlsxWorkbookReader {
     private fun parseXml(input: java.io.InputStream): List<Node> {
         input.use {
             val parser = XmlPullParserFactory.newInstance().newPullParser()
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
             parser.setInput(it, "UTF-8")
             val roots = mutableListOf<Node>()
             val stack = ArrayDeque<MutableNode>()
@@ -233,6 +249,9 @@ class XlsxWorkbookReader {
     }
 
     companion object {
+        private const val MAX_COMPRESSED_BYTES = 50L * 1024 * 1024
+        private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+        private const val MAX_EXPANDED_BYTES = 128L * 1024 * 1024
         private val BigDecimalZero = java.math.BigDecimal.ZERO
     }
 }
