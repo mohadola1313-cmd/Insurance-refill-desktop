@@ -1,0 +1,103 @@
+package com.insurancerefill.android.data
+
+import android.app.Application
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import java.security.MessageDigest
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BranchDatabaseRepositoryRobolectricTest {
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun createsPrivateWritableCopyAndKeepsSourceSnapshotUnchanged() {
+        val source = fixture()
+        val sourceHash = sha256(source)
+        val repository = BranchDatabaseRepository(app)
+
+        val session = repository.openFromValidatedSnapshot(source, "P0661")
+        session.use {
+            val before = it.purchaseLineCount()
+            it.upsertPurchaseLine(sampleLine())
+            assertEquals(before + 1, it.purchaseLineCount())
+            assertEquals(1L, it.invoiceLineCount("test-invoice"))
+            it.upsertPurchaseLine(sampleLine(description = "Updated description"))
+            assertEquals(before + 1, it.purchaseLineCount())
+            assertTrue(it.databaseFile.canonicalPath.startsWith(app.getDatabasePath("placeholder").parentFile!!.canonicalPath))
+        }
+
+        assertEquals(sourceHash, sha256(source))
+    }
+
+    @Test
+    fun rejectsCrossBranchWritesBeforeDatabaseMutation() {
+        val session = BranchDatabaseRepository(app).openFromValidatedSnapshot(fixture(), "P0661")
+        session.use {
+            val before = it.purchaseLineCount()
+            assertThrows(IllegalArgumentException::class.java) {
+                it.upsertPurchaseLine(sampleLine(branch = "P0806"))
+            }
+            assertEquals(before, it.purchaseLineCount())
+        }
+    }
+
+    @Test
+    fun refusesToReplaceAnExistingLocalBranchDatabase() {
+        val source = fixture()
+        val repository = BranchDatabaseRepository(app)
+        repository.openFromValidatedSnapshot(source, "P0661").close()
+
+        val error = assertThrows(IllegalStateException::class.java) {
+            repository.openFromValidatedSnapshot(source, "P0661")
+        }
+        assertTrue(error.message.orEmpty().contains("Refusing to overwrite"))
+    }
+
+    @Test
+    fun rejectsSnapshotForDifferentBranchWithoutCreatingLocalDatabase() {
+        val source = fixture()
+        val error = assertThrows(IllegalStateException::class.java) {
+            BranchDatabaseRepository(app).openFromValidatedSnapshot(source, "P0806")
+        }
+        assertTrue(error.message.orEmpty().contains("Snapshot rejected"))
+        assertFalse(app.getDatabasePath("insurance_refill_branch_p0806.db").exists())
+    }
+
+    private fun fixture(): File {
+        val input = requireNotNull(javaClass.classLoader?.getResourceAsStream("desktop-2.0.7-p0661.db"))
+        val file = File.createTempFile("desktop-207-phase3-", ".db", app.cacheDir)
+        input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
+        return file
+    }
+
+    private fun sampleLine(
+        branch: String = "P0661",
+        description: String = "Phase 3 repository test row"
+    ) = PurchaseLineRecord(
+        purchaseLineKey = "phase3|member-test|2026-12-01 10:00:00|P0661|ITEM-PHASE3",
+        invoiceKey = "test-invoice",
+        membershipId = "member-test",
+        fullTrxTime = "2026-12-01 10:00:00",
+        branch = branch,
+        itemCode = "item-phase3",
+        description = description,
+        quantity = 1.0,
+        trxDate = "2026-12-01",
+        trxTime = "10:00:00",
+        updatedAt = "2026-12-05T00:00:00Z"
+    )
+
+    private fun sha256(file: File): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes())
+            .joinToString("") { "%02x".format(it) }
+}
