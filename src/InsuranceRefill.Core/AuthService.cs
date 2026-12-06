@@ -18,11 +18,12 @@ public sealed class AuthService(Database database)
         return doc.RootElement.GetProperty("has_admin").GetBoolean();
     }
 
-    public async Task CreateInitialAdminAsync(string userId, string password, string confirmPassword, string contact, CancellationToken ct = default)
+    public async Task CreateInitialAdminAsync(string userId, string password, string confirmPassword, string contact, string bootstrapSecret, CancellationToken ct = default)
     {
         ValidatePassword(password);
         if (password != confirmPassword) throw new InvalidOperationException("Passwords do not match.");
-        using var _ = await PostAsync("bootstrap_admin", new { user_id = NormalizeId(userId), password, contact = contact ?? "" }, false, ct);
+        if (string.IsNullOrWhiteSpace(bootstrapSecret)) throw new InvalidOperationException("Enter the one-time Supabase bootstrap secret configured by the project owner.");
+        using var _ = await PostAsync("bootstrap_admin", new { user_id = NormalizeId(userId), password, contact = contact ?? "", bootstrap_secret = bootstrapSecret }, false, ct);
     }
 
     public async Task RegisterBranchAsync(string branch, string password, string confirmPassword, string contact, CancellationToken ct = default)
