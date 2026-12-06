@@ -80,6 +80,9 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
         if (cloud != null) {
             branch = cloud.branch
             session = cloud.localSession
+        } else if (cloudModeConfigured) {
+            session = null
+            branch = ""
         }
     }
 
@@ -91,6 +94,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
 
     suspend fun markCloudDirtyBeforeWrite() {
         val cloud = BranchCloudSessionRegistry.activeSession ?: return
+        check(BranchCloudSessionRegistry.leaseHealthy) { "انتهت صلاحية الاتصال بجلسة الفرع؛ تم إيقاف الكتابة حتى استعادة الاتصال." }
         val manager = BranchCloudSessionRegistry.manager ?: error("مدير جلسة الفرع غير متاح.")
         val updated = withContext(Dispatchers.IO) { manager.markDirty(cloud) }
         BranchCloudSessionRegistry.update(updated)
