@@ -63,7 +63,7 @@ class BranchSessionCoordinatorClient(private val deploymentId: String) {
     fun heartbeat(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long): JSONObject =
         request(accessToken, "heartbeat", leasePayload(branch, sessionId, deviceId, fencingToken))
 
-    fun markDirty(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long, localHash: String): JSONObject =
+    fun markDirty(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long, localHash: String = ""): JSONObject =
         request(accessToken, "markDirty", leasePayload(branch, sessionId, deviceId, fencingToken).put("localHash", localHash))
 
     fun commitUpload(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long,
