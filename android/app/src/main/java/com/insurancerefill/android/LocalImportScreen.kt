@@ -238,15 +238,21 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                 if (session != null) {
                     Text("الفرع النشط: ${session?.branch}", color = MaterialTheme.colorScheme.primary)
                     Button(onClick = {
-                        session?.close()
-                        session = null
-                        parsedWorkbook = null
-                        preview = null
-                        result = null
-                        masterReferencePreview = null
-                        milkReferencePreview = null
-                        status = "تم إغلاق قاعدة الفرع."
-                    }, enabled = !busy) { Text("إغلاق الجلسة المحلية") }
+                        if (BranchCloudSessionRegistry.activeSession != null) {
+                            status = "أغلق جلسة الفرع من شاشة الإعدادات بعد رفع كل التغييرات."
+                        } else {
+                            session?.close()
+                            session = null
+                            parsedWorkbook = null
+                            preview = null
+                            result = null
+                            masterReferencePreview = null
+                            milkReferencePreview = null
+                            status = "تم إغلاق قاعدة الفرع المحلية."
+                        }
+                    }, enabled = !busy && BranchCloudSessionRegistry.activeSession?.dirty != true) {
+                        Text(if (BranchCloudSessionRegistry.activeSession != null) "إدارة الجلسة من الإعدادات" else "إغلاق الجلسة المحلية")
+                    }
                 }
             }
         }
