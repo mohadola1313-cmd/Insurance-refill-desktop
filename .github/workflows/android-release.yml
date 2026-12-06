@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   publish-full-apk:
+    if: github.ref == 'refs/heads/feature/android-native-foundation'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -46,11 +47,26 @@ jobs:
           echo "ANDROID_RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ANDROID_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ANDROID_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build complete signed APK
+      - name: Validate release version inputs
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
-          gradle -p android -PandroidVersionCode="${{ inputs.version_code }}" -PandroidVersionName="${{ inputs.version_name }}" assembleRelease
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)?$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+      - name: Run Android JVM tests
+        run: gradle -p android testDebugUnitTest
+      - name: Build complete signed APK
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          gradle -p android -PandroidVersionCode="$VERSION_CODE" -PandroidVersionName="$VERSION_NAME" assembleRelease
       - name: Verify package, signature and hash
         id: package
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
@@ -58,15 +74,15 @@ jobs:
           HASH=$(sha256sum "$APK" | cut -d' ' -f1)
           echo "sha256=$HASH" >> "$GITHUB_OUTPUT"
           mkdir -p release
-          cp "$APK" "release/insurance-refill-${{ inputs.version_name }}.apk"
+          cp "$APK" "release/insurance-refill-$VERSION_NAME.apk"
           cat > release/latest-android.json <<EOF
           {
             "packageName": "com.insurancerefill.android",
-            "versionCode": ${{ inputs.version_code }},
-            "versionName": "${{ inputs.version_name }}",
+            "versionCode": $VERSION_CODE,
+            "versionName": "$VERSION_NAME",
             "sha256": "$HASH",
-            "apkAsset": "insurance-refill-${{ inputs.version_name }}.apk",
-            "releaseTag": "android-v${{ inputs.version_name }}"
+            "apkAsset": "insurance-refill-$VERSION_NAME.apk",
+            "releaseTag": "android-v$VERSION_NAME"
           }
           EOF
       - name: Publish cumulative full APK release

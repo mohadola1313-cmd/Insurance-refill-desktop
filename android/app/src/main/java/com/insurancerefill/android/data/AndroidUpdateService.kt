@@ -29,39 +29,59 @@ class AndroidUpdateService(private val context: Context) {
     }
 
     fun checkForUpdate(): AndroidUpdateInfo? {
-        val connection = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
+        val releasesUrl = "https://api.github.com/repos/mohadola1313-cmd/Insurance-refill-desktop/releases?per_page=100"
+        val connection = (URL(releasesUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 30_000
-            setRequestProperty("Accept", "application/json")
-            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
+        val manifest: JSONObject
+        val apkUrl: String
         try {
             val status = connection.responseCode
             check(status in 200..299) { "تعذر قراءة قناة التحديثات (HTTP $status)." }
-            val manifest = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
-            require(manifest.getString("packageName") == PACKAGE_NAME) { "قناة التحديث لا تخص هذا التطبيق." }
-            val versionCode = manifest.getInt("versionCode")
-            val versionName = manifest.getString("versionName")
-            val sha256 = manifest.getString("sha256").lowercase()
-            require(sha256.matches(Regex("[a-f0-9]{64}"))) { "بصمة APK في ملف التحديث غير صالحة." }
-            val releaseTag = manifest.getString("releaseTag")
-            val asset = manifest.getString("apkAsset")
-            require(releaseTag.matches(Regex("android-v[0-9A-Za-z._-]{1,64}"))) { "وسم الإصدار غير صالح." }
-            require(asset.matches(Regex("insurance-refill-[0-9A-Za-z._-]{1,64}\\.apk"))) { "اسم ملف APK غير صالح." }
-            val apkUrl = "https://github.com/mohadola1313-cmd/Insurance-refill-desktop/releases/download/$releaseTag/$asset"
-            val currentVersion = if (Build.VERSION.SDK_INT >= 28) {
-                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+            val releases = org.json.JSONArray(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            var release: JSONObject? = null
+            for (index in 0 until releases.length()) {
+                val candidate = releases.getJSONObject(index)
+                if (candidate.optString("tag_name").startsWith("android-v") && !candidate.optBoolean("draft") && !candidate.optBoolean("prerelease")) {
+                    release = candidate
+                    break
+                }
             }
-            return if (versionCode > currentVersion) AndroidUpdateInfo(versionCode, versionName, sha256, apkUrl) else null
-        } finally {
-            connection.disconnect()
-        }
+            val selected = release ?: return null
+            val assets = selected.optJSONArray("assets") ?: error("الإصدار لا يحتوي على ملفات.")
+            var manifestUrl: String? = null
+            for (index in 0 until assets.length()) {
+                val asset = assets.getJSONObject(index)
+                if (asset.optString("name") == "latest-android.json") manifestUrl = asset.optString("browser_download_url")
+            }
+            val url = manifestUrl ?: error("ملف latest-android.json غير موجود في آخر إصدار Android.")
+            val manifestConnection = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000 }
+            try {
+                check(manifestConnection.responseCode in 200..299) { "تعذر تنزيل ملف بيانات الإصدار." }
+                manifest = JSONObject(manifestConnection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            } finally { manifestConnection.disconnect() }
+            val apkName = manifest.getString("apkAsset")
+            var assetUrl: String? = null
+            for (index in 0 until assets.length()) {
+                val asset = assets.getJSONObject(index)
+                if (asset.optString("name") == apkName) assetUrl = asset.optString("browser_download_url")
+            }
+            apkUrl = assetUrl ?: error("ملف APK الكامل غير موجود في الإصدار.")
+        } finally { connection.disconnect() }
+        require(manifest.getString("packageName") == PACKAGE_NAME) { "قناة التحديث لا تخص هذا التطبيق." }
+        val versionCode = manifest.getInt("versionCode")
+        val versionName = manifest.getString("versionName")
+        val sha256 = manifest.getString("sha256").lowercase()
+        require(sha256.matches(Regex("[a-f0-9]{64}"))) { "بصمة APK في ملف التحديث غير صالحة." }
+        require(apkUrl.startsWith("https://github.com/mohadola1313-cmd/Insurance-refill-desktop/releases/download/")) { "رابط ملف التحديث ليس من مستودع الإصدارات المعتمد." }
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val currentVersion = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode.toInt() else { @Suppress("DEPRECATION") packageInfo.versionCode }
+        return if (versionCode > currentVersion) AndroidUpdateInfo(versionCode, versionName, sha256, apkUrl) else null
     }
-
     fun downloadAndInstall(update: AndroidUpdateInfo): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
