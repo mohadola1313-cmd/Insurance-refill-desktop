@@ -82,6 +82,10 @@ public sealed class AuthService
             if (!string.IsNullOrWhiteSpace(session.BranchSessionId))
                 using (await PostAsync("branch_session_release", new { branch_session_id = session.BranchSessionId }, true, ct)) { }
         }
+        catch
+        {
+            // A missed release is safe: the server lease expires automatically after 120 seconds.
+        }
         finally { _session = null; }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{SupabaseIdentityOptions.ProjectUrl}/auth/v1/logout");
