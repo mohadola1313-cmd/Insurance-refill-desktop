@@ -146,6 +146,28 @@ class BranchCloudSessionManager(
         var built: BuiltBranchSnapshot? = null
         try {
             built = packageBuilder.build(local, stagingDirectory)
+            val latestState = coordinator.request(
+                session.accessToken, "state", JSONObject().put("branch", session.branch)
+            ).optJSONObject("state")
+            val committedPointer = latestState?.optJSONObject("snapshot")
+            if (committedPointer != null &&
+                committedPointer.optString("sha256") == built.sha256 &&
+                committedPointer.optLong("fencingToken") == session.fencingToken) {
+                // The previous commit may have succeeded even if its HTTP response
+                // was lost. Reconcile by the immutable package hash and fence.
+                val reopened = repository.openExistingBranchDatabase(session.branch)
+                return session.copy(
+                    baseCloudVersion = committedPointer.getString("version"),
+                    localSession = reopened,
+                    dirty = false,
+                    preparedRemoteSnapshot = null
+                )
+            }
+            // Reassert dirty state before attempting the immutable upload. This is
+            // safe on retries and repairs a client/server dirty-state disagreement.
+            coordinator.markDirty(
+                session.accessToken, session.branch, session.sessionId, session.deviceId, session.fencingToken
+            )
             val bytes = built.packageFile.readBytes()
             val version = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS")
                 .withZone(ZoneOffset.UTC).format(Instant.now()) + "-" + UUID.randomUUID().toString().take(8)
