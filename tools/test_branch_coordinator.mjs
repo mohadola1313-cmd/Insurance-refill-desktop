@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import crypto from "node:crypto";
+
+const properties = new Map([
+  ["BRANCH_ACCESS_JSON", JSON.stringify({P0661:["user@example.com"]})],
+  ["BRANCH_FOLDER_IDS_JSON", JSON.stringify({P0661:"folder-1"})],
+  ["ADMIN_EMAILS_JSON", "[]"]
+]);
+let activeEmail = "user@example.com";
+let fileBytes = Buffer.from("synthetic snapshot");
+const folder = {getId:()=> "folder-1"};
+const file = {
+  isTrashed:()=>false, getSize:()=>fileBytes.length,
+  getParents:()=>({hasNext:()=>true,next:()=>folder}),
+  getBlob:()=>({getBytes:()=>Array.from(fileBytes)})
+};
+const context = {
+  console, Date, JSON, Math, Number, String, RegExp, Error,
+  Session:{getActiveUser:()=>({getEmail:()=>activeEmail})},
+  PropertiesService:{getScriptProperties:()=>({
+    getProperty:k=>properties.has(k)?properties.get(k):null,
+    setProperty:(k,v)=>properties.set(k,v)
+  })},
+  LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})},
+  DriveApp:{getFileById:()=>file},
+  Utilities:{
+    DigestAlgorithm:{SHA_256:"SHA_256"},
+    computeDigest:(_alg,bytes)=>Array.from(crypto.createHash("sha256").update(Buffer.from(bytes)).digest()).map(b=>b>127?b-256:b)
+  },
+  ContentService:{MimeType:{JSON:"application/json"},createTextOutput:s=>({setMimeType:()=>({text:s})})}
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(new URL("../coordinator/Code.gs", import.meta.url),"utf8"),context);
+
+function call(body) {
+  const out=context.doPost({postData:{contents:JSON.stringify(body)}});
+  return JSON.parse(out.text);
+}
+const base={branch:"P0661",sessionId:"session-A",deviceId:"device-A"};
+let r=call({...base,action:"acquire"});
+assert.equal(r.ok,true);
+const fence=r.result.lease.fencingToken;
+assert.equal(r.result.lease.ownerEmail,"user@example.com");
+assert.equal(r.result.snapshot,null);
+
+r=call({...base,action:"markDirty",fencingToken:fence,localHash:"a".repeat(64)});
+assert.equal(r.ok,true);
+r=call({...base,action:"release",fencingToken:fence});
+assert.equal(r.code,"INVALID_REQUEST");
+assert.match(r.message,/upload/i);
+
+// A second device cannot steal a live lease.
+r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"acquire"});
+assert.equal(r.code,"INVALID_REQUEST");
+assert.match(r.message,/active session/i);
+
+// Expire the lease to simulate an abnormal exit; the next owner receives recovery.
+const stored=JSON.parse(properties.get("BRANCH_STATE_P0661"));
+stored.lease.expiresAt=Date.now()-1;
+properties.set("BRANCH_STATE_P0661",JSON.stringify(stored));
+r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"acquire"});
+assert.equal(r.ok,true);
+const fenceB=r.result.lease.fencingToken;
+assert.ok(fenceB>fence);
+assert.equal(r.result.recovery.required,true);
+
+// Old fencing token is rejected.
+r=call({...base,action:"heartbeat",fencingToken:fence});
+assert.equal(r.code,"INVALID_REQUEST");
+assert.match(r.message,/stale/i);
+
+// Recovery must be explicit before release.
+r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"resolveRecovery",fencingToken:fenceB,choice:"restore-cloud"});
+assert.equal(r.ok,true);
+r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"release",fencingToken:fenceB});
+assert.equal(r.ok,true);
+
+console.log("Branch coordinator protocol tests passed.");
