@@ -1,7 +1,7 @@
 name: Supabase identity patch validation
 on:
   push:
-    branches: [patch/2.0.8-supabase-auth]
+    branches: ["patch/**"]
   pull_request:
     branches: [feature/google-drive-only-no-firebase]
     paths:
