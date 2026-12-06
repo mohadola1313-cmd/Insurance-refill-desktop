@@ -92,6 +92,67 @@ class BranchDatabaseRepository(
         }
     }
 
+    fun localDatabaseSha256(expectedBranch: String): String {
+        val branch = normalizeBranch(expectedBranch)
+        val target = appContext.getDatabasePath(databaseName(branch))
+        check(target.isFile) { "No local database exists for branch $branch." }
+        check(sidecarFiles(target).none(File::exists)) {
+            "SQLite WAL/SHM sidecars must be checkpointed before comparing a local snapshot."
+        }
+        return sha256(target)
+    }
+
+    /**
+     * Replaces a local branch DB only after the incoming snapshot is validated.
+     * A verified app-private recovery copy is retained before promotion.
+     * The caller must close every session for this branch first.
+     */
+    fun replaceFromValidatedSnapshot(
+        snapshotFile: File,
+        expectedBranch: String,
+        recoveryDirectory: File
+    ): File {
+        val branch = normalizeBranch(expectedBranch)
+        val sourceHash = sha256(snapshotFile)
+        val sourceInspection = inspector.inspect(snapshotFile, branch)
+        check(sourceInspection.canRead) { "Cloud snapshot rejected: ${sourceInspection.message}" }
+        val target = appContext.getDatabasePath(databaseName(branch))
+        check(target.isFile) { "No existing local database is available to replace." }
+        check(sidecarFiles(target).none(File::exists)) {
+            "Local SQLite WAL/SHM sidecars exist. Close the active session and recover the local database first."
+        }
+        if (!recoveryDirectory.exists()) check(recoveryDirectory.mkdirs())
+        val backup = File(recoveryDirectory, "before-cloud-restore-${branch}-${UUID.randomUUID()}.db")
+        val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.restore.tmp")
+        try {
+            target.inputStream().use { input -> backup.outputStream().use { output -> input.copyTo(output) } }
+            check(sha256(backup) == sha256(target)) { "Local recovery backup verification failed; replacement was aborted." }
+            snapshotFile.inputStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+            check(sha256(temporary) == sourceHash) { "Cloud snapshot changed during staging." }
+            val stagedInspection = inspector.inspect(temporary, branch)
+            check(stagedInspection.canRead) { "Staged cloud snapshot failed validation: ${stagedInspection.message}" }
+            try {
+                Files.move(
+                    temporary.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+            check(sha256(target) == sourceHash) { "Promoted local database hash mismatch; recovery backup retained at ${backup.name}." }
+            val promotedInspection = inspector.inspect(target, branch)
+            check(promotedInspection.canRead) { "Promoted cloud snapshot failed validation; recovery backup retained at ${backup.name}." }
+            return backup
+        } catch (error: Exception) {
+            temporary.delete()
+            if (backup.isFile && sha256(backup) == sha256(target).not().let { if (it) sha256(backup) else sha256(target) }) {
+                // The backup is intentionally retained even when the restore fails.
+            }
+            throw error
+        }
+    }
+
     private fun normalizeBranch(value: String): String {
         val branch = value.trim()
         require(branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) { "Branch ID is invalid." }
