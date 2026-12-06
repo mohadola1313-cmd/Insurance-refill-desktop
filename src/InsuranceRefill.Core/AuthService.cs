@@ -56,14 +56,15 @@ public sealed class AuthService
             profile.GetProperty("branch").GetString() ?? "",
             profile.GetProperty("contact").GetString() ?? "",
             session.GetProperty("access_token").GetString() ?? "",
-            session.GetProperty("refresh_token").GetString() ?? "");
+            session.GetProperty("refresh_token").GetString() ?? "",
+            session.TryGetProperty("branch_session_id", out var branchSessionId) ? branchSessionId.GetString() ?? "" : "");
         UseSession(result);
         return result;
     }
 
     public async Task ValidateSessionAsync(CancellationToken ct = default)
     {
-        using var doc = await PostAsync("session_check", new { }, true, ct);
+        using var doc = await PostAsync("session_check", new { branch_session_id = _session?.BranchSessionId ?? "" }, true, ct);
         var profile = doc.RootElement.GetProperty("profile");
         var active = _session ?? throw new UnauthorizedAccessException("Your session is no longer active. Sign in again.");
         if (!string.Equals(profile.GetProperty("user_id").GetString(), active.UserId, StringComparison.OrdinalIgnoreCase) ||
@@ -75,8 +76,17 @@ public sealed class AuthService
     public async Task LogoutAsync(CancellationToken ct = default)
     {
         var session = _session;
-        _session = null;
-        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken)) return;
+        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken)) { _session = null; return; }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(session.BranchSessionId))
+                using (await PostAsync("branch_session_release", new { branch_session_id = session.BranchSessionId }, true, ct)) { }
+        }
+        catch
+        {
+            // A missed release is safe: the server lease expires automatically after 120 seconds.
+        }
+        finally { _session = null; }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{SupabaseIdentityOptions.ProjectUrl}/auth/v1/logout");
         request.Headers.TryAddWithoutValidation("apikey", SupabaseIdentityOptions.PublishableKey);
