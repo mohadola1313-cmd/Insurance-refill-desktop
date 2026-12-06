@@ -82,7 +82,7 @@ The Android branch now includes:
 
 The coordinator source is in `coordinator/`. Follow [the deployment guide](../coordinator/README.md), configure the Admin-owned per-branch Drive folders and allowlist, deploy the Apps Script web app as the accessing user, and configure the Android OAuth package/signing SHA-1. Supply the deployed URL to Gradle using `-PbranchCoordinatorUrl=...`.
 
-The live coordinator is not deployed by CI. No OAuth client registration, Apps Script deployment, Drive permission grant or live cloud account has been configured from this repository workflow.
+The live coordinator is not deployed by CI. No OAuth client registration, Apps Script deployment, Drive permission grant or live cloud account has been configured from this repository workflow. See [the Google Cloud, OAuth and Drive setup checklist](../docs/GOOGLE_DRIVE_ANDROID_SETUP.md) for the external administrator steps and two-device acceptance gate.
 
 ### Important activation gate
 
