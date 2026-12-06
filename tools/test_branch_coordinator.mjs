@@ -27,7 +27,8 @@ const context = {
   DriveApp:{getFileById:()=>file},
   Utilities:{
     DigestAlgorithm:{SHA_256:"SHA_256"},
-    computeDigest:(_alg,bytes)=>Array.from(crypto.createHash("sha256").update(Buffer.from(bytes)).digest()).map(b=>b>127?b-256:b)
+    computeDigest:(_alg,bytes)=>Array.from(crypto.createHash("sha256").update(Buffer.from(bytes)).digest()).map(b=>b>127?b-256:b),
+    getUuid:()=>"request-1"
   },
   ContentService:{MimeType:{JSON:"application/json"},createTextOutput:s=>({setMimeType:()=>({text:s})})}
 };

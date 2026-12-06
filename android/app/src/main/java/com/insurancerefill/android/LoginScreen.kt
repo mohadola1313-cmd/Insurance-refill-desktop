@@ -218,3 +218,10 @@ fun LoginScreen(onSignedIn: (String, String, String, String) -> Unit) {
         )
     }
 }
+
+@Composable
+fun LoginGate() {
+    var authenticated by remember { mutableStateOf(false) }
+    if (authenticated) InsuranceRefillApp()
+    else LoginScreen { _, _, _, _ -> authenticated = true }
+}

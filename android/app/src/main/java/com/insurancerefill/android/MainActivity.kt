@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             InsuranceRefillTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    InsuranceRefillApp()
+                    LoginGate()
                 }
             }
         }
