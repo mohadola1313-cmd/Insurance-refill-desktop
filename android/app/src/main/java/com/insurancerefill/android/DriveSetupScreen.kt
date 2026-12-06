@@ -248,6 +248,10 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                                     BranchCloudSessionRegistry.clear()
                                     status = "تم إغلاق الجلسة بعد التحقق من حفظ التغييرات."
                                 } catch (error: Exception) {
+                                    if (error is com.insurancerefill.android.data.BranchCloudReleaseException &&
+                                        error.reopenedLocalSession != null) {
+                                        BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession))
+                                    }
                                     status = "تعذر إغلاق الجلسة بأمان: ${error.message ?: "خطأ غير معروف"}"
                                 } finally { busy = false }
                             }
