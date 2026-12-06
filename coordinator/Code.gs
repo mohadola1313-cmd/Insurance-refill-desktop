@@ -23,7 +23,7 @@ function doPost(e) {
     const action = String(body.action || "");
     const branch = normalizeBranch_(body.branch);
     if (!isAuthorized_(branch, email)) return json_({ ok: false, code: "BRANCH_ACCESS_DENIED" });
-    if (action === "state") return json_({ ok: true, state: readState_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
+    if (action === "state") return json_({ ok: true, state: readState_(branch), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(25000)) return json_({ ok: false, code: "COORDINATOR_BUSY", retryable: true });
@@ -36,7 +36,7 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
-    return json_({ ok: false, code: "INVALID_REQUEST", message: String(err && err.message || err) });
+    return json_({ ok: false, code: String(err && err.code || "INVALID_REQUEST"), message: String(err && err.message || err) });
   }
 }
 
@@ -46,7 +46,7 @@ function dispatchLocked_(action, body, branch, email, state) {
     const sessionId = requiredText_(body.sessionId, "sessionId", 128);
     const deviceId = requiredText_(body.deviceId, "deviceId", 128);
     if (state.lease && state.lease.expiresAt > now) {
-      if (state.lease.sessionId !== sessionId || state.lease.deviceId !== deviceId)
+      if (state.lease.sessionId !== sessionId || state.lease.deviceId !== deviceId || state.lease.ownerEmail !== email)
         throw codedError_("BRANCH_IN_USE", "Another active session owns this branch.");
       state.lease.expiresAt = now + LEASE_SECONDS * 1000;
       state.lease.heartbeatAt = now;
