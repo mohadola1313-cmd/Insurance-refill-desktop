@@ -50,44 +50,59 @@ class BranchCloudSessionManager(
         val result = response.getJSONObject("result")
         val lease = result.getJSONObject("lease")
         val fencingToken = lease.getLong("fencingToken")
-        val folderId = result.optString("driveFolderId")
-        check(folderId.isNotBlank()) { "The Admin-owned Drive folder is not configured for this branch." }
-        val snapshotJson = result.optJSONObject("snapshot")
-        val prepared = snapshotJson?.let { downloadAndPrepare(accessToken, branch, it) }
-        val recoveryRequired = result.optJSONObject("recovery")?.optBoolean("required", false) == true
+        try {
+            val folderId = result.optString("driveFolderId")
+            check(folderId.isNotBlank()) { "The Admin-owned Drive folder is not configured for this branch." }
+            val snapshotJson = result.optJSONObject("snapshot")
+            val prepared = snapshotJson?.let { downloadAndPrepare(accessToken, branch, it) }
+            val recoveryRequired = result.optJSONObject("recovery")?.optBoolean("required", false) == true
 
-        if (snapshotJson == null && !repository.hasLocalDatabase(branch)) {
-            coordinator.release(accessToken, branch, sessionId, deviceId, fencingToken)
-            throw IllegalStateException("No cloud snapshot or local branch database exists. An Admin must provision the branch first.")
-        }
+            if (snapshotJson == null && !repository.hasLocalDatabase(branch)) {
+                throw IllegalStateException("No cloud snapshot or local branch database exists. An Admin must provision the branch first.")
+            }
 
-        if (snapshotJson == null) {
-            val localHash = repository.localDatabaseSha256(branch)
-            coordinator.markDirty(accessToken, branch, sessionId, deviceId, fencingToken, localHash)
+            if (snapshotJson == null) {
+                val localHash = repository.localDatabaseSha256(branch)
+                val local = repository.openExistingBranchDatabase(branch)
+                try {
+                    coordinator.markDirty(accessToken, branch, sessionId, deviceId, fencingToken, localHash)
+                } catch (error: Exception) {
+                    local.close()
+                    throw error
+                }
+                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
+                    folderId, "", local, null, false, false, true)
+            }
+
+            if (recoveryRequired) {
+                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
+                    folderId, snapshotJson.optString("version"), null, prepared, true, false, false)
+            }
+
+            if (!repository.hasLocalDatabase(branch)) {
+                val local = repository.openFromValidatedSnapshot(prepared!!.file, branch)
+                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
+                    folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
+            }
+
+            val localHash = try { repository.localDatabaseSha256(branch) } catch (_: Exception) { "" }
+            if (localHash != prepared!!.databaseSha256) {
+                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
+                    folderId, snapshotJson.optString("version"), null, prepared, false, true, false)
+            }
             val local = repository.openExistingBranchDatabase(branch)
             return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                folderId, "", local, null, false, false, true)
-        }
-
-        if (recoveryRequired) {
-            return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                folderId, snapshotJson.optString("version"), null, prepared, true, false, false)
-        }
-
-        if (!repository.hasLocalDatabase(branch)) {
-            val local = repository.openFromValidatedSnapshot(prepared!!.file, branch)
-            return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
                 folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
+        } catch (error: Exception) {
+            // No dirty state is recorded until a usable local DB is open. Therefore
+            // an initialization failure can safely release the just-acquired lease.
+            try {
+                coordinator.release(accessToken, branch, sessionId, deviceId, fencingToken)
+            } catch (_: Exception) {
+                // If the coordinator is unreachable, its server-side lease expires.
+            }
+            throw error
         }
-
-        val localHash = try { repository.localDatabaseSha256(branch) } catch (_: Exception) { "" }
-        if (localHash != prepared!!.databaseSha256) {
-            return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                folderId, snapshotJson.optString("version"), null, prepared, false, true, false)
-        }
-        val local = repository.openExistingBranchDatabase(branch)
-        return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-            folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
     }
 
     fun resolveConflict(session: BranchCloudSession, choice: String): BranchCloudSession {
