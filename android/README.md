@@ -65,3 +65,27 @@ Google Drive is storage, not a transactional lock manager. A Drive lock file alo
 ## Build
 
 Open the `android` directory in Android Studio with JDK 17 and Android SDK 35 installed.
+
+
+## Phase 4 and 5 — Google Drive and branch sessions (in progress)
+
+The Android branch now includes:
+- Google Identity Services authorization UI in Settings, requesting Drive access and checking the signed-in account through Drive `about.get`.
+- A Drive v3 REST transport for immutable branch snapshot upload and bounded download.
+- SHA-256 and byte-size verification for downloaded snapshot packages.
+- An Apps Script branch coordinator with atomic `LockService` acquisition, monotonic fencing tokens, heartbeat, dirty-session tracking, version-checked snapshot commit, recovery decisions and safe release.
+- Android coordinator client and a cloud-session orchestration service that validates the latest snapshot before opening the local branch database.
+- A SQLite checkpoint/export path and a retained recovery-copy restore path.
+- Node protocol tests and Robolectric tests for snapshot export/restore.
+
+### Required external setup
+
+The coordinator source is in `coordinator/`. Follow [the deployment guide](../coordinator/README.md), configure the Admin-owned per-branch Drive folders and allowlist, deploy the Apps Script web app as the accessing user, and configure the Android OAuth package/signing SHA-1. Supply the deployed URL to Gradle using `-PbranchCoordinatorUrl=...`.
+
+The live coordinator is not deployed by CI. No OAuth client registration, Apps Script deployment, Drive permission grant or live cloud account has been configured from this repository workflow.
+
+### Important activation gate
+
+The cloud-session service is implemented as a data-layer orchestration component, but the existing Import/Explore workflows are not yet gated behind a live acquired lease, and every mutating UI action has not yet been wired to call `markDirty` before writing. Therefore the app must remain in local-only mode until those workflow hooks, real Drive credentials and a deployed coordinator are configured and validated. Do not treat the Settings authorization check as permission to use a branch session.
+
+No emulator boot, `connectedDebugAndroidTest`, or device runtime test is permitted. CI may run JVM/Robolectric tests, coordinator protocol tests, APK assembly, signature verification and instrumentation APK compilation only.
