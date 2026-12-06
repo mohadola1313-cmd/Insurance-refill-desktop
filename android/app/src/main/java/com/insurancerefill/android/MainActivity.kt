@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,7 +46,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
 import com.insurancerefill.android.ui.theme.InsuranceRefillTheme
+import com.insurancerefill.android.data.BranchCloudReleaseException
+import com.insurancerefill.android.data.BranchCloudSyncException
+import com.insurancerefill.android.data.GoogleDriveRestClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +83,56 @@ private fun InsuranceRefillApp() {
     )
     var selected by remember { mutableIntStateOf(0) }
 
+    // Maintain the distributed lease while the user is active. After 15 minutes
+    // without pointer activity, checkpoint/upload/release is attempted automatically.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(25_000)
+            val active = BranchCloudSessionRegistry.activeSession
+            val manager = BranchCloudSessionRegistry.manager
+            if (active != null && manager != null) {
+                val idleFor = System.currentTimeMillis() - BranchCloudSessionRegistry.lastActivityAtMillis
+                if (idleFor >= 15 * 60 * 1000L) {
+                    try {
+                        var closing = active
+                        if (closing.dirty) {
+                            val email = withContext(Dispatchers.IO) {
+                                GoogleDriveRestClient().getAccountEmail(closing.accessToken)
+                            }
+                            closing = withContext(Dispatchers.IO) { manager.uploadAndCommit(closing, email) }
+                            BranchCloudSessionRegistry.update(closing)
+                        }
+                        withContext(Dispatchers.IO) { manager.release(closing) }
+                        BranchCloudSessionRegistry.clear()
+                    } catch (error: Exception) {
+                        if (error is BranchCloudSyncException && error.reopenedLocalSession != null) {
+                            BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession, dirty = true))
+                        } else if (error is BranchCloudReleaseException && error.reopenedLocalSession != null) {
+                            BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession))
+                        }
+                        BranchCloudSessionRegistry.setLeaseHealth(false)
+                    }
+                } else {
+                    try {
+                        withContext(Dispatchers.IO) { manager.heartbeat(active) }
+                        BranchCloudSessionRegistry.setLeaseHealth(true)
+                    } catch (_: Exception) {
+                        BranchCloudSessionRegistry.setLeaseHealth(false)
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
+        modifier = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent()
+                    BranchCloudSessionRegistry.touch()
+                }
+            }
+        },
         topBar = {
             TopAppBar(title = {
                 Column {
