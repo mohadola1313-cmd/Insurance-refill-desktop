@@ -334,6 +334,33 @@ class BranchDatabaseSession internal constructor(
         }
     }
 
+    /**
+     * Closes the only writable connection after checkpointing WAL so a stable
+     * immutable file can be packaged. The caller must reopen the branch session
+     * after snapshot upload completes.
+     */
+    fun checkpointAndCloseForSnapshot() {
+        check(database.isOpen) { "Branch database session is already closed." }
+        check(!database.inTransaction()) { "Cannot snapshot while a database transaction is active." }
+        if (database.isWriteAheadLoggingEnabled) {
+            database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "SQLite WAL checkpoint is busy; snapshot packaging was aborted."
+                }
+            }
+            database.rawQuery("PRAGMA journal_mode=DELETE", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0).equals("delete", ignoreCase = true)) {
+                    "SQLite could not switch to a stable DELETE journal before snapshot packaging."
+                }
+            }
+        }
+        database.close()
+        check(!File(databaseFile.absolutePath + "-wal").exists() &&
+            !File(databaseFile.absolutePath + "-shm").exists()) {
+            "SQLite WAL/SHM sidecars remain after checkpoint; snapshot packaging was aborted."
+        }
+    }
+
     override fun close() {
         if (database.isOpen) database.close()
     }
