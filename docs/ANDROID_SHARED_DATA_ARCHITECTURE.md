@@ -1,6 +1,6 @@
 # Android and Windows Shared Data Architecture
 
-Status: Phase 1 and Phase 2 closed; Phase 3 local-data/import implementation in progress.  
+Status: Phases 1–3 closed; Phases 4–5 cloud transport and branch session implementation in progress.  
 Desktop compatibility reference: 2.0.8, pinned to `fix/cloud-restore-orphan-purchase-line-overrides` commit `3f97220ce940808d8f4f33dd31481fef38655657`. See [Phase 3 source pin](PHASE_3_ANDROID_LOCAL_DATA.md).
 
 ## Product boundary
@@ -77,7 +77,7 @@ PR #9 was merged as `30a996a81877403907159335abb3a2aa14f8142a`. Its full Desktop
 
 ## Current implementation status
 
-The Android app has a native Compose shell, read-only Desktop snapshot inspector, branch-bound app-private SQLite repository, raw/gzip Desktop snapshot preparation, bounded streaming XLSX parser, Desktop 2.0.8-compatible Master compare-then-replace and Milk merge-or-replace workflows, transactional sales import engine and a connected Import screen. Import logic follows Desktop 2.0.8 key, duplicate, older-upload, invoice aggregation, due-date and upload-time completion rules. It preserves Follow Up manual fields, PurchaseLineOverrides and saved prescriptions. JVM/Robolectric validation and APK packaging remain in progress; emulator tests are intentionally not run. Authentication, Google Drive transport, branch locks, recovery, barcode scanning and medical-document workflows remain disabled.
+The Android app has a native Compose shell, read-only Desktop snapshot inspector, branch-bound app-private SQLite repository, raw/gzip Desktop snapshot preparation, bounded streaming XLSX parser, Desktop 2.0.8-compatible Master compare-then-replace and Milk merge-or-replace workflows, and a transactional sales import engine. Phases 1–3 are closed with successful CI. Phase 4 now includes Google Identity authorization UI and Drive v3 immutable snapshot transport. Phase 5 now includes an Apps Script LockService coordinator, monotonic fencing, lease heartbeats, recovery decisions, verified snapshot commits, local checkpoint/export and retained recovery-copy restore. The Android session manager and Settings screen are connected, and local reference writes are gated by the acquired cloud lease when a coordinator URL is configured. Full Explore/Follow Up/medical/scanner workflows are not implemented, and not every future write path is yet guarded. Live OAuth/Apps Script/Drive configuration and two-device integration remain external release gates. Emulator and device runtime tests are intentionally not run.
 
 
 ## Phase 2 implementation checkpoint — read-only SQLite foundation
