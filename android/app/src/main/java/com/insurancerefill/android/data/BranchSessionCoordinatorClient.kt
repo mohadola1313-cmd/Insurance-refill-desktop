@@ -72,6 +72,12 @@ class BranchSessionCoordinatorClient(private val webAppUrl: String) {
         .put("sha256", snapshot.sha256)
         .put("sizeBytes", snapshot.sizeBytes))
 
+    fun resolveLocalConflict(
+        accessToken: String, branch: String, sessionId: String, deviceId: String,
+        fencingToken: Long, choice: String, localHash: String = ""
+    ): JSONObject = request(accessToken, "resolveLocalConflict", leasePayload(branch, sessionId, deviceId, fencingToken)
+        .put("choice", choice).put("localHash", localHash))
+
     fun resolveRecovery(
         accessToken: String, branch: String, sessionId: String, deviceId: String,
         fencingToken: Long, choice: String, localHash: String = ""
