@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val branchCoordinatorUrl = providers.gradleProperty("branchCoordinatorUrl").orElse("").get()
+
 android {
     namespace = "com.insurancerefill.android"
     compileSdk = 35
@@ -12,9 +15,13 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "BRANCH_COORDINATOR_URL", "\"$branchCoordinatorUrl\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -24,6 +31,7 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 }
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Robolectric downloads the matching Android runtime separately from Gradle dependencies.
     // Use the Google-hosted Maven Central mirror to avoid transient Central rate limiting in CI.
@@ -41,7 +49,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")\n    implementation("com.google.android.gms:play-services-auth:21.3.0")\n    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
