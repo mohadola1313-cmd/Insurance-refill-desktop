@@ -27,6 +27,10 @@ class BranchSnapshotPackageBuilderRobolectricTest {
             assertEquals(built.sizeBytes, built.packageFile.length())
             assertEquals(sha256(built.packageFile), built.sha256)
             val prepared = SnapshotPackageReader().prepare(built.packageFile, app.cacheDir)
+            assertEquals(prepared.databaseSha256, built.databaseSha256)
+            assertTrue(built.databaseSha256.matches(Regex("[a-f0-9]{64}")))
+            assertTrue(built.sha256.matches(Regex("[a-f0-9]{64}")))
+            assertTrue(built.databaseSha256 != built.sha256)
             assertTrue(DesktopSnapshotInspector().inspect(prepared.file, "P0661").canRead)
             assertTrue(repository.hasLocalDatabase("P0661"))
             repository.openExistingBranchDatabase("P0661").use {
