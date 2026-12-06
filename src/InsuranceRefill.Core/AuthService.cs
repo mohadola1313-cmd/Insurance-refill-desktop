@@ -18,7 +18,7 @@ public sealed class AuthService(Database database)
         return doc.RootElement.GetProperty("has_admin").GetBoolean();
     }
 
-    public async Task CreateInitialAdminAsync(string userId, string password, string confirmPassword, string contact, string bootstrapSecret, CancellationToken ct = default)
+    public async Task CreateInitialAdminAsync(string userId, string password, string confirmPassword, string contact, string bootstrapSecret = "", CancellationToken ct = default)
     {
         ValidatePassword(password);
         if (password != confirmPassword) throw new InvalidOperationException("Passwords do not match.");
