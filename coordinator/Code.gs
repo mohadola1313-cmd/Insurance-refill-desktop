@@ -1,0 +1,207 @@
+/**
+ * Insurance Refill branch session coordinator.
+ *
+ * Deploy as an Apps Script web app that executes as the accessing user.
+ * Required Script Properties:
+ *   BRANCH_ACCESS_JSON       {"P0661":["branch.user@example.com"]}
+ *   BRANCH_FOLDER_IDS_JSON   {"P0661":"google-drive-folder-id"}
+ *   ADMIN_EMAILS_JSON        ["admin@example.com"]
+ *
+ * Drive stores immutable snapshot objects. Script Properties hold the atomic
+ * committed pointer. This avoids a last-writer-wins "latest.db" file race.
+ */
+const COORDINATOR_VERSION = "1.0.0";
+const LEASE_SECONDS = 90;
+const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
+const BRANCH_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+function doPost(e) {
+  try {
+    const body = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
+    const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+    if (!email) return json_({ ok: false, code: "IDENTITY_UNAVAILABLE", message: "Google account identity is unavailable. Deploy the coordinator to execute as the accessing user." });
+    const action = String(body.action || "");
+    const branch = normalizeBranch_(body.branch);
+    if (!isAuthorized_(branch, email)) return json_({ ok: false, code: "BRANCH_ACCESS_DENIED" });
+    if (action === "state") return json_({ ok: true, state: readState_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(25000)) return json_({ ok: false, code: "COORDINATOR_BUSY", retryable: true });
+    try {
+      const state = readState_(branch);
+      const result = dispatchLocked_(action, body, branch, email, state);
+      writeState_(branch, state);
+      return json_({ ok: true, result: result, serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    return json_({ ok: false, code: "INVALID_REQUEST", message: String(err && err.message || err) });
+  }
+}
+
+function dispatchLocked_(action, body, branch, email, state) {
+  const now = Date.now();
+  if (action === "acquire") {
+    const sessionId = requiredText_(body.sessionId, "sessionId", 128);
+    const deviceId = requiredText_(body.deviceId, "deviceId", 128);
+    if (state.lease && state.lease.expiresAt > now) {
+      if (state.lease.sessionId !== sessionId || state.lease.deviceId !== deviceId)
+        throw codedError_("BRANCH_IN_USE", "Another active session owns this branch.");
+      state.lease.expiresAt = now + LEASE_SECONDS * 1000;
+      state.lease.heartbeatAt = now;
+      return leaseResult_(state);
+    }
+    if (state.lease && state.lease.dirty) {
+      state.recovery = {
+        required: true,
+        previousSessionId: state.lease.sessionId,
+        previousDeviceId: state.lease.deviceId,
+        previousOwnerEmail: state.lease.ownerEmail,
+        previousFencingToken: state.lease.fencingToken,
+        expiredAt: now,
+        lastLocalHash: state.lease.lastLocalHash || ""
+      };
+    }
+    const props = PropertiesService.getScriptProperties();
+    const fenceKey = "BRANCH_FENCE_" + branch;
+    const nextFence = Number(props.getProperty(fenceKey) || "0") + 1;
+    if (!Number.isSafeInteger(nextFence) || nextFence <= 0) throw new Error("Fencing counter is invalid.");
+    props.setProperty(fenceKey, String(nextFence));
+    state.lease = {
+      branch: branch, sessionId: sessionId, deviceId: deviceId,
+      ownerEmail: email, fencingToken: nextFence,
+      acquiredAt: now, heartbeatAt: now, expiresAt: now + LEASE_SECONDS * 1000,
+      dirty: false, lastLocalHash: ""
+    };
+    return leaseResult_(state);
+  }
+  if (action === "heartbeat") {
+    const lease = requireLease_(body, state, email, now);
+    lease.heartbeatAt = now;
+    lease.expiresAt = now + LEASE_SECONDS * 1000;
+    return leaseResult_(state);
+  }
+  if (action === "markDirty") {
+    const lease = requireLease_(body, state, email, now);
+    lease.dirty = true;
+    if (body.localHash) lease.lastLocalHash = validHash_(body.localHash);
+    return { dirty: true, fencingToken: lease.fencingToken, expiresAt: lease.expiresAt };
+  }
+  if (action === "commitUpload") {
+    const lease = requireLease_(body, state, email, now);
+    const expected = String(body.expectedBaseVersion || "");
+    const current = state.snapshot ? state.snapshot.version : "";
+    if (expected !== current) throw codedError_("CLOUD_VERSION_CONFLICT", "The cloud snapshot changed since this session started.");
+    const version = requiredText_(body.version, "version", 128);
+    const operationId = requiredText_(body.operationId, "operationId", 128);
+    const fileId = requiredText_(body.driveFileId, "driveFileId", 256);
+    const sha256 = validHash_(body.sha256);
+    const sizeBytes = Number(body.sizeBytes);
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_SNAPSHOT_BYTES)
+      throw codedError_("SNAPSHOT_SIZE_INVALID", "Snapshot must be between 1 byte and 10 MB.");
+    if (state.snapshot && state.snapshot.operationId === operationId) return { snapshot: state.snapshot, idempotent: true };
+    if (!lease.dirty) throw codedError_("SESSION_NOT_DIRTY", "No local changes were registered for this session.");
+    if (version === current) throw codedError_("VERSION_NOT_ADVANCED", "A committed snapshot must advance the cloud version.");
+    verifyDriveSnapshot_(branch, fileId, sha256, sizeBytes);
+    state.snapshot = {
+      branch: branch, version: version, driveFileId: fileId, sha256: sha256,
+      sizeBytes: sizeBytes, committedAt: now, committedBy: email,
+      fencingToken: lease.fencingToken, operationId: operationId
+    };
+    lease.dirty = false;
+    lease.lastLocalHash = sha256;
+    return { snapshot: state.snapshot, idempotent: false };
+  }
+  if (action === "resolveRecovery") {
+    const lease = requireLease_(body, state, email, now);
+    if (!state.recovery || !state.recovery.required) throw codedError_("NO_RECOVERY_REQUIRED", "There is no expired dirty session to recover.");
+    const choice = String(body.choice || "");
+    if (choice !== "keep-local" && choice !== "restore-cloud")
+      throw codedError_("RECOVERY_CHOICE_INVALID", "Choose keep-local or restore-cloud.");
+    if (choice === "keep-local") {
+      lease.dirty = true;
+      lease.lastLocalHash = body.localHash ? validHash_(body.localHash) : state.recovery.lastLocalHash;
+    } else {
+      lease.dirty = false;
+      lease.lastLocalHash = state.snapshot ? state.snapshot.sha256 : "";
+    }
+    state.recovery = null;
+    return { choice: choice, dirty: lease.dirty, committedSnapshot: state.snapshot };
+  }
+  if (action === "release") {
+    const lease = requireLease_(body, state, email, now);
+    if (state.recovery && state.recovery.required) throw codedError_("RECOVERY_REQUIRED", "Resolve recovery before releasing the branch.");
+    if (lease.dirty) throw codedError_("UPLOAD_REQUIRED", "Local changes must be uploaded and verified before releasing the branch.");
+    state.lease = null;
+    return { released: true };
+  }
+  throw codedError_("ACTION_UNSUPPORTED", "Unsupported coordinator action.");
+}
+
+function requireLease_(body, state, email, now) {
+  const lease = state.lease;
+  if (!lease || lease.expiresAt <= now) throw codedError_("LEASE_EXPIRED", "The branch lease has expired. Reacquire and follow recovery.");
+  if (lease.ownerEmail !== email ||
+      lease.sessionId !== String(body.sessionId || "") ||
+      lease.deviceId !== String(body.deviceId || "") ||
+      lease.fencingToken !== Number(body.fencingToken))
+    throw codedError_("FENCING_REJECTED", "Session identity or fencing token is stale.");
+  return lease;
+}
+
+function verifyDriveSnapshot_(branch, fileId, expectedHash, expectedSize) {
+  const folderMap = JSON.parse(PropertiesService.getScriptProperties().getProperty("BRANCH_FOLDER_IDS_JSON") || "{}");
+  const folderId = String(folderMap[branch] || "");
+  if (!folderId) throw codedError_("BRANCH_FOLDER_NOT_CONFIGURED", "No approved Drive folder is configured for this branch.");
+  const file = DriveApp.getFileById(fileId);
+  if (file.isTrashed() || file.getSize() !== expectedSize || file.getSize() > MAX_SNAPSHOT_BYTES)
+    throw codedError_("DRIVE_OBJECT_INVALID", "Uploaded Drive object is missing, trashed or has an unexpected size.");
+  let inBranchFolder = false;
+  const parents = file.getParents();
+  while (parents.hasNext()) if (parents.next().getId() === folderId) inBranchFolder = true;
+  if (!inBranchFolder) throw codedError_("DRIVE_FOLDER_MISMATCH", "Snapshot is not inside the approved branch folder.");
+  const bytes = file.getBlob().getBytes();
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
+  const actualHash = digest.map(b => ("0" + ((b + 256) % 256).toString(16)).slice(-2)).join("");
+  if (actualHash !== expectedHash) throw codedError_("DRIVE_HASH_MISMATCH", "Drive read-back SHA-256 verification failed.");
+}
+
+function readState_(branch) {
+  const raw = PropertiesService.getScriptProperties().getProperty("BRANCH_STATE_" + branch);
+  if (!raw) return { branch: branch, lease: null, snapshot: null, recovery: null };
+  const state = JSON.parse(raw);
+  return { branch: branch, lease: state.lease || null, snapshot: state.snapshot || null, recovery: state.recovery || null };
+}
+function writeState_(branch, state) {
+  PropertiesService.getScriptProperties().setProperty("BRANCH_STATE_" + branch, JSON.stringify(state));
+}
+function leaseResult_(state) {
+  return { lease: state.lease, snapshot: state.snapshot, recovery: state.recovery, leaseSeconds: LEASE_SECONDS };
+}
+function isAuthorized_(branch, email) {
+  const props = PropertiesService.getScriptProperties();
+  const admins = JSON.parse(props.getProperty("ADMIN_EMAILS_JSON") || "[]").map(x => String(x).toLowerCase());
+  if (admins.indexOf(email) >= 0) return true;
+  const access = JSON.parse(props.getProperty("BRANCH_ACCESS_JSON") || "{}");
+  return (access[branch] || []).map(x => String(x).trim().toLowerCase()).indexOf(email) >= 0;
+}
+function normalizeBranch_(value) {
+  const branch = String(value || "").trim();
+  if (!BRANCH_RE.test(branch)) throw new Error("A valid branch ID is required.");
+  return branch;
+}
+function requiredText_(value, name, max) {
+  const text = String(value || "").trim();
+  if (!text || text.length > max || /[\u0000-\u001f]/.test(text)) throw new Error(name + " is invalid.");
+  return text;
+}
+function validHash_(value) {
+  const hash = String(value || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw codedError_("HASH_INVALID", "A lowercase SHA-256 hash is required.");
+  return hash;
+}
+function codedError_(code, message) { const err = new Error(message); err.code = code; return err; }
+function json_(value) {
+  return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
