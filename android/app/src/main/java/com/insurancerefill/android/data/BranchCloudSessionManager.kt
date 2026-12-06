@@ -189,8 +189,10 @@ class BranchCloudSessionManager(
             coordinator.release(session.accessToken, session.branch, session.sessionId,
                 session.deviceId, session.fencingToken)
         } catch (error: Exception) {
-            throw IllegalStateException(
-                "Branch release was rejected. The local database remains on this device; reacquire or recover the session before continuing.",
+            val reopened = try { repository.openExistingBranchDatabase(session.branch) } catch (_: Exception) { null }
+            throw BranchCloudReleaseException(
+                "Branch release was rejected. The local database remains on this device; retry release or recover the session.",
+                reopened,
                 error
             )
         }
@@ -210,6 +212,12 @@ class BranchCloudSessionManager(
 }
 
 class BranchCloudSyncException(
+    message: String,
+    val reopenedLocalSession: BranchDatabaseSession?,
+    cause: Throwable
+) : IllegalStateException(message, cause)
+
+class BranchCloudReleaseException(
     message: String,
     val reopenedLocalSession: BranchDatabaseSession?,
     cause: Throwable
