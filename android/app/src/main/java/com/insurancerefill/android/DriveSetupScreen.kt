@@ -1,6 +1,7 @@
 package com.insurancerefill.android
 
 import android.app.Activity
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,20 +27,30 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import com.insurancerefill.android.data.BranchCloudSession
+import com.insurancerefill.android.data.BranchCloudSessionManager
+import com.insurancerefill.android.data.BranchDatabaseRepository
 import com.insurancerefill.android.data.BranchSessionCoordinatorClient
 import com.insurancerefill.android.data.GoogleDriveRestClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.UUID
 
 @Composable
 fun DriveSetupScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var branch by remember { mutableStateOf("") }
+    val coordinator = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL) }
+    val repository = remember(context) { BranchDatabaseRepository(context) }
+    val manager = remember(context) {
+        BranchCloudSessionManager(context, repository, coordinator)
+    }
+    var branch by remember { mutableStateOf(BranchCloudSessionRegistry.activeSession?.branch.orEmpty()) }
     var accountEmail by remember { mutableStateOf("") }
     var accessToken by remember { mutableStateOf<String?>(null) }
+    var pendingSession by remember { mutableStateOf<BranchCloudSession?>(null) }
     var status by remember { mutableStateOf("لم يتم ربط حساب Google بعد.") }
     var busy by remember { mutableStateOf(false) }
 
@@ -49,18 +60,14 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
         status = "جارٍ التحقق من حساب Google وصلاحيات Drive..."
         scope.launch {
             try {
-                val email = withContext(Dispatchers.IO) {
-                    GoogleDriveRestClient().getAccountEmail(token)
-                }
+                val email = withContext(Dispatchers.IO) { GoogleDriveRestClient().getAccountEmail(token) }
                 accountEmail = email
                 status = "تم التحقق من حساب Google: $email"
             } catch (error: Exception) {
                 accessToken = null
                 accountEmail = ""
                 status = "فشل التحقق: ${error.message ?: "خطأ غير معروف"}"
-            } finally {
-                busy = false
-            }
+            } finally { busy = false }
         }
     }
 
@@ -72,16 +79,30 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                 val authorization = Identity.getAuthorizationClient(context)
                     .getAuthorizationResultFromIntent(result.data)
                 val token = authorization.accessToken
-                if (token.isNullOrBlank()) {
-                    status = "لم تُرجع Google رمز وصول صالحًا."
-                } else {
-                    verifyToken(token)
-                }
+                if (token.isNullOrBlank()) status = "لم تُرجع Google رمز وصول صالحًا."
+                else verifyToken(token)
             } catch (error: Exception) {
                 status = "تعذر إكمال تفويض Google: ${error.message ?: "خطأ غير معروف"}"
             }
-        } else {
-            status = "تم إلغاء تفويض Google."
+        } else status = "تم إلغاء تفويض Google."
+    }
+
+    fun resolvePending(choice: String) {
+        val pending = pendingSession ?: return
+        busy = true
+        scope.launch {
+            try {
+                val resolved = withContext(Dispatchers.IO) { manager.resolveConflict(pending, choice) }
+                BranchCloudSessionRegistry.activate(manager, resolved)
+                pendingSession = null
+                status = if (choice == "keep-local") {
+                    "تم الاحتفاظ بالقاعدة المحلية. يجب رفع Snapshot موثقة قبل إغلاق الجلسة."
+                } else {
+                    "تمت استعادة آخر Snapshot سحابية بعد الاحتفاظ بنسخة استرداد محلية."
+                }
+            } catch (error: Exception) {
+                status = "فشل حل التعارض: ${error.message ?: "خطأ غير معروف"}"
+            } finally { busy = false }
         }
     }
 
@@ -89,9 +110,9 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("ربط Google Drive", style = MaterialTheme.typography.headlineSmall)
+        Text("Google Drive وجلسة الفرع", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "يستخدم التطبيق حساب Google المعتمد للفرع. رمز الوصول يبقى في الذاكرة فقط ولا يُحفظ كملف أو داخل قاعدة البيانات.",
+            "يستخدم التطبيق حساب Google المعتمد للفرع. رمز الوصول يبقى في الذاكرة فقط ولا يُحفظ داخل قاعدة البيانات.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -100,7 +121,8 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
             onValueChange = { branch = it.trim() },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("كود الفرع") },
-            singleLine = true
+            singleLine = true,
+            enabled = BranchCloudSessionRegistry.activeSession == null && pendingSession == null
         )
         Button(
             onClick = {
@@ -112,82 +134,129 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                     .addOnSuccessListener { authorization ->
                         if (authorization.hasResolution()) {
                             val pending = authorization.pendingIntent
-                            if (pending == null) {
-                                status = "Google طلبت خطوة تفويض إضافية لكن لم تُرجع PendingIntent."
-                            } else {
-                                authorizationLauncher.launch(
-                                    IntentSenderRequest.Builder(pending.intentSender).build()
-                                )
-                            }
+                            if (pending == null) status = "Google طلبت خطوة تفويض إضافية لكن لم تُرجع PendingIntent."
+                            else authorizationLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
                         } else {
                             val token = authorization.accessToken
                             if (token.isNullOrBlank()) status = "لم تُرجع Google رمز وصول صالحًا."
                             else verifyToken(token)
                         }
                     }
-                    .addOnFailureListener { error ->
-                        status = "فشل تفويض Google: ${error.message ?: "خطأ غير معروف"}"
-                    }
+                    .addOnFailureListener { error -> status = "فشل تفويض Google: ${error.message ?: "خطأ غير معروف"}" }
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (busy) "جارٍ التحقق..." else "تفويض حساب Google Drive")
-        }
+        ) { Text("تفويض حساب Google Drive") }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("حالة الحساب", style = MaterialTheme.typography.titleMedium)
                 Text(status, style = MaterialTheme.typography.bodyMedium)
-                if (accountEmail.isNotBlank()) {
-                    Text("الحساب: $accountEmail", style = MaterialTheme.typography.labelMedium)
-                }
+                if (accountEmail.isNotBlank()) Text("الحساب: $accountEmail", style = MaterialTheme.typography.labelMedium)
             }
         }
 
         Button(
             onClick = {
                 val token = accessToken
-                if (token == null) {
-                    status = "يجب تفويض Google أولًا."
-                } else if (!branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) {
-                    status = "أدخل كود فرع صحيحًا."
-                } else if (!BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL).isConfigured()) {
-                    status = "عنوان Branch Coordinator غير مضبوط في إعدادات بناء التطبيق."
-                } else {
+                if (token == null) status = "يجب تفويض Google أولًا."
+                else if (!branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) status = "أدخل كود فرع صحيحًا."
+                else if (!coordinator.isConfigured()) status = "عنوان Branch Coordinator غير مضبوط في إعدادات بناء التطبيق."
+                else {
                     busy = true
-                    status = "جارٍ التحقق من صلاحية الفرع لدى المنسق..."
+                    status = "جارٍ حجز جلسة الفرع وفحص أحدث Snapshot..."
                     scope.launch {
                         try {
-                            val response = withContext(Dispatchers.IO) {
-                                BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL)
-                                    .request(token, "state", JSONObject().put("branch", branch))
-                            }
-                            val state = response.optJSONObject("state")
-                            val snapshot = state?.optJSONObject("snapshot")
-                            val version = snapshot?.optString("version").orEmpty()
-                            val recovery = state?.optJSONObject("recovery")
-                            status = buildString {
-                                append("المنسق متصل والفرع مصرح به.")
-                                if (version.isNotBlank()) append(" آخر نسخة سحابية: $version.")
-                                if (recovery?.optBoolean("required", false) == true) append(" توجد حالة استعادة معلقة.")
+                            val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                                ?: UUID.randomUUID().toString()
+                            val acquired = withContext(Dispatchers.IO) { manager.acquire(token, branch, deviceId) }
+                            if (acquired.readyForWork) {
+                                BranchCloudSessionRegistry.activate(manager, acquired)
+                                status = if (acquired.dirty) {
+                                    "الجلسة نشطة، والقاعدة المحلية تحتاج إلى رفع أول Snapshot موثقة."
+                                } else {
+                                    "الجلسة نشطة. تم التحقق من أحدث Snapshot وربط قاعدة الفرع المحلية."
+                                }
+                            } else {
+                                pendingSession = acquired
+                                status = if (acquired.recoveryRequired) {
+                                    "اكتُشف انقطاع سابق مع تغييرات غير مرفوعة. يلزم قرار استرداد قبل العمل."
+                                } else {
+                                    "النسخة المحلية تختلف عن آخر Snapshot سحابية. يلزم حل التعارض قبل العمل."
+                                }
                             }
                         } catch (error: Exception) {
-                            status = "فشل اتصال المنسق: ${error.message ?: "خطأ غير معروف"}"
-                        } finally {
-                            busy = false
-                        }
+                            status = "تعذر بدء جلسة الفرع: ${error.message ?: "خطأ غير معروف"}"
+                        } finally { busy = false }
                     }
                 }
             },
-            enabled = !busy && accessToken != null,
+            enabled = !busy && accessToken != null && BranchCloudSessionRegistry.activeSession == null && pendingSession == null,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("التحقق من صلاحية الفرع والمنسق")
+        ) { Text("بدء جلسة عمل للفرع") }
+
+        pendingSession?.let { pending ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("استرداد / تعارض البيانات", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "لن يبدأ العمل قبل اختيار مصدر البيانات. الاحتفاظ بالمحلي يجعله بحاجة إلى رفع؛ الاستعادة السحابية تحفظ نسخة محلية احتياطية أولًا.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(onClick = { resolvePending("keep-local") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("الاحتفاظ بالبيانات المحلية")
+                    }
+                    Button(onClick = { resolvePending("restore-cloud") }, enabled = !busy && pending.preparedRemoteSnapshot != null, modifier = Modifier.fillMaxWidth()) {
+                        Text("استعادة آخر نسخة سحابية")
+                    }
+                }
+            }
+        }
+
+        BranchCloudSessionRegistry.activeSession?.let { active ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("جلسة الفرع نشطة: ${active.branch}", style = MaterialTheme.typography.titleMedium)
+                    Text("Fencing token: ${active.fencingToken}", style = MaterialTheme.typography.bodySmall)
+                    Text(if (active.dirty) "الحالة: توجد تغييرات محلية تحتاج إلى رفع." else "الحالة: لا توجد تغييرات معلّمة للرفع.")
+                    Button(
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val updated = withContext(Dispatchers.IO) { manager.uploadAndCommit(active, accountEmail) }
+                                    BranchCloudSessionRegistry.update(updated)
+                                    status = "تم رفع Snapshot والتحقق منها واعتمادها لدى المنسق."
+                                } catch (error: Exception) {
+                                    status = "فشل الرفع: ${error.message ?: "خطأ غير معروف"}"
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && active.dirty,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("رفع التغييرات والتحقق منها") }
+                    Button(
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { manager.release(active) }
+                                    BranchCloudSessionRegistry.clear()
+                                    status = "تم إغلاق الجلسة بعد التحقق من حفظ التغييرات."
+                                } catch (error: Exception) {
+                                    status = "تعذر إغلاق الجلسة بأمان: ${error.message ?: "خطأ غير معروف"}"
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && !active.dirty,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إغلاق جلسة الفرع") }
+                }
+            }
         }
 
         Text(
-            "لا يبدأ التطبيق جلسة عمل أو يرفع بيانات من هذه الشاشة حتى تكتمل إعدادات OAuth والمنسق ومجلد الفرع.",
+            "لا يُسمح بالعمل قبل حجز الجلسة والتحقق من Snapshot. عند وجود تعارض أو انقطاع سابق، يجب حله أولًا.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
