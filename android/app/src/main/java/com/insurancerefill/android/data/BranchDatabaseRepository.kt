@@ -126,7 +126,11 @@ class BranchDatabaseRepository(
                     "Local SQLite integrity check failed; recovery files were retained."
                 }
             }
-            if (database.isWriteAheadLoggingEnabled) {
+            val journalMode = database.rawQuery("PRAGMA journal_mode", null).use { cursor ->
+                check(cursor.moveToFirst()) { "SQLite journal mode could not be read." }
+                cursor.getString(0)
+            }
+            if (journalMode.equals("wal", ignoreCase = true)) {
                 database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
                     check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
                         "SQLite WAL checkpoint is busy; recovery files were retained."
@@ -421,7 +425,11 @@ class BranchDatabaseSession internal constructor(
     fun checkpointAndCloseForSnapshot() {
         check(database.isOpen) { "Branch database session is already closed." }
         check(!database.inTransaction()) { "Cannot snapshot while a database transaction is active." }
-        if (database.isWriteAheadLoggingEnabled) {
+        val journalMode = database.rawQuery("PRAGMA journal_mode", null).use { cursor ->
+            check(cursor.moveToFirst()) { "SQLite journal mode could not be read." }
+            cursor.getString(0)
+        }
+        if (journalMode.equals("wal", ignoreCase = true)) {
             database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
                 check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
                     "SQLite WAL checkpoint is busy; snapshot packaging was aborted."
