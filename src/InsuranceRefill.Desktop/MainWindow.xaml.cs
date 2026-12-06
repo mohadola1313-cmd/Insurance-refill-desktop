@@ -247,7 +247,7 @@ public partial class MainWindow : Window
 
  private async void ManageUsers_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
+  if(_session?.Role!="admin"||_authService is null||_workspace is null||_database is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
   var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
   var branches=await GetKnownBranchesAsync();
