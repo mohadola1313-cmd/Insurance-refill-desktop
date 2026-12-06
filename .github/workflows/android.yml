@@ -73,7 +73,7 @@ jobs:
           retention-days: 7
       - name: Compile Android SQLite instrumentation tests
         run: gradle -p android assembleDebugAndroidTest
-      # Emulator execution is intentionally disabled for Phase 3 by user instruction.
+      # Emulator and device runtime execution are intentionally disabled by user instruction.
       # Keep the instrumentation APK compile-only; never boot an emulator or run connectedDebugAndroidTest here.
       - name: Assemble debug APK
         run: gradle -p android assembleDebug
