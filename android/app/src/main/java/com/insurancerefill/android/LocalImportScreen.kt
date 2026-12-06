@@ -55,7 +55,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val repository = remember(context) { BranchDatabaseRepository(context) }
     val reader = remember { XlsxWorkbookReader() }
-    val cloudModeConfigured = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL).isConfigured() }
+    val cloudModeConfigured = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_DEPLOYMENT_ID).isConfigured() }
 
     var branch by remember { mutableStateOf(BranchCloudSessionRegistry.activeSession?.branch.orEmpty()) }
     var snapshotFile by remember { mutableStateOf<File?>(null) }
