@@ -113,6 +113,20 @@ function dispatchLocked_(action, body, branch, email, state) {
     lease.lastLocalHash = sha256;
     return { snapshot: state.snapshot, idempotent: false };
   }
+  if (action === "resolveLocalConflict") {
+    const lease = requireLease_(body, state, email, now);
+    const choice = String(body.choice || "");
+    if (choice !== "keep-local" && choice !== "restore-cloud")
+      throw codedError_("RECOVERY_CHOICE_INVALID", "Choose keep-local or restore-cloud.");
+    if (choice === "keep-local") {
+      lease.dirty = true;
+      lease.lastLocalHash = body.localHash ? validHash_(body.localHash) : lease.lastLocalHash;
+    } else {
+      lease.dirty = false;
+      lease.lastLocalHash = state.snapshot ? state.snapshot.sha256 : "";
+    }
+    return { choice: choice, dirty: lease.dirty, committedSnapshot: state.snapshot };
+  }
   if (action === "resolveRecovery") {
     const lease = requireLease_(body, state, email, now);
     if (!state.recovery || !state.recovery.required) throw codedError_("NO_RECOVERY_REQUIRED", "There is no expired dirty session to recover.");
