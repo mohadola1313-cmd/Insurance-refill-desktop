@@ -54,6 +54,7 @@ public partial class MainWindow : Window
  private int _milkCount;
  private bool _settingBranchScope;
  private System.Windows.Threading.DispatcherTimer? _driveBackupTimer;
+ private System.Windows.Threading.DispatcherTimer? _identityValidationTimer;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
  private string? CurrentBranchScope
  {
@@ -69,7 +70,16 @@ public partial class MainWindow : Window
  {
   InitializeComponent();
   Loaded+=MainWindow_Loaded;
-  Closed+=(_,_)=>_driveBackupTimer?.Stop();
+  Closed+=async (_,_) =>
+  {
+   _driveBackupTimer?.Stop();
+   _identityValidationTimer?.Stop();
+   if(_authService is not null)
+   {
+    try { await _authService.LogoutAsync(); }
+    catch { /* Local session is cleared even if the network is unavailable during shutdown. */ }
+   }
+  };
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
  }
@@ -96,6 +106,29 @@ public partial class MainWindow : Window
    var login=new LoginWindow(_authService,_database){Owner=this};
    if(login.ShowDialog()!=true||login.Session is null){Close();return;}
    _session=login.Session;
+   _identityValidationTimer=new System.Windows.Threading.DispatcherTimer
+   {
+    Interval=TimeSpan.FromMinutes(5)
+   };
+   _identityValidationTimer.Tick+=async (_,_) =>
+   {
+    _identityValidationTimer?.Stop();
+    try
+    {
+     if(_authService is not null) await _authService.ValidateSessionAsync();
+    }
+    catch(Exception identityEx)
+    {
+     MessageBox.Show("Your central identity session is no longer valid. The application will close.\\n\\n"+identityEx.Message,
+      "Sign-in required",MessageBoxButton.OK,MessageBoxImage.Warning);
+     Close();
+    }
+    finally
+    {
+     if(IsLoaded&&IsVisible)_identityValidationTimer?.Start();
+    }
+   };
+   _identityValidationTimer.Start();
    // Expand the main workspace only after successful sign-in; keep the normal Windows title bar and taskbar.
    WindowState=WindowState.Maximized;
    _masterManager=new MasterManagerService(_database);

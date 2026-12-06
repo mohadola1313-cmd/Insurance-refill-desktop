@@ -8,9 +8,10 @@ namespace InsuranceRefill.Core;
 public sealed class AuthService(Database database)
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
-    private string? _accessToken;
+    private static readonly SemaphoreSlim RefreshGate = new(1, 1);
+    private UserSession? _session;
 
-    public void UseSession(UserSession? session) => _accessToken = session?.AccessToken;
+    public void UseSession(UserSession? session) => _session = session;
 
     public async Task<bool> HasAdminAsync(CancellationToken ct = default)
     {
@@ -59,6 +60,31 @@ public sealed class AuthService(Database database)
         return result;
     }
 
+    public async Task ValidateSessionAsync(CancellationToken ct = default)
+    {
+        using var doc = await PostAsync("session_check", new { }, true, ct);
+        var profile = doc.RootElement.GetProperty("profile");
+        var active = _session ?? throw new UnauthorizedAccessException("Your session is no longer active. Sign in again.");
+        if (!string.Equals(profile.GetProperty("user_id").GetString(), active.UserId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(profile.GetProperty("role").GetString(), active.Role, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(profile.GetProperty("branch").GetString() ?? "", active.Branch, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Your account permissions changed. Sign in again.");
+    }
+
+    public async Task LogoutAsync(CancellationToken ct = default)
+    {
+        var session = _session;
+        _session = null;
+        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken)) return;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{SupabaseIdentityOptions.ProjectUrl}/auth/v1/logout");
+        request.Headers.TryAddWithoutValidation("apikey", SupabaseIdentityOptions.PublishableKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        using var response = await Http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException($"Identity logout failed (HTTP {(int)response.StatusCode}).");
+    }
+
     public async Task<IReadOnlyList<UserSummary>> GetUsersAsync(CancellationToken ct = default)
     {
         using var doc = await PostAsync("list_users", new { }, true, ct);
@@ -92,9 +118,19 @@ public sealed class AuthService(Database database)
         node["action"] = action;
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.TryAddWithoutValidation("apikey", SupabaseIdentityOptions.PublishableKey);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",
-            authenticated ? _accessToken ?? throw new UnauthorizedAccessException("Administrator session expired. Sign in again.")
-                         : SupabaseIdentityOptions.PublishableKey);
+        if (authenticated)
+        {
+            await RefreshTokenAsync(force: false, ct);
+            var token = _session?.AccessToken;
+            if (string.IsNullOrWhiteSpace(token))
+                throw new UnauthorizedAccessException("Your session expired. Sign in again.");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+        else
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", SupabaseIdentityOptions.PublishableKey);
+        }
+
         request.Content = new StringContent(node.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await Http.SendAsync(request, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
@@ -105,9 +141,64 @@ public sealed class AuthService(Database database)
         {
             var message = parsed.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
             parsed.Dispose();
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                throw new UnauthorizedAccessException(string.IsNullOrWhiteSpace(message) ? "Your session is invalid or expired. Sign in again." : message);
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(message) ? $"Identity request failed (HTTP {(int)response.StatusCode})." : message);
         }
         return parsed;
+    }
+
+    private async Task RefreshTokenAsync(bool force, CancellationToken ct)
+    {
+        await RefreshGate.WaitAsync(ct);
+        try
+        {
+            var session = _session;
+            if (session is null) throw new UnauthorizedAccessException("No active identity session. Sign in again.");
+            var expiry = GetJwtExpiry(session.AccessToken);
+            if (!force && expiry.HasValue && expiry.Value > DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds())
+                return;
+            if (string.IsNullOrWhiteSpace(session.RefreshToken))
+                throw new UnauthorizedAccessException("Your identity session cannot be renewed. Sign in again.");
+
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                $"{SupabaseIdentityOptions.ProjectUrl}/auth/v1/token?grant_type=refresh_token");
+            request.Headers.TryAddWithoutValidation("apikey", SupabaseIdentityOptions.PublishableKey);
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(new { refresh_token = session.RefreshToken }),
+                Encoding.UTF8, "application/json");
+            using var response = await Http.SendAsync(request, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _session = null;
+                throw new UnauthorizedAccessException("Your identity session expired or was revoked. Sign in again.");
+            }
+            using var doc = JsonDocument.Parse(body);
+            var access = doc.RootElement.GetProperty("access_token").GetString() ?? "";
+            var refresh = doc.RootElement.GetProperty("refresh_token").GetString() ?? "";
+            if (string.IsNullOrWhiteSpace(access) || string.IsNullOrWhiteSpace(refresh))
+            {
+                _session = null;
+                throw new UnauthorizedAccessException("Identity provider returned an incomplete renewed session. Sign in again.");
+            }
+            _session = session with { AccessToken = access, RefreshToken = refresh };
+        }
+        finally { RefreshGate.Release(); }
+    }
+
+    private static long? GetJwtExpiry(string token)
+    {
+        try
+        {
+            var parts = token.Split('.');
+            if (parts.Length != 3) return null;
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+            using var doc = JsonDocument.Parse(Convert.FromBase64String(payload));
+            return doc.RootElement.TryGetProperty("exp", out var exp) && exp.TryGetInt64(out var value) ? value : null;
+        }
+        catch { return null; }
     }
 
     private static string NormalizeId(string value)
