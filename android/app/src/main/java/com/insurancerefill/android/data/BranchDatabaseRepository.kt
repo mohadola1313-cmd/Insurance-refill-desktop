@@ -92,6 +92,63 @@ class BranchDatabaseRepository(
         }
     }
 
+    /**
+     * Recovers a local SQLite WAL after an abnormal process exit. The main DB
+     * and any sidecars are copied to a retained recovery directory before SQLite
+     * is opened and asked to checkpoint. The resulting DB is then re-inspected.
+     */
+    fun checkpointAndHashLocalDatabase(expectedBranch: String, recoveryDirectory: File): String {
+        val branch = normalizeBranch(expectedBranch)
+        val target = appContext.getDatabasePath(databaseName(branch))
+        check(target.isFile) { "No local database exists for branch $branch." }
+        val sidecars = sidecarFiles(target).filter(File::exists)
+        if (sidecars.isNotEmpty()) {
+            if (!recoveryDirectory.exists()) check(recoveryDirectory.mkdirs())
+            val suffix = UUID.randomUUID().toString()
+            val mainBackup = File(recoveryDirectory, "recovery-${branch}-${suffix}.db")
+            target.inputStream().use { input -> mainBackup.outputStream().use { output -> input.copyTo(output) } }
+            sidecars.forEach { sidecar ->
+                val backup = File(recoveryDirectory, "recovery-${branch}-${suffix}${if (sidecar.name.endsWith("-wal")) ".wal" else ".shm"}")
+                sidecar.inputStream().use { input -> backup.outputStream().use { output -> input.copyTo(output) } }
+            }
+            check(mainBackup.isFile && mainBackup.length() > 0) {
+                "A local recovery copy could not be retained; SQLite recovery was not attempted."
+            }
+        }
+        val database = SQLiteDatabase.openDatabase(
+            target.absolutePath, null,
+            SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        )
+        try {
+            database.setForeignKeyConstraintsEnabled(true)
+            database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                    "Local SQLite integrity check failed; recovery files were retained."
+                }
+            }
+            if (database.isWriteAheadLoggingEnabled) {
+                database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                        "SQLite WAL checkpoint is busy; recovery files were retained."
+                    }
+                }
+                database.rawQuery("PRAGMA journal_mode=DELETE", null).use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("delete", ignoreCase = true)) {
+                        "SQLite could not finalize WAL recovery; recovery files were retained."
+                    }
+                }
+            }
+        } finally {
+            database.close()
+        }
+        check(sidecarFiles(target).none(File::exists)) {
+            "SQLite sidecars remain after recovery; local data was not replaced."
+        }
+        val inspection = inspector.inspect(target, branch)
+        check(inspection.canRead) { "Recovered local database failed branch validation: ${inspection.message}" }
+        return sha256(target)
+    }
+
     fun localDatabaseSha256(expectedBranch: String): String {
         val branch = normalizeBranch(expectedBranch)
         val target = appContext.getDatabasePath(databaseName(branch))
