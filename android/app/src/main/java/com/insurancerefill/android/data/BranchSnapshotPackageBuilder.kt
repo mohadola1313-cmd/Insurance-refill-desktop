@@ -8,7 +8,8 @@ import java.util.zip.GZIPOutputStream
 data class BuiltBranchSnapshot(
     val packageFile: File,
     val sha256: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val databaseSha256: String
 )
 
 /**
@@ -55,7 +56,7 @@ class BranchSnapshotPackageBuilder(
             require(size in 1..maxPackageBytes) {
                 "Compressed branch snapshot exceeds the 10 MB cloud safety limit."
             }
-            return BuiltBranchSnapshot(packageFile, sha256(packageFile), size)
+            return BuiltBranchSnapshot(packageFile, sha256(packageFile), size, beforeHash)
         } catch (error: Exception) {
             packageFile.delete()
             throw error
