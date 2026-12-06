@@ -50,11 +50,13 @@ class BranchCloudSessionManager(
         val result = response.getJSONObject("result")
         val lease = result.getJSONObject("lease")
         val fencingToken = lease.getLong("fencingToken")
+        var stagedPrepared: PreparedSnapshot? = null
         try {
             val folderId = result.optString("driveFolderId")
             check(folderId.isNotBlank()) { "The Admin-owned Drive folder is not configured for this branch." }
             val snapshotJson = result.optJSONObject("snapshot")
             val prepared = snapshotJson?.let { downloadAndPrepare(accessToken, branch, it) }
+            stagedPrepared = prepared
             val recoveryRequired = result.optJSONObject("recovery")?.optBoolean("required", false) == true
 
             if (snapshotJson == null && !repository.hasLocalDatabase(branch)) {
@@ -96,6 +98,7 @@ class BranchCloudSessionManager(
             return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
                 folderId, snapshotJson.optString("version"), local, null, false, false, false)
         } catch (error: Exception) {
+            stagedPrepared?.file?.delete()
             // No dirty state is recorded until a usable local DB is open. Therefore
             // an initialization failure can safely release the just-acquired lease.
             try {
