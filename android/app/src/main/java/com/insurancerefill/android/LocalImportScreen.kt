@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import com.insurancerefill.android.data.AndroidReferenceManager
 import com.insurancerefill.android.data.AndroidSalesImportEngine
 import com.insurancerefill.android.data.BranchDatabaseRepository
 import com.insurancerefill.android.data.BranchDatabaseSession
+import com.insurancerefill.android.data.BranchSessionCoordinatorClient
 import com.insurancerefill.android.data.ImportPreview
 import com.insurancerefill.android.data.ImportResult
 import com.insurancerefill.android.data.ReferencePreviewResult
@@ -53,13 +55,14 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val repository = remember(context) { BranchDatabaseRepository(context) }
     val reader = remember { XlsxWorkbookReader() }
+    val cloudModeConfigured = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL).isConfigured() }
 
-    var branch by remember { mutableStateOf("") }
+    var branch by remember { mutableStateOf(BranchCloudSessionRegistry.activeSession?.branch.orEmpty()) }
     var snapshotFile by remember { mutableStateOf<File?>(null) }
     var masterFile by remember { mutableStateOf<File?>(null) }
     var milkFile by remember { mutableStateOf<File?>(null) }
     var salesFile by remember { mutableStateOf<File?>(null) }
-    var session by remember { mutableStateOf<BranchDatabaseSession?>(null) }
+    var session by remember { mutableStateOf(BranchCloudSessionRegistry.activeSession?.localSession) }
     var parsedWorkbook by remember { mutableStateOf<WorkbookReadResult?>(null) }
     var preview by remember { mutableStateOf<ImportPreview?>(null) }
     var result by remember { mutableStateOf<ImportResult?>(null) }
@@ -72,8 +75,25 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
 
     val localDatabaseExists = branch.matches(Regex("[A-Za-z0-9_-]{1,32}")) && repository.hasLocalDatabase(branch)
 
+    LaunchedEffect(BranchCloudSessionRegistry.activeSession) {
+        val cloud = BranchCloudSessionRegistry.activeSession
+        if (cloud != null) {
+            branch = cloud.branch
+            session = cloud.localSession
+        }
+    }
+
     DisposableEffect(session) {
-        onDispose { session?.close() }
+        onDispose {
+            if (BranchCloudSessionRegistry.activeSession?.localSession !== session) session?.close()
+        }
+    }
+
+    suspend fun markCloudDirtyBeforeWrite() {
+        val cloud = BranchCloudSessionRegistry.activeSession ?: return
+        val manager = BranchCloudSessionRegistry.manager ?: error("مدير جلسة الفرع غير متاح.")
+        val updated = withContext(Dispatchers.IO) { manager.markDirty(cloud) }
+        BranchCloudSessionRegistry.update(updated)
     }
 
     fun copyPicked(uri: Uri, prefix: String, callback: (File) -> Unit) {
@@ -159,7 +179,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
     ) {
         Text("البيانات والاستيراد المحلي", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "مرجعية التوافق: Windows Desktop 2.0.8. لا يوجد رفع إلى Drive أو تعديل لقاعدة المصدر.",
+            if (cloudModeConfigured) "وضع السحابة مضبوط: يجب بدء جلسة فرع من الإعدادات قبل فتح قاعدة البيانات أو تعديلها." else "وضع محلي فقط: لا يوجد اتصال سحابي أو تعديل لقاعدة المصدر.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -213,7 +233,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     },
-                    enabled = session == null && !busy && branch.isNotBlank()
+                    enabled = session == null && !busy && branch.isNotBlank() && !cloudModeConfigured
                 ) { Text("فحص وفتح قاعدة الفرع") }
                 if (session != null) {
                     Text("الفرع النشط: ${session?.branch}", color = MaterialTheme.colorScheme.primary)
@@ -272,6 +292,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         if (active != null && file != null) scope.launch {
                             busy = true
                             try {
+                                markCloudDirtyBeforeWrite()
                                 val committed = withContext(Dispatchers.IO) {
                                     AndroidReferenceManager(active).replaceMasterWorkbook(file, p)
                                 }
@@ -325,6 +346,7 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
                         if (active != null && file != null) scope.launch {
                             busy = true
                             try {
+                                markCloudDirtyBeforeWrite()
                                 val committed = withContext(Dispatchers.IO) {
                                     AndroidReferenceManager(active).refreshMilkWorkbook(file, p)
                                 }
