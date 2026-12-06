@@ -73,7 +73,7 @@ private data class NavDestination(val label: String, val icon: ImageVector)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InsuranceRefillApp() {
+fun InsuranceRefillApp() {
     val destinations = listOf(
         NavDestination("الرئيسية", Icons.Default.Home),
         NavDestination("استيراد", Icons.Default.UploadFile),
