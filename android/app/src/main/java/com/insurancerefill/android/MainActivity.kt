@@ -93,8 +93,8 @@ private fun InsuranceRefillApp() {
             if (active != null && manager != null) {
                 val idleFor = System.currentTimeMillis() - BranchCloudSessionRegistry.lastActivityAtMillis
                 if (idleFor >= 15 * 60 * 1000L) {
+                    var closing = active
                     try {
-                        var closing = active
                         if (closing.dirty) {
                             val email = withContext(Dispatchers.IO) {
                                 GoogleDriveRestClient().getAccountEmail(closing.accessToken)
@@ -106,9 +106,9 @@ private fun InsuranceRefillApp() {
                         BranchCloudSessionRegistry.clear()
                     } catch (error: Exception) {
                         if (error is BranchCloudSyncException && error.reopenedLocalSession != null) {
-                            BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession, dirty = true))
+                            BranchCloudSessionRegistry.update(closing.copy(localSession = error.reopenedLocalSession, dirty = true))
                         } else if (error is BranchCloudReleaseException && error.reopenedLocalSession != null) {
-                            BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession))
+                            BranchCloudSessionRegistry.update(closing.copy(localSession = error.reopenedLocalSession))
                         }
                         BranchCloudSessionRegistry.setLeaseHealth(false)
                     }
