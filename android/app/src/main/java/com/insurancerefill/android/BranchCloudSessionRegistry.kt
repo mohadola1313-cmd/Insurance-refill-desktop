@@ -15,20 +15,38 @@ object BranchCloudSessionRegistry {
         private set
     var manager by mutableStateOf<BranchCloudSessionManager?>(null)
         private set
+    var leaseHealthy by mutableStateOf(true)
+        private set
+    var lastActivityAtMillis by mutableStateOf(System.currentTimeMillis())
+        private set
 
     fun activate(sessionManager: BranchCloudSessionManager, session: BranchCloudSession) {
         require(session.readyForWork) { "A branch session cannot be activated before snapshot validation and recovery." }
         manager = sessionManager
         activeSession = session
+        leaseHealthy = true
+        touch()
     }
 
     fun update(session: BranchCloudSession) {
         check(manager != null) { "No cloud session manager is registered." }
         activeSession = session
+        leaseHealthy = true
+        touch()
+    }
+
+    fun setLeaseHealth(healthy: Boolean) {
+        leaseHealthy = healthy
+    }
+
+    fun touch() {
+        lastActivityAtMillis = System.currentTimeMillis()
     }
 
     fun clear() {
         activeSession = null
         manager = null
+        leaseHealthy = true
+        touch()
     }
 }
