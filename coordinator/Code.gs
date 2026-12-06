@@ -1,7 +1,7 @@
 /**
  * Insurance Refill branch session coordinator.
  *
- * Deploy as an Apps Script web app that executes as the accessing user.
+ * Deploy as an Apps Script API Executable. Android calls coordinatorApi through the official scripts.run endpoint.
  * Required Script Properties:
  *   BRANCH_ACCESS_JSON       {"P0661":["branch.user@example.com"]}
  *   BRANCH_FOLDER_IDS_JSON   {"P0661":"google-drive-folder-id"}

@@ -41,7 +41,7 @@ If a dirty lease expires, the next owner receives a recovery-required state. It 
 
 ### Deployment gate
 
-The source is not a deployed service. Before any branch session can be enabled, an administrator must create the Apps Script project, set the Script Properties, deploy the web app with the documented identity mode, and configure the Android OAuth client. Until those external configuration steps and integration checks are complete, Android must remain in local-only mode.
+The source is not a deployed service. Before any branch session can be enabled, an administrator must create the Apps Script project, set the Script Properties, deploy the API Executable with the documented access policy, and configure the Android OAuth client. Until those external configuration steps and integration checks are complete, Android must remain in local-only mode.
 
 ## Validation
 
@@ -67,5 +67,5 @@ Run `node tools/test_branch_coordinator.mjs` for deterministic coordinator proto
 - The current native screens still do not implement the full Explore, Follow Up, medical-document or scanner workflows. Any future write path must call the session dirty marker before mutating SQLite.
 - A live OAuth Android client, certificate SHA-1 registration, Drive API enablement, Admin-owned folder sharing, Apps Script deployment and per-branch Script Properties are external setup tasks. CI cannot create or verify those cloud resources.
 - The coordinator's Script Properties and Apps Script ownership are security-critical. Only trusted administrators may edit the script or its properties.
-- Android's coordinator URL is injected at build time with `-PbranchCoordinatorDeploymentId=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
+- Android's coordinator API Executable deployment ID is injected at build time with `-PbranchCoordinatorDeploymentId=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
 - Until the external setup is complete and an authenticated two-device integration is verified, do not use real branch data or enable a production pilot.

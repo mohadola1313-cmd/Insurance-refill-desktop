@@ -19,9 +19,7 @@ Record the exact Drive folder ID for each branch. Configure the same mapping in 
 
 ## 3. Deploy the coordinator
 
-Follow [coordinator/README.md](../coordinator/README.md). Deploy the standalone Apps Script web app with:
-- Execute as: **User accessing the web app**
-- Access: **Anyone with a Google account**
+Follow [coordinator/README.md](../coordinator/README.md). Link the Apps Script project to the same standard Google Cloud project used by the Android OAuth client, enable the Google Apps Script API, and deploy the script as an **API Executable** with access set to **Anyone with a Google account**.
 - Branch access restricted by `BRANCH_ACCESS_JSON`
 - Admin accounts restricted by `ADMIN_EMAILS_JSON`
 
@@ -29,10 +27,10 @@ The script must be owned by the organization/Admin and only trusted administrato
 
 ## 4. Build with the deployed endpoint
 
-Pass the exact Apps Script `/exec` URL to Gradle:
+Pass the Apps Script API Executable deployment ID to Gradle:
 
 ```bash
-gradle -p android -PbranchCoordinatorUrl=https://script.google.com/macros/s/DEPLOYMENT_ID/exec assembleDebug
+gradle -p android -PbranchCoordinatorDeploymentId=API_EXECUTABLE_DEPLOYMENT_ID assembleDebug
 ```
 
 The default CI build intentionally omits the URL and remains local-only. Do not add the deployed URL to a public source file if the deployment URL is considered internal configuration.
@@ -50,4 +48,4 @@ Before a pilot:
 8. Confirm normal close and 15-minute idle close both commit before releasing the lease.
 9. Confirm a failed upload leaves the last committed cloud pointer and local recovery copy intact.
 
-No live Google account, Drive folder, Apps Script deployment or two-device test has been performed by CI. These are manual external acceptance gates, not emulator tests.
+No live Google account, Drive folder, Apps Script API Executable deployment or two-device test has been performed by CI. These are manual external acceptance gates, not emulator tests.
