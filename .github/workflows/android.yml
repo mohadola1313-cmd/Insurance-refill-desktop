@@ -25,7 +25,11 @@ jobs:
       - name: Validate shared Desktop and Android business-rule vectors
         run: python3 tools/validate_android_test_vectors.py
       - name: Validate branch coordinator lease and recovery protocol
-        run: node tools/test_branch_coordinator.mjs
+        timeout-minutes: 2
+        run: |
+          node --check tools/test_branch_coordinator.mjs
+          node --check < coordinator/Code.gs
+          node tools/test_branch_coordinator.mjs
       - name: Set up .NET 8
         uses: actions/setup-dotnet@v4
         with:
