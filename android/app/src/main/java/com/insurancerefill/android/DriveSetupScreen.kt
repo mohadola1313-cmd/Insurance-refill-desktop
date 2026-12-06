@@ -42,7 +42,7 @@ import java.util.UUID
 fun DriveSetupScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val coordinator = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_URL) }
+    val coordinator = remember { BranchSessionCoordinatorClient(BuildConfig.BRANCH_COORDINATOR_DEPLOYMENT_ID) }
     val repository = remember(context) { BranchDatabaseRepository(context) }
     val manager = remember(context) {
         BranchCloudSessionManager(context, repository, coordinator)
@@ -168,7 +168,7 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                 val token = accessToken
                 if (token == null) status = "يجب تفويض Google أولًا."
                 else if (!branch.matches(Regex("[A-Za-z0-9_-]{1,32}"))) status = "أدخل كود فرع صحيحًا."
-                else if (!coordinator.isConfigured()) status = "عنوان Branch Coordinator غير مضبوط في إعدادات بناء التطبيق."
+                else if (!coordinator.isConfigured()) status = "Deployment ID الخاص بـ Apps Script API غير مضبوط في إعدادات بناء التطبيق."
                 else {
                     busy = true
                     status = "جارٍ حجز جلسة الفرع وفحص أحدث Snapshot..."

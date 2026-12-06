@@ -4,7 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val branchCoordinatorUrl = providers.gradleProperty("branchCoordinatorUrl").orElse("").get()
+val branchCoordinatorDeploymentId = providers.gradleProperty("branchCoordinatorDeploymentId").orElse("").get()
+val escapedCoordinatorDeploymentId = branchCoordinatorDeploymentId
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.insurancerefill.android"
@@ -15,7 +18,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "BRANCH_COORDINATOR_URL", "\"$branchCoordinatorUrl\"")
+        buildConfigField("String", "BRANCH_COORDINATOR_DEPLOYMENT_ID", "\"$escapedCoordinatorDeploymentId\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {

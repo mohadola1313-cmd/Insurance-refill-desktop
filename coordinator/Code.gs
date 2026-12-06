@@ -15,28 +15,45 @@ const LEASE_SECONDS = 90;
 const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 const BRANCH_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
+/**
+ * Apps Script API Executable entry point. scripts.run accepts and returns
+ * JSON-compatible objects; Android calls this function directly.
+ */
+function coordinatorApi(request) {
+  return handleCoordinatorRequest_(request || {});
+}
+
+/** Optional browser/manual diagnostic entry point; Android does not call doPost. */
 function doPost(e) {
+  let request = {};
   try {
-    const body = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
+    request = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
+  } catch (err) {
+    return json_({ ok: false, code: "INVALID_JSON", message: "Request body must be valid JSON." });
+  }
+  return json_(handleCoordinatorRequest_(request));
+}
+
+function handleCoordinatorRequest_(body) {
+  try {
     const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
-    if (!email) return json_({ ok: false, code: "IDENTITY_UNAVAILABLE", message: "Google account identity is unavailable. Deploy the coordinator to execute as the accessing user." });
+    if (!email) return { ok: false, code: "IDENTITY_UNAVAILABLE", message: "Google account identity is unavailable for this API execution." };
     const action = String(body.action || "");
     const branch = normalizeBranch_(body.branch);
-    if (!isAuthorized_(branch, email)) return json_({ ok: false, code: "BRANCH_ACCESS_DENIED" });
-    if (action === "state") return json_({ ok: true, state: publicState_(readState_(branch)), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
-
+    if (!isAuthorized_(branch, email)) return { ok: false, code: "BRANCH_ACCESS_DENIED" };
+    if (action === "state") return { ok: true, state: publicState_(readState_(branch)), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION };
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(25000)) return json_({ ok: false, code: "COORDINATOR_BUSY", retryable: true });
+    if (!lock.tryLock(25000)) return { ok: false, code: "COORDINATOR_BUSY", retryable: true };
     try {
       const state = readState_(branch);
       const result = dispatchLocked_(action, body, branch, email, state);
       writeState_(branch, state);
-      return json_({ ok: true, result: result, serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
+      return { ok: true, result: result, serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION };
     } finally {
       lock.releaseLock();
     }
   } catch (err) {
-    return json_({ ok: false, code: String(err && err.code || "INVALID_REQUEST"), message: String(err && err.message || err) });
+    return { ok: false, code: String(err && err.code || "INVALID_REQUEST"), message: String(err && err.message || err) };
   }
 }
 

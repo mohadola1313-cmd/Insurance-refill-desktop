@@ -12,7 +12,7 @@ The Apps Script coordinator in `coordinator/Code.gs` is the atomic authority for
 - `BRANCH_FOLDER_IDS_JSON`: JSON object mapping each branch ID to its Admin-owned Drive folder ID.
 - `ADMIN_EMAILS_JSON`: JSON array of coordinator administrators.
 
-Deploy the web app to execute as the accessing user. The active Google account email must be visible to Apps Script. If Apps Script returns no active email, the request is denied.
+Deploy as an Apps Script API Executable. The Android OAuth client and Apps Script project must share the same standard Google Cloud project, and the Google Apps Script API must be enabled. The active Google account email must be visible to Apps Script. If Apps Script returns no active email, the request is denied.
 
 ### Protocol
 
@@ -67,5 +67,5 @@ Run `node tools/test_branch_coordinator.mjs` for deterministic coordinator proto
 - The current native screens still do not implement the full Explore, Follow Up, medical-document or scanner workflows. Any future write path must call the session dirty marker before mutating SQLite.
 - A live OAuth Android client, certificate SHA-1 registration, Drive API enablement, Admin-owned folder sharing, Apps Script deployment and per-branch Script Properties are external setup tasks. CI cannot create or verify those cloud resources.
 - The coordinator's Script Properties and Apps Script ownership are security-critical. Only trusted administrators may edit the script or its properties.
-- Android's coordinator URL is injected at build time with `-PbranchCoordinatorUrl=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
+- Android's coordinator URL is injected at build time with `-PbranchCoordinatorDeploymentId=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
 - Until the external setup is complete and an authenticated two-device integration is verified, do not use real branch data or enable a production pilot.

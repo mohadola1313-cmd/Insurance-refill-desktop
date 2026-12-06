@@ -1,64 +1,64 @@
 package com.insurancerefill.android.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Authenticated client for the Apps Script branch coordinator.
- * The endpoint must be deployed to execute as the accessing Google user.
+ * Authenticated Apps Script API Executable client.
+ * Native OAuth bearer tokens are sent to scripts.run, not to a Web App URL.
  */
-class BranchSessionCoordinatorClient(private val webAppUrl: String) {
-    fun isConfigured(): Boolean = webAppUrl.startsWith("https://script.google.com/macros/s/") &&
-        webAppUrl.endsWith("/exec")
+class BranchSessionCoordinatorClient(private val deploymentId: String) {
+    fun isConfigured(): Boolean =
+        deploymentId.matches(Regex("[A-Za-z0-9_-]{10,256}"))
 
     fun request(accessToken: String, action: String, payload: JSONObject = JSONObject()): JSONObject {
-        check(isConfigured()) { "Branch coordinator URL is not configured in this build." }
-        val body = JSONObject(payload.toString()).put("action", action)
-        val connection = (URL(webAppUrl).openConnection() as HttpURLConnection).apply {
+        check(isConfigured()) { "Apps Script API deployment ID is not configured in this build." }
+        require(accessToken.isNotBlank()) { "Google OAuth access token is missing." }
+        val args = JSONObject(payload.toString()).put("action", action)
+        val requestBody = JSONObject()
+            .put("function", "coordinatorApi")
+            .put("parameters", JSONArray().put(args))
+            .put("devMode", false)
+        val url = "https://script.googleapis.com/v1/scripts/${deploymentId}:run"
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            instanceFollowRedirects = false
             doOutput = true
             connectTimeout = 20_000
-            readTimeout = 40_000
+            readTimeout = 90_000
             setRequestProperty("Authorization", "Bearer $accessToken")
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
         }
         try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(requestBody.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            // Apps Script ContentService may redirect the completed response to a
-            // short-lived script.googleusercontent.com URL. The POST has already
-            // executed; retrieve that response URL with GET, never replay the POST.
-            val response = if (status in 300..399) {
-                val location = connection.getHeaderField("Location")
-                    ?: throw IllegalStateException("Apps Script returned a redirect without a response URL.")
-                val redirectedUrl = URL(webAppUrl).toURI().resolve(location).toURL()
-                check(redirectedUrl.protocol.equals("https", ignoreCase = true) &&
-                    (redirectedUrl.host.equals("script.googleusercontent.com", ignoreCase = true) ||
-                        redirectedUrl.host.equals("script.google.com", ignoreCase = true))) {
-                    "Apps Script redirected the coordinator response to an untrusted host."
-                }
-                readRedirectResponse(redirectedUrl)
-            } else {
-                readBody(connection, status)
+            val raw = readBody(connection, status)
+            val envelope = JSONObject(raw)
+            val apiError = envelope.optJSONObject("error")
+            if (apiError != null) {
+                val detail = apiError.optJSONArray("details")?.optJSONObject(0)
+                val message = detail?.optString("errorMessage")
+                    ?: apiError.optString("message", "Apps Script execution failed.")
+                throw IllegalStateException("COORDINATOR_EXECUTION_FAILED: $message")
             }
-            val json = JSONObject(response)
-            if (!json.optBoolean("ok", false)) {
-                val code = json.optString("code", "COORDINATOR_REJECTED")
-                val message = json.optString("message", "Branch coordinator rejected the request.")
+            check(envelope.optBoolean("done", false)) { "Apps Script execution did not complete." }
+            val result = envelope.optJSONObject("response")?.optJSONObject("result")
+                ?: throw IllegalStateException("Coordinator returned an invalid result object.")
+            if (!result.optBoolean("ok", false)) {
+                val code = result.optString("code", "COORDINATOR_REJECTED")
+                val message = result.optString("message", "Branch coordinator rejected the request.")
                 throw IllegalStateException("$code: $message")
             }
-            return json
+            return result
         } finally {
             connection.disconnect()
         }
     }
 
     fun acquire(accessToken: String, branch: String, sessionId: String, deviceId: String): JSONObject =
-        request(accessToken, "acquire", JSONObject()
-            .put("branch", branch).put("sessionId", sessionId).put("deviceId", deviceId))
+        request(accessToken, "acquire", JSONObject().put("branch", branch).put("sessionId", sessionId).put("deviceId", deviceId))
 
     fun heartbeat(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long): JSONObject =
         request(accessToken, "heartbeat", leasePayload(branch, sessionId, deviceId, fencingToken))
@@ -66,51 +66,36 @@ class BranchSessionCoordinatorClient(private val webAppUrl: String) {
     fun markDirty(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long, localHash: String): JSONObject =
         request(accessToken, "markDirty", leasePayload(branch, sessionId, deviceId, fencingToken).put("localHash", localHash))
 
-    fun commitUpload(
-        accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long,
-        expectedBaseVersion: String, version: String, operationId: String,
-        snapshot: DriveSnapshotObject
-    ): JSONObject = request(accessToken, "commitUpload", leasePayload(branch, sessionId, deviceId, fencingToken)
-        .put("expectedBaseVersion", expectedBaseVersion)
-        .put("version", version)
-        .put("operationId", operationId)
-        .put("driveFileId", snapshot.fileId)
-        .put("sha256", snapshot.sha256)
-        .put("sizeBytes", snapshot.sizeBytes))
+    fun commitUpload(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long,
+        expectedBaseVersion: String, version: String, operationId: String, snapshot: DriveSnapshotObject): JSONObject =
+        request(accessToken, "commitUpload", leasePayload(branch, sessionId, deviceId, fencingToken)
+            .put("expectedBaseVersion", expectedBaseVersion).put("version", version).put("operationId", operationId)
+            .put("driveFileId", snapshot.fileId).put("sha256", snapshot.sha256).put("sizeBytes", snapshot.sizeBytes))
 
-    fun resolveLocalConflict(
-        accessToken: String, branch: String, sessionId: String, deviceId: String,
-        fencingToken: Long, choice: String, localHash: String = ""
-    ): JSONObject = request(accessToken, "resolveLocalConflict", leasePayload(branch, sessionId, deviceId, fencingToken)
-        .put("choice", choice).put("localHash", localHash))
+    fun resolveLocalConflict(accessToken: String, branch: String, sessionId: String, deviceId: String,
+        fencingToken: Long, choice: String, localHash: String = ""): JSONObject =
+        request(accessToken, "resolveLocalConflict", leasePayload(branch, sessionId, deviceId, fencingToken)
+            .put("choice", choice).put("localHash", localHash))
 
-    fun resolveRecovery(
-        accessToken: String, branch: String, sessionId: String, deviceId: String,
-        fencingToken: Long, choice: String, localHash: String = ""
-    ): JSONObject = request(accessToken, "resolveRecovery", leasePayload(branch, sessionId, deviceId, fencingToken)
-        .put("choice", choice).put("localHash", localHash))
+    fun resolveRecovery(accessToken: String, branch: String, sessionId: String, deviceId: String,
+        fencingToken: Long, choice: String, localHash: String = ""): JSONObject =
+        request(accessToken, "resolveRecovery", leasePayload(branch, sessionId, deviceId, fencingToken)
+            .put("choice", choice).put("localHash", localHash))
 
     fun release(accessToken: String, branch: String, sessionId: String, deviceId: String, fencingToken: Long): JSONObject =
         request(accessToken, "release", leasePayload(branch, sessionId, deviceId, fencingToken))
 
     private fun leasePayload(branch: String, sessionId: String, deviceId: String, fencingToken: Long) =
-        JSONObject().put("branch", branch).put("sessionId", sessionId)
-            .put("deviceId", deviceId).put("fencingToken", fencingToken)
-
-    private fun readRedirectResponse(url: URL): String {
-        val redirected = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 20_000
-            readTimeout = 40_000
-        }
-        try { return readBody(redirected, redirected.responseCode) }
-        finally { redirected.disconnect() }
-    }
+        JSONObject().put("branch", branch).put("sessionId", sessionId).put("deviceId", deviceId).put("fencingToken", fencingToken)
 
     private fun readBody(connection: HttpURLConnection, status: Int): String {
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (status !in 200..299) throw IllegalStateException("Branch coordinator HTTP $status: ${response.take(500)}")
+        if (status !in 200..299) {
+            val message = try { JSONObject(response).optJSONObject("error")?.optString("message") }
+                catch (_: Exception) { null }
+            throw IllegalStateException("Apps Script API HTTP $status: ${message ?: response.take(500)}")
+        }
         return response
     }
 }

@@ -39,6 +39,10 @@ function call(body) {
   return JSON.parse(out.text);
 }
 const base={branch:"P0661",sessionId:"session-A",deviceId:"device-A"};
+// API Executable entry point returns a JSON-compatible object for scripts.run.
+const apiState=context.coordinatorApi({...base,action:"state"});
+assert.equal(apiState.ok,true);
+assert.equal(apiState.state.branch,"P0661");
 let r=call({...base,action:"acquire"});
 assert.equal(r.ok,true);
 const fence=r.result.lease.fencingToken;

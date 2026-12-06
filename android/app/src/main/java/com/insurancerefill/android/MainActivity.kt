@@ -161,6 +161,7 @@ private fun InsuranceRefillApp() {
         when (selected) {
             0 -> DashboardScreen(Modifier.padding(innerPadding))
             1 -> LocalImportScreen(Modifier.padding(innerPadding))
+            4 -> DriveSetupScreen(Modifier.padding(innerPadding))
             else -> PlaceholderScreen(destinations[selected].label, Modifier.padding(innerPadding))
         }
     }
@@ -194,10 +195,22 @@ private fun DashboardScreen(modifier: Modifier = Modifier) {
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primary
                         ) {}
-                        Text("واجهة أولية — المزامنة لم تُربط بعد", style = MaterialTheme.typography.bodyMedium)
+                        val active = BranchCloudSessionRegistry.activeSession
+                        Text(
+                            when {
+                                active == null -> "لا توجد جلسة فرع نشطة"
+                                !BranchCloudSessionRegistry.leaseHealthy -> "الاتصال بالمنسق غير مؤكد — الكتابة متوقفة"
+                                active.dirty -> "الفرع ${active.branch} — تغييرات محلية تحتاج إلى رفع"
+                                else -> "الفرع ${active.branch} — الجلسة متصلة والبيانات متزامنة"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                     Text(
-                        "قبل بدء العمل، سيتحقق التطبيق من جلسة الفرع ويحمّل أحدث نسخة سحابية ويتأكد من سلامتها.",
+                        if (BranchCloudSessionRegistry.activeSession == null)
+                            "ابدأ جلسة الفرع من الإعدادات قبل فتح بياناته أو تعديلها."
+                        else
+                            "يتم تجديد قفل الفرع دوريًا، ولا تُرفع التغييرات إلا بعد التحقق من Snapshot واعتمادها.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )

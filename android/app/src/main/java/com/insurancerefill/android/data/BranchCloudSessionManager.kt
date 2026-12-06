@@ -59,6 +59,16 @@ class BranchCloudSessionManager(
             stagedPrepared = prepared
             val recoveryRequired = result.optJSONObject("recovery")?.optBoolean("required", false) == true
 
+            // An expired dirty lease always requires an explicit recovery decision,
+            // even when no cloud snapshot has ever been committed.
+            if (recoveryRequired) {
+                check(snapshotJson != null || repository.hasLocalDatabase(branch)) {
+                    "Recovery is required, but neither a committed cloud snapshot nor a local recovery database exists. Admin intervention is required."
+                }
+                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
+                    folderId, snapshotJson?.optString("version").orEmpty(), null, prepared, true, false, false)
+            }
+
             if (snapshotJson == null && !repository.hasLocalDatabase(branch)) {
                 throw IllegalStateException("No cloud snapshot or local branch database exists. An Admin must provision the branch first.")
             }
@@ -74,11 +84,6 @@ class BranchCloudSessionManager(
                 }
                 return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
                     folderId, "", local, null, false, false, true)
-            }
-
-            if (recoveryRequired) {
-                return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                    folderId, snapshotJson.optString("version"), null, prepared, true, false, false)
             }
 
             if (!repository.hasLocalDatabase(branch)) {
