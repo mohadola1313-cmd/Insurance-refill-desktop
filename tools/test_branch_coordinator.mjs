@@ -44,6 +44,12 @@ assert.equal(r.ok,true);
 const fence=r.result.lease.fencingToken;
 assert.equal(r.result.lease.ownerEmail,"user@example.com");
 assert.equal(r.result.snapshot,null);
+assert.equal(r.result.driveFolderId,"folder-1");
+const publicState=call({...base,action:"state"});
+assert.equal(publicState.ok,true);
+assert.equal(publicState.state.lease.active,true);
+assert.equal("sessionId" in publicState.state.lease,false);
+assert.equal("fencingToken" in publicState.state.lease,false);
 
 r=call({...base,action:"markDirty",fencingToken:fence,localHash:"a".repeat(64)});
 assert.equal(r.ok,true);
