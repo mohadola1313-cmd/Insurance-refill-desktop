@@ -52,6 +52,26 @@ class BranchSnapshotPackageBuilderRobolectricTest {
         }
     }
 
+    @Test
+    fun explicitCloudRestoreRetainsWalSidecarBeforeReplacement() {
+        val repository = BranchDatabaseRepository(app)
+        repository.openFromValidatedSnapshot(fixture(), "P0661").close()
+        val database = app.getDatabasePath("insurance_refill_branch_p0661.db")
+        val wal = File(database.absolutePath + "-wal")
+        wal.writeText("synthetic WAL recovery payload")
+
+        val backup = repository.replaceFromValidatedSnapshot(fixture(), "P0661", File(app.filesDir, "wal-recovery-test"))
+        val walBackup = File(backup.parentFile, backup.name.removeSuffix(".db") + ".wal")
+        assertTrue(backup.isFile)
+        assertTrue(walBackup.isFile)
+        assertTrue(walBackup.readText().contains("synthetic WAL"))
+        assertTrue(!wal.exists())
+        repository.openExistingBranchDatabase("P0661").use {
+            assertEquals("P0661", it.branch)
+            assertTrue(it.purchaseLineCount() > 0)
+        }
+    }
+
     private fun fixture(): File {
         val input = requireNotNull(javaClass.classLoader?.getResourceAsStream("desktop-2.0.8-p0661.db"))
         val file = File.createTempFile("desktop-208-cloud-package-test-", ".db", app.cacheDir)
