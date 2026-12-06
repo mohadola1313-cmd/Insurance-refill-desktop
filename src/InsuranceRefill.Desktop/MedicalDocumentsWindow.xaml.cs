@@ -12,12 +12,14 @@ public partial class MedicalDocumentsWindow : Window
  private readonly string _user;
  private readonly string _branch;
  private readonly string? _membershipId;
+ private readonly AuthService? _authService;
+ private readonly UserSession? _session;
  private readonly bool _viewOnly;
- private bool CanDelete=>!string.IsNullOrWhiteSpace(_user);
+ private bool CanDelete=>_authService is not null&&_session is not null;
  private IReadOnlyList<MedicalDocument> _items=[];
- public MedicalDocumentsWindow(Database database,string user,string branch,string? membershipId=null,bool viewOnly=false)
+ public MedicalDocumentsWindow(Database database,string user,string branch,string? membershipId=null,bool viewOnly=false,AuthService? authService=null,UserSession? session=null)
  {
-  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;_membershipId=string.IsNullOrWhiteSpace(membershipId)?null:membershipId.Trim();_viewOnly=viewOnly;
+  InitializeComponent();_documents=new MedicalDocumentsService(database);_drive=new GoogleDriveMedicalSync(_documents);_user=user;_branch=branch;_authService=authService;_session=session;_membershipId=string.IsNullOrWhiteSpace(membershipId)?null:membershipId.Trim();_viewOnly=viewOnly;
   BranchBox.Text=branch;BranchBox.IsReadOnly=true;MembershipIdBox.Text=_membershipId??"";MembershipIdBox.IsReadOnly=_membershipId is not null;
   DocumentTypeBox.ItemsSource=new[]{"Prescription","Medical Report","Lab Report","Other"};DocumentTypeBox.SelectedIndex=0;
   SearchBox.Visibility=_membershipId is null?Visibility.Visible:Visibility.Collapsed;
@@ -78,7 +80,9 @@ public partial class MedicalDocumentsWindow : Window
   try
   {
    StatusText.Text="Deleting the selected document from Google Drive and local storage...";
-   await _drive.DeleteAsync(doc,_user);
+   if(_authService is null||_session is null)throw new UnauthorizedAccessException("A verified central identity session is required.");
+   await _authService.ValidateSessionAsync();
+   await _drive.DeleteAsync(doc,_session);
    await RefreshAsync(_membershipId is null?SearchBox.Text:null);
    StatusText.Text="Deleted the selected document from managed storage and Google Drive (when a cloud copy existed).";
   }

@@ -100,6 +100,11 @@ public sealed class AuthService(Database database)
         return users;
     }
 
+    public async Task DeleteBranchUserAsync(string userId, CancellationToken ct = default)
+    {
+        using var _ = await PostAsync("delete_branch_user", new { user_id = NormalizeId(userId) }, true, ct);
+    }
+
     public async Task SetApprovalAsync(string userId, bool approved, CancellationToken ct = default)
     {
         using var _ = await PostAsync("set_approval", new { user_id = NormalizeId(userId), approved }, true, ct);

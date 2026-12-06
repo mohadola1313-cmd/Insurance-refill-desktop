@@ -120,7 +120,18 @@ public sealed class MedicalDocumentsService(Database database)
  public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
   await ValidateDeleteActorAsync(actorUser,branch,ct);
-  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
+  return await GetDocumentForDeletionCoreAsync(documentId,branch,membershipId,ct);
+ }
+
+ public async Task<MedicalDocument> GetDocumentForDeletionAsync(string documentId,string branch,string membershipId,UserSession actor,CancellationToken ct=default)
+ {
+  ValidateDeleteActor(actor,branch);
+  return await GetDocumentForDeletionCoreAsync(documentId,branch,membershipId,ct);
+ }
+
+ private async Task<MedicalDocument> GetDocumentForDeletionCoreAsync(string documentId,string branch,string membershipId,CancellationToken ct)
+ {
+if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);await using var c=await database.OpenAsync(ct);var cmd=c.CreateCommand();
   cmd.CommandText="SELECT DocumentID,Branch,MembershipID,DocumentType,OriginalFileName,LocalFilePath,DriveFileID,MimeType,FileSize,SHA256,UploadedAt,UploadedBy,Notes,SyncStatus FROM MedicalDocuments WHERE DocumentID=$id AND Branch=$branch COLLATE NOCASE AND MembershipID=$member COLLATE NOCASE AND IsDeleted=0 LIMIT 1;";
@@ -134,11 +145,21 @@ public sealed class MedicalDocumentsService(Database database)
    throw new InvalidOperationException("The document path is outside the managed medical-document storage folder. Deletion was blocked.");
   return document;
  }
-
  public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,string actorUser,CancellationToken ct=default)
  {
   await ValidateDeleteActorAsync(actorUser,branch,ct);
-  if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
+  await DeleteLocalCoreAsync(documentId,branch,membershipId,ct);
+ }
+
+ public async Task DeleteLocalAsync(string documentId,string branch,string membershipId,UserSession actor,CancellationToken ct=default)
+ {
+  ValidateDeleteActor(actor,branch);
+  await DeleteLocalCoreAsync(documentId,branch,membershipId,ct);
+ }
+
+ private async Task DeleteLocalCoreAsync(string documentId,string branch,string membershipId,CancellationToken ct)
+ {
+if(string.IsNullOrWhiteSpace(documentId)||string.IsNullOrWhiteSpace(branch)||string.IsNullOrWhiteSpace(membershipId))
    throw new ArgumentException("Document, branch and Membership ID are required.");
   await InitializeAsync(ct);
   string? stagedPath=null;
@@ -182,6 +203,14 @@ public sealed class MedicalDocumentsService(Database database)
   }
  }
 
+ private static void ValidateDeleteActor(UserSession actor,string branch)
+ {
+  if(string.IsNullOrWhiteSpace(actor.UserId))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");
+  if(string.IsNullOrWhiteSpace(branch))throw new ArgumentException("A branch is required.");
+  if(!string.Equals(actor.Role,"admin",StringComparison.OrdinalIgnoreCase)&&
+     !string.Equals(actor.Branch,branch.Trim(),StringComparison.OrdinalIgnoreCase))
+   throw new UnauthorizedAccessException("You cannot delete medical documents outside your authorized branch.");
+ }
  private async Task ValidateDeleteActorAsync(string actorUser,string branch,CancellationToken ct)
  {
   if(string.IsNullOrWhiteSpace(actorUser))throw new UnauthorizedAccessException("Sign in before deleting a medical document.");

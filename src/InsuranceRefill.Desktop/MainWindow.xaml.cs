@@ -199,7 +199,7 @@ public partial class MainWindow : Window
     AdminReferenceAccessHint.Visibility=Visibility.Visible;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
-    var branches=await _workspace.GetBranchesAsync();
+    var branches=await GetKnownBranchesAsync();
     AdminBranchCloudPanel.Visibility=Visibility.Visible;
     AdminCloudBranchComboBox.ItemsSource=branches;
     AdminCloudBranchComboBox.SelectedIndex=branches.Count>0?0:-1;
@@ -236,12 +236,21 @@ public partial class MainWindow : Window
   if(_settingBranchScope||_workspace is null||string.IsNullOrWhiteSpace(MonthTextBox.Text))return;
   try{await LoadCalendarAsync();await RefreshSalesRangeAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
  }
+ private async Task<List<string>> GetKnownBranchesAsync()
+ {
+  if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
+  var local=await _workspace.GetBranchesAsync();
+  var remote=_authService is null?Array.Empty<UserSummary>():await _authService.GetUsersAsync();
+  return local.Concat(remote.Where(user=>string.Equals(user.Role,"user",StringComparison.OrdinalIgnoreCase)&&!string.IsNullOrWhiteSpace(user.Branch)).Select(user=>user.Branch))
+   .Where(branch=>!string.IsNullOrWhiteSpace(branch)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(branch=>branch,StringComparer.OrdinalIgnoreCase).ToList();
+ }
+
  private async void ManageUsers_Click(object sender,RoutedEventArgs e)
  {
   if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
   var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
-  var branches=await _workspace.GetBranchesAsync();
+  var branches=await GetKnownBranchesAsync();
   _settingBranchScope=true;
   BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
   BranchScopeComboBox.SelectedItem=BranchScopeComboBox.Items.Contains(previous)?previous:"All Branches";

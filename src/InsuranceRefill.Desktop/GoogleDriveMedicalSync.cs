@@ -49,9 +49,17 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
   return uploaded;
  }
 
- public async Task DeleteAsync(MedicalDocument document,string actorUser,CancellationToken ct=default)
+ public Task DeleteAsync(MedicalDocument document,string actorUser,CancellationToken ct=default) =>
+  DeleteCoreAsync(document,actorUser,null,ct);
+
+ public Task DeleteAsync(MedicalDocument document,UserSession actor,CancellationToken ct=default) =>
+  DeleteCoreAsync(document,actor.UserId,actor,ct);
+
+ private async Task DeleteCoreAsync(MedicalDocument document,string actorUser,UserSession? actor,CancellationToken ct)
  {
-  var verified=await documents.GetDocumentForDeletionAsync(document.DocumentId,document.Branch,document.MembershipId,actorUser,ct);
+  var verified=actor is null
+   ?await documents.GetDocumentForDeletionAsync(document.DocumentId,document.Branch,document.MembershipId,actorUser,ct)
+   :await documents.GetDocumentForDeletionAsync(document.DocumentId,document.Branch,document.MembershipId,actor,ct);
   if(!string.IsNullOrWhiteSpace(verified.DriveFileId))
   {
    var drive=await ConnectAsync(ct);
@@ -73,7 +81,10 @@ public sealed class GoogleDriveMedicalSync(MedicalDocumentsService documents)
     // A previous attempt may have deleted the cloud copy before local finalization.
    }
   }
-  await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,actorUser,ct);
+  if(actor is null)
+   await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,actorUser,ct);
+  else
+   await documents.DeleteLocalAsync(verified.DocumentId,verified.Branch,verified.MembershipId,actor,ct);
  }
 
  public async Task<int> DownloadRemoteAsync(string branch,CancellationToken ct=default)
