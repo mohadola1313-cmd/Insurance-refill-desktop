@@ -197,7 +197,36 @@ function writeState_(branch, state) {
   PropertiesService.getScriptProperties().setProperty("BRANCH_STATE_" + branch, JSON.stringify(state));
 }
 function leaseResult_(state) {
-  return { lease: state.lease, snapshot: state.snapshot, recovery: state.recovery, leaseSeconds: LEASE_SECONDS };
+  return {
+    lease: state.lease,
+    snapshot: state.snapshot,
+    recovery: publicRecovery_(state.recovery),
+    driveFolderId: folderIdForBranch_(state.branch),
+    leaseSeconds: LEASE_SECONDS
+  };
+}
+function publicState_(state) {
+  return {
+    branch: state.branch,
+    snapshot: state.snapshot,
+    lease: state.lease ? {
+      active: state.lease.expiresAt > Date.now(),
+      expiresAt: state.lease.expiresAt,
+      dirty: !!state.lease.dirty
+    } : null,
+    recovery: publicRecovery_(state.recovery)
+  };
+}
+function publicRecovery_(recovery) {
+  return recovery ? {
+    required: !!recovery.required,
+    expiredAt: recovery.expiredAt,
+    lastLocalHash: recovery.lastLocalHash || ""
+  } : null;
+}
+function folderIdForBranch_(branch) {
+  const map = JSON.parse(PropertiesService.getScriptProperties().getProperty("BRANCH_FOLDER_IDS_JSON") || "{}");
+  return String(map[branch] || "");
 }
 function isAuthorized_(branch, email) {
   const props = PropertiesService.getScriptProperties();
