@@ -193,7 +193,7 @@ class BranchCloudSessionManager(
             // Reassert dirty state before attempting the immutable upload. This is
             // safe on retries and repairs a client/server dirty-state disagreement.
             coordinator.markDirty(
-                session.accessToken, session.branch, session.sessionId, session.deviceId, session.fencingToken
+                session.accessToken, session.branch, session.sessionId, session.deviceId, session.fencingToken, built.databaseSha256
             )
             val bytes = built.packageFile.readBytes()
             val version = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS")
