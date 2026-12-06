@@ -124,6 +124,7 @@ class BranchDatabaseRepository(
         if (!recoveryDirectory.exists()) check(recoveryDirectory.mkdirs())
         val backup = File(recoveryDirectory, "before-cloud-restore-${branch}-${UUID.randomUUID()}.db")
         val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.restore.tmp")
+        var promoted = false
         try {
             target.inputStream().use { input -> backup.outputStream().use { output -> input.copyTo(output) } }
             check(sha256(backup) == sha256(target)) { "Local recovery backup verification failed; replacement was aborted." }
@@ -140,14 +141,21 @@ class BranchDatabaseRepository(
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                 Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
+            promoted = true
             check(sha256(target) == sourceHash) { "Promoted local database hash mismatch; recovery backup retained at ${backup.name}." }
             val promotedInspection = inspector.inspect(target, branch)
             check(promotedInspection.canRead) { "Promoted cloud snapshot failed validation; recovery backup retained at ${backup.name}." }
             return backup
         } catch (error: Exception) {
             temporary.delete()
-            if (backup.isFile && sha256(backup) == sha256(target).not().let { if (it) sha256(backup) else sha256(target) }) {
-                // The backup is intentionally retained even when the restore fails.
+            if (promoted && backup.isFile) {
+                try {
+                    val rollback = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.rollback.tmp")
+                    backup.inputStream().use { input -> rollback.outputStream().use { output -> input.copyTo(output) } }
+                    Files.move(rollback.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } catch (rollbackError: Exception) {
+                    error.addSuppressed(rollbackError)
+                }
             }
             throw error
         }
