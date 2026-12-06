@@ -1,0 +1,357 @@
+{
+  "contractVersion": "1.0.0",
+  "reference": {
+    "product": "Insurance Refill Desktop",
+    "desktopVersion": "2.0.7",
+    "desktopCommit": "e101bd65b0faaa746142cb020b55427fecb2ac1f",
+    "dateFormat": "yyyy-MM-dd",
+    "timeFormat": "HH:mm:ss",
+    "keyFormat": "trimmed parts joined with |; branch and item code uppercase; membership ID case preserved"
+  },
+  "purchaseLineKeys": [
+    {
+      "id": "line-basic",
+      "membershipId": "M1",
+      "fullTrxTime": "2026-10-01 10:00:00",
+      "branch": "B1",
+      "itemCode": "002",
+      "expected": "M1|2026-10-01 10:00:00|B1|002"
+    },
+    {
+      "id": "line-trim-case",
+      "membershipId": " M1 ",
+      "fullTrxTime": "2026-10-01 10:00:00",
+      "branch": " b1 ",
+      "itemCode": " 002 ",
+      "expected": "M1|2026-10-01 10:00:00|B1|002"
+    },
+    {
+      "id": "line-member-case-preserved",
+      "membershipId": "m1",
+      "fullTrxTime": "2026-10-01 10:00:00",
+      "branch": "b1",
+      "itemCode": "ab-1",
+      "expected": "m1|2026-10-01 10:00:00|B1|AB-1"
+    }
+  ],
+  "invoiceKeys": [
+    {
+      "id": "invoice-basic",
+      "membershipId": "M1",
+      "fullTrxTime": "2026-10-01 10:00:00",
+      "branch": "B1",
+      "expected": "M1|2026-10-01 10:00:00|B1"
+    },
+    {
+      "id": "invoice-trim-case",
+      "membershipId": " M1 ",
+      "fullTrxTime": "2026-10-01 10:00:00",
+      "branch": " b1 ",
+      "expected": "M1|2026-10-01 10:00:00|B1"
+    }
+  ],
+  "dueDates": [
+    {
+      "id": "milk-below-ten",
+      "transactionDate": "2026-10-01",
+      "isMilk": true,
+      "milkInvoiceTotalQuantity": 9,
+      "nonMilkAverageQuantity": 99,
+      "expectedDays": 25,
+      "expectedDueDate": "2026-10-26"
+    },
+    {
+      "id": "milk-at-ten",
+      "transactionDate": "2026-10-01",
+      "isMilk": true,
+      "milkInvoiceTotalQuantity": 10,
+      "nonMilkAverageQuantity": 99,
+      "expectedDays": 28,
+      "expectedDueDate": "2026-10-29"
+    },
+    {
+      "id": "milk-round-away",
+      "transactionDate": "2026-10-01",
+      "isMilk": true,
+      "milkInvoiceTotalQuantity": 0.5,
+      "nonMilkAverageQuantity": 99,
+      "expectedDays": 1,
+      "expectedDueDate": "2026-10-02"
+    },
+    {
+      "id": "nonmilk-1.5",
+      "transactionDate": "2026-10-01",
+      "isMilk": false,
+      "milkInvoiceTotalQuantity": 0,
+      "nonMilkAverageQuantity": 1.5,
+      "expectedDays": 28,
+      "expectedDueDate": "2026-10-29"
+    },
+    {
+      "id": "nonmilk-just-over-1.5",
+      "transactionDate": "2026-10-01",
+      "isMilk": false,
+      "milkInvoiceTotalQuantity": 0,
+      "nonMilkAverageQuantity": 1.6,
+      "expectedDays": 56,
+      "expectedDueDate": "2026-11-26"
+    },
+    {
+      "id": "nonmilk-2.5",
+      "transactionDate": "2026-10-01",
+      "isMilk": false,
+      "milkInvoiceTotalQuantity": 0,
+      "nonMilkAverageQuantity": 2.5,
+      "expectedDays": 56,
+      "expectedDueDate": "2026-11-26"
+    },
+    {
+      "id": "nonmilk-just-over-2.5",
+      "transactionDate": "2026-10-01",
+      "isMilk": false,
+      "milkInvoiceTotalQuantity": 0,
+      "nonMilkAverageQuantity": 2.6,
+      "expectedDays": 84,
+      "expectedDueDate": "2026-12-24"
+    }
+  ],
+  "duplicateMerge": {
+    "identity": "PurchaseLineKey",
+    "operation": "sum",
+    "input": [
+      {
+        "membershipId": "M1",
+        "fullTrxTime": "2026-10-01 10:00:00",
+        "branch": "B1",
+        "itemCode": "002",
+        "quantity": 1,
+        "preNetValue": 10
+      },
+      {
+        "membershipId": "M1",
+        "fullTrxTime": "2026-10-01 10:00:00",
+        "branch": "B1",
+        "itemCode": "002",
+        "quantity": 2,
+        "preNetValue": 20
+      }
+    ],
+    "expected": {
+      "mergedLineCount": 1,
+      "quantity": 3,
+      "preNetValue": 30
+    },
+    "nonMergeCases": [
+      {
+        "change": "membershipId",
+        "reason": "Different member identity"
+      },
+      {
+        "change": "fullTrxTime",
+        "reason": "Different transaction timestamp"
+      },
+      {
+        "change": "branch",
+        "reason": "Different branch"
+      },
+      {
+        "change": "itemCode",
+        "reason": "Different item"
+      }
+    ]
+  },
+  "invoiceAggregation": {
+    "invoiceKey": "M1|2026-10-01 10:00:00|B1",
+    "lines": [
+      {
+        "itemCode": "A",
+        "quantity": 1,
+        "preNetValue": 10,
+        "isMilk": false,
+        "loyaltyPhone": "0500000000"
+      },
+      {
+        "itemCode": "B",
+        "quantity": 2,
+        "preNetValue": 20,
+        "isMilk": false,
+        "loyaltyPhone": "0500000000"
+      }
+    ],
+    "expected": {
+      "totalQuantity": 3,
+      "lineCount": 2,
+      "averageQuantity": 1.5,
+      "netValueSum": 30,
+      "dueDateBasis": "Non-milk",
+      "dueIntervalDays": 28
+    }
+  },
+  "automaticCompletion": {
+    "rule": "An older line is Auto Complete when a newer line exists with equal MembershipId, Branch and ItemCode and strictly greater FullTrxTime. Quantity is ignored.",
+    "cases": [
+      {
+        "id": "same-member-branch-code-newer",
+        "old": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-01 10:00:00",
+          "quantity": 1
+        },
+        "newer": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-02 10:00:00",
+          "quantity": 1
+        },
+        "expectedOldStatus": "Complete"
+      },
+      {
+        "id": "quantity-does-not-matter",
+        "old": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-01 10:00:00",
+          "quantity": 8
+        },
+        "newer": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-02 10:00:00",
+          "quantity": 0.1
+        },
+        "expectedOldStatus": "Complete"
+      },
+      {
+        "id": "different-branch",
+        "old": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-01 10:00:00"
+        },
+        "newer": {
+          "membershipId": "M1",
+          "branch": "B2",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-02 10:00:00"
+        },
+        "expectedOldStatus": "Unchanged"
+      },
+      {
+        "id": "different-member",
+        "old": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-01 10:00:00"
+        },
+        "newer": {
+          "membershipId": "M2",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-02 10:00:00"
+        },
+        "expectedOldStatus": "Unchanged"
+      },
+      {
+        "id": "different-code",
+        "old": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "A",
+          "fullTrxTime": "2026-10-01 10:00:00"
+        },
+        "newer": {
+          "membershipId": "M1",
+          "branch": "B1",
+          "itemCode": "B",
+          "fullTrxTime": "2026-10-02 10:00:00"
+        },
+        "expectedOldStatus": "Unchanged"
+      }
+    ]
+  },
+  "effectiveStatus": [
+    {
+      "id": "line-override-wins",
+      "autoStatus": "Complete",
+      "invoiceModifiedStatus": "Incomplete",
+      "lineModifiedStatus": "Incomplete",
+      "expected": "Incomplete"
+    },
+    {
+      "id": "invoice-override-wins-over-auto",
+      "autoStatus": "Complete",
+      "invoiceModifiedStatus": "Incomplete",
+      "lineModifiedStatus": null,
+      "expected": "Incomplete"
+    },
+    {
+      "id": "auto-used-when-no-overrides",
+      "autoStatus": "Complete",
+      "invoiceModifiedStatus": null,
+      "lineModifiedStatus": null,
+      "expected": "Complete"
+    },
+    {
+      "id": "line-override-wins-over-invoice",
+      "autoStatus": "Incomplete",
+      "invoiceModifiedStatus": "Complete",
+      "lineModifiedStatus": "Incomplete",
+      "expected": "Incomplete"
+    }
+  ],
+  "effectiveDueDate": [
+    {
+      "id": "line-date-wins",
+      "calculatedDueDate": "2026-10-29",
+      "invoiceModifiedDueDate": "2026-11-01",
+      "lineModifiedDueDate": "2026-11-10",
+      "expected": "2026-11-10"
+    },
+    {
+      "id": "invoice-date-wins",
+      "calculatedDueDate": "2026-10-29",
+      "invoiceModifiedDueDate": "2026-11-01",
+      "lineModifiedDueDate": null,
+      "expected": "2026-11-01"
+    },
+    {
+      "id": "calculated-date-fallback",
+      "calculatedDueDate": "2026-10-29",
+      "invoiceModifiedDueDate": null,
+      "lineModifiedDueDate": null,
+      "expected": "2026-10-29"
+    }
+  ],
+  "followUp": {
+    "actions": [
+      "Customer ineligible for refill",
+      "Not contacted",
+      "Contacted with no answer",
+      "Contacted – customer approved refill",
+      "Contacted – customer rejected refill"
+    ],
+    "maxNotesLength": 1000,
+    "resetRule": "Reset clears modified status/due-date fields only; Action and Notes remain."
+  },
+  "snapshot": {
+    "formatVersion": "1",
+    "compression": "gzip",
+    "hash": "SHA-256 over compressed package bytes",
+    "maxCloudPackageBytes": 10485760,
+    "requiredValidation": [
+      "branch identity",
+      "file size",
+      "SHA-256",
+      "database schema",
+      "branch row isolation"
+    ],
+    "note": "Current Desktop snapshot isolation tests do not yet cover MedicalDocuments or MedicalDocumentSyncQueue."
+  }
+}

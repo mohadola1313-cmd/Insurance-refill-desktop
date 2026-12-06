@@ -1,0 +1,303 @@
+name: Build Windows Desktop
+# Google Drive version is built and tested on its isolated feature branch.
+# Current isolated patch target: 2.0.6 -> 2.0.7 (never production 1.0.13).
+# Backup service validates a branch-only compressed SQLite snapshot before promotion.
+on:
+  push:
+    branches: [ main, feature/master-manager, feature/central-reference-sync, feature/branch-cloud-snapshot, feature/login-screen-updater-1.0.6, feature/admin-cloud-tools-updater-fix-1.0.7, fix/updater-check-feedback-1.0.8, fix/maximized-main-window-1.0.9, fix/reliable-updater-1.0.10, feature/explore-period-payer-local-backup-1.0.11, fix/updater-locked-files-1.0.13, feature/google-drive-version, feature/google-drive-only-no-firebase ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore InsuranceRefill.Desktop.sln
+      - name: Build
+        run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
+      - name: Run automated core tests
+        run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=detailed"
+      - name: Publish self-contained Windows x64 application
+        run: dotnet publish src/InsuranceRefill.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/win-x64
+      - name: Download Google Drive 2.0.5 baseline
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47482213449
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-google-drive-2.0.6
+      - name: Download version 1.0.8 baseline
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47151147374
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.8
+      - name: Download version 1.0.9 baseline
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47157003471
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.9
+      - name: Download version 1.0.10 baseline
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47190847230
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.10
+      - name: Download version 1.0.11 baseline
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47213636203
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.11
+      - name: Download version 1.0.12 baseline
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/download-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          run-id: 47220931837
+          github-token: ${{ github.token }}
+          path: artifacts/baseline-1.0.12
+      - name: Publish standalone patch updater 2.1.0
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          dotnet publish tools/InsuranceRefill.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater
+          $updater = Get-Item artifacts/updater/InsuranceRefill.Updater.exe
+          if ($updater.VersionInfo.FileVersion -ne "2.1.0.0") {
+            throw "Unexpected updater file version: $($updater.VersionInfo.FileVersion)"
+          }
+      - name: Publish isolated Google Drive patch updater
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        run: dotnet publish tools/InsuranceRefill.GoogleDrive.Updater/InsuranceRefill.GoogleDrive.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/updater-google-drive
+      - name: Add versioned updater to application payload
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath artifacts/updater/InsuranceRefill.Updater.exe -Destination artifacts/win-x64/InsuranceRefill.Updater-1.0.13.exe -Force
+      - name: Create incremental patch 1.0.8 to 1.0.13
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.8 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.8 -ToVersion 1.0.13 -OutputDirectory ./artifacts/patch-1.0.8
+      - name: Create incremental patch 1.0.9 to 1.0.13
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.9 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.9 -ToVersion 1.0.13 -OutputDirectory ./artifacts/patch-1.0.9
+      - name: Create incremental patch 1.0.10 to 1.0.13
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.10 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.10 -ToVersion 1.0.13 -OutputDirectory ./artifacts/patch-1.0.10
+      - name: Create incremental patch 1.0.11 to 1.0.13
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.11 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.11 -ToVersion 1.0.13 -OutputDirectory ./artifacts/patch-1.0.11
+      - name: Create incremental patch 1.0.12 to 1.0.13
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-1.0.12 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 1.0.12 -ToVersion 1.0.13 -OutputDirectory ./artifacts/patch-1.0.12
+      - name: Verify 1.0.8 patch contains the versioned updater
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.13.zip")
+          try {
+            $entry = $patch.GetEntry("patch.json")
+            if ($null -eq $entry) { throw "Patch manifest is missing." }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.13.exe" })
+            if ($bootstrap.Count -ne 1) { throw "The 1.0.8 patch must contain exactly one versioned updater bootstrap executable." }
+            Write-Host "Verified patch contains $($bootstrap[0].path)."
+          }
+          finally { $patch.Dispose() }
+      - name: Verify 1.0.12 patch contains the versioned updater
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $patch = [IO.Compression.ZipFile]::OpenRead("artifacts/patch-1.0.12/InsuranceRefill-Patch-1.0.12-to-1.0.13.zip")
+          try {
+            $entry = $patch.GetEntry("patch.json")
+            if ($null -eq $entry) { throw "Patch manifest is missing." }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            $bootstrap = @($manifest.files | Where-Object { $_.path -eq "InsuranceRefill.Updater-1.0.13.exe" })
+            if ($bootstrap.Count -ne 1) { throw "The 1.0.12 patch must contain exactly one versioned updater bootstrap executable." }
+            Write-Host "Verified patch contains $($bootstrap[0].path)."
+          }
+          finally { $patch.Dispose() }
+      - name: Create SHA-256 verification files
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          $patches = @(
+            "artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.13.zip",
+            "artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.13.zip",
+            "artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.13.zip",
+            "artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.13.zip",
+            "artifacts/patch-1.0.12/InsuranceRefill-Patch-1.0.12-to-1.0.13.zip"
+          )
+          foreach ($patch in $patches) {
+            $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
+          }
+      - name: Upload incremental patch artifacts
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-Patches-1.0.13
+          path: |
+            artifacts/patch-1.0.8/*
+            artifacts/patch-1.0.9/*
+            artifacts/patch-1.0.10/*
+            artifacts/patch-1.0.11/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Test incremental patch updater
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater/InsuranceRefill.Updater.exe
+      - name: Create Google Drive incremental patch 2.0.6 to 2.0.7
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          ./tools/New-Patch.ps1 -PreviousPublishDirectory ./artifacts/baseline-google-drive-2.0.6 -CurrentPublishDirectory ./artifacts/win-x64 -FromVersion 2.0.6 -ToVersion 2.0.7 -OutputDirectory ./artifacts/patch-google-drive-2.0.6 -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
+      - name: Test isolated Google Drive patch updater
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: ./tools/Test-Patch.ps1 -UpdaterPath ./artifacts/updater-google-drive/InsuranceRefill.GoogleDrive.Updater.exe -Track google-drive -ProductId InsuranceRefill.Desktop.GoogleDrive
+      - name: Create Google Drive patch SHA-256
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          $patch = "artifacts/patch-google-drive-2.0.6/InsuranceRefill-Patch-GoogleDrive-2.0.6-to-2.0.7.zip"
+          $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $patch)" | Set-Content -LiteralPath "$patch.sha256" -Encoding ASCII
+      - name: Upload Google Drive incremental patch
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-GoogleDrive-Patches-2.0.x
+          path: artifacts/patch-google-drive-2.0.6/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify Google Drive installer isolation
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        shell: pwsh
+        run: |
+          $script = Get-Content installer/InsuranceRefill.iss -Raw
+          if ($script -notmatch 'D6F8B2A1-7C43-4E9D-9A61-2F5C8B0E7314') { throw "Google Drive installer AppId is not isolated." }
+          if ($script -notmatch 'Insurance Refill Google Drive Version') { throw "Google Drive install directory is not isolated." }
+          if ($script -notmatch "'2.0.7'") { throw "Google Drive version marker is incorrect." }
+          $main = Get-Content src/InsuranceRefill.Desktop/MainWindow.xaml.cs -Raw
+          if ($main -notmatch 'InsuranceRefill-GoogleDrive') { throw "Google Drive local database path is not isolated." }
+          if ($main -match 'LocalApplicationData\),\s*"InsuranceRefill"') { throw "Production local data path remains in MainWindow." }
+          Write-Host "Verified unique installer identity, install folder, version marker, and local database root."
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found." }
+          & $compiler installer/InsuranceRefill.iss
+          if ($LASTEXITCODE -ne 0) { throw "Main application installer build failed." }
+          & $compiler installer/UpdaterBootstrap.iss
+          if ($LASTEXITCODE -ne 0) { throw "Updater bootstrap installer build failed." }
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-Installer-win-x64
+          path: |
+            artifacts/installer/*.exe
+            artifacts/updater-installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish Google Drive pre-release with isolated patch
+        if: github.ref == 'refs/heads/feature/google-drive-only-no-firebase' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: google-drive-v2.0.7
+          name: Insurance Refill Google Drive Version 2.0.7
+          body: |
+            Experimental Google Drive channel release.
+            This release and its patch are isolated from production version 1.0.13.
+            Patch identity is validated by the dedicated Google Drive updater.
+            This patch updates 2.0.6 to 2.0.7 and is isolated from production 1.0.13.
+          draft: false
+          prerelease: true
+          files: |
+            artifacts/patch-google-drive-2.0.6/InsuranceRefill-Patch-GoogleDrive-2.0.6-to-2.0.7.zip
+            artifacts/patch-google-drive-2.0.6/InsuranceRefill-Patch-GoogleDrive-2.0.6-to-2.0.7.zip.sha256
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-Desktop-win-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload isolated Google Drive updater
+        if: (github.ref == 'refs/heads/feature/google-drive-version' || github.ref == 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-GoogleDrive-Updater-win-x64
+          path: artifacts/updater-google-drive/InsuranceRefill.GoogleDrive.Updater.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload standalone updater
+        if: (github.ref != 'refs/heads/feature/google-drive-version' && github.ref != 'refs/heads/feature/google-drive-only-no-firebase')
+        uses: actions/upload-artifact@v4
+        with:
+          name: InsuranceRefill-Patch-Updater-win-x64
+          path: artifacts/updater/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish public update release
+        if: github.ref == 'refs/heads/fix/updater-locked-files-1.0.13' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.13
+          name: Insurance Refill Desktop 1.0.13
+          body: |
+            Fixes updater file replacement when Windows temporarily locks an application file. The updater retries safely and the patch pipeline verifies the locked-file recovery path.
+            Includes all changes from 1.0.12. Incremental patches are available directly from 1.0.8, 1.0.9, 1.0.10, 1.0.11 and 1.0.12.
+          files: |
+            artifacts/installer/InsuranceRefill-Setup-win-x64.exe
+            artifacts/updater-installer/InsuranceRefill-Updater-2.1.0-Setup-win-x64.exe
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.13.zip
+            artifacts/patch-1.0.8/InsuranceRefill-Patch-1.0.8-to-1.0.13.zip.sha256
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.13.zip
+            artifacts/patch-1.0.9/InsuranceRefill-Patch-1.0.9-to-1.0.13.zip.sha256
+            artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.13.zip
+            artifacts/patch-1.0.10/InsuranceRefill-Patch-1.0.10-to-1.0.13.zip.sha256
+            artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.13.zip
+            artifacts/patch-1.0.11/InsuranceRefill-Patch-1.0.11-to-1.0.13.zip.sha256
+            artifacts/patch-1.0.12/InsuranceRefill-Patch-1.0.12-to-1.0.13.zip
+            artifacts/patch-1.0.12/InsuranceRefill-Patch-1.0.12-to-1.0.13.zip.sha256
+          make_latest: true
+          fail_on_unmatched_files: true

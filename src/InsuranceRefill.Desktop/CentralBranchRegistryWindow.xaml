@@ -1,0 +1,51 @@
+<Window x:Class="InsuranceRefill.Desktop.CentralBranchRegistryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Central Branch Registry" Height="620" Width="900"
+        WindowStartupLocation="CenterOwner" MinHeight="540" MinWidth="760">
+ <Grid Margin="18">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <StackPanel Margin="0,0,0,12">
+   <TextBlock Text="Central Branch Registry" FontSize="22" FontWeight="Bold"/>
+   <TextBlock Text="This registry is stored in the Admin-owned Google Drive folder. Approval grants the branch read-only access to central reference data." Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,0"/>
+  </StackPanel>
+  <DataGrid x:Name="RegistryGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+            CanUserAddRows="False" SelectionMode="Single" SelectionChanged="RegistryGrid_SelectionChanged">
+   <DataGrid.Columns>
+    <DataGridTextColumn Header="Branch" Binding="{Binding Branch}" Width="1.2*"/>
+    <DataGridTextColumn Header="Google Email" Binding="{Binding GoogleEmail}" Width="2*"/>
+    <DataGridTextColumn Header="Approval" Binding="{Binding Approval}" Width="*"/>
+    <DataGridTextColumn Header="Updated At (UTC)" Binding="{Binding UpdatedAt}" Width="1.7*"/>
+    <DataGridTextColumn Header="Updated By" Binding="{Binding UpdatedBy}" Width="*"/>
+   </DataGrid.Columns>
+  </DataGrid>
+  <Border Grid.Row="2" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="12" Margin="0,12,0,0">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+     <TextBlock Text="Branch ID / Name"/>
+     <TextBox x:Name="BranchBox" Padding="7" Margin="0,4,0,0"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1">
+     <TextBlock Text="Branch Google Email"/>
+     <TextBox x:Name="EmailBox" Padding="7" Margin="0,4,0,0"/>
+    </StackPanel>
+   </Grid>
+  </Border>
+  <WrapPanel Grid.Row="3" Margin="0,12,0,8">
+   <Button Content="Refresh" Padding="12,7" Margin="0,0,7,0" Click="Refresh_Click"/>
+   <Button Content="Save as Pending" Padding="12,7" Margin="0,0,7,0" Click="SavePending_Click"/>
+   <Button Content="Approve + Grant Viewer" Padding="12,7" Margin="0,0,7,0" Click="Approve_Click"/>
+   <Button Content="Reject + Revoke Access" Padding="12,7" Margin="0,0,7,0" Click="Reject_Click"/>
+   <Button Content="Clear" Padding="12,7" Click="Clear_Click"/>
+  </WrapPanel>
+  <TextBlock x:Name="StatusText" Grid.Row="4" Text="Connect with the central Admin Google account to load the registry."
+             Foreground="#475569" TextWrapping="Wrap"/>
+ </Grid>
+</Window>
