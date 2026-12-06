@@ -90,17 +90,23 @@ function dispatchLocked_(action, body, branch, email, state) {
   }
   if (action === "commitUpload") {
     const lease = requireLease_(body, state, email, now);
-    const expected = String(body.expectedBaseVersion || "");
-    const current = state.snapshot ? state.snapshot.version : "";
-    if (expected !== current) throw codedError_("CLOUD_VERSION_CONFLICT", "The cloud snapshot changed since this session started.");
-    const version = requiredText_(body.version, "version", 128);
     const operationId = requiredText_(body.operationId, "operationId", 128);
+    const version = requiredText_(body.version, "version", 128);
     const fileId = requiredText_(body.driveFileId, "driveFileId", 256);
     const sha256 = validHash_(body.sha256);
     const sizeBytes = Number(body.sizeBytes);
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_SNAPSHOT_BYTES)
       throw codedError_("SNAPSHOT_SIZE_INVALID", "Snapshot must be between 1 byte and 10 MB.");
-    if (state.snapshot && state.snapshot.operationId === operationId) return { snapshot: state.snapshot, idempotent: true };
+    if (state.snapshot && state.snapshot.operationId === operationId) {
+      if (state.snapshot.version !== version || state.snapshot.driveFileId !== fileId ||
+          state.snapshot.sha256 !== sha256 || state.snapshot.sizeBytes !== sizeBytes ||
+          state.snapshot.fencingToken !== lease.fencingToken)
+        throw codedError_("OPERATION_ID_CONFLICT", "The upload operation ID was already committed with different snapshot data.");
+      return { snapshot: state.snapshot, idempotent: true };
+    }
+    const expected = String(body.expectedBaseVersion || "");
+    const current = state.snapshot ? state.snapshot.version : "";
+    if (expected !== current) throw codedError_("CLOUD_VERSION_CONFLICT", "The cloud snapshot changed since this session started.");
     if (!lease.dirty) throw codedError_("SESSION_NOT_DIRTY", "No local changes were registered for this session.");
     if (version === current) throw codedError_("VERSION_NOT_ADVANCED", "A committed snapshot must advance the cloud version.");
     verifyDriveSnapshot_(branch, fileId, sha256, sizeBytes);
