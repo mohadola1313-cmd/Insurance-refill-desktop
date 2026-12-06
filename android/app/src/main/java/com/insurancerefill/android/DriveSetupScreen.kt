@@ -56,6 +56,10 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
 
     fun verifyToken(token: String) {
         accessToken = token
+        pendingSession = pendingSession?.copy(accessToken = token)
+        BranchCloudSessionRegistry.activeSession?.let { active ->
+            BranchCloudSessionRegistry.update(active.copy(accessToken = token))
+        }
         busy = true
         status = "جارٍ التحقق من حساب Google وصلاحيات Drive..."
         scope.launch {
