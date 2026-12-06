@@ -376,6 +376,87 @@ fun LocalImportScreen(modifier: Modifier = Modifier) {
         }
 
         Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("3. استيراد ملف المبيعات", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "تتم المعاينة أولًا وفق قواعد Desktop 2.0.8. لن تتغير قاعدة البيانات قبل تأكيد الاستيراد.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { salesPicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
+                        enabled = session != null && !busy
+                    ) { Text("اختيار ملف المبيعات") }
+                    Text(salesFile?.name ?: "لم يتم اختيار ملف")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = keepMilk, onCheckedChange = { keepMilk = it; preview = null; result = null }, enabled = session != null && !busy)
+                    Text("الاحتفاظ بصفوف Milk في الاستيراد")
+                }
+                Button(
+                    onClick = {
+                        val active = session
+                        val file = salesFile
+                        if (active != null && file != null) scope.launch {
+                            busy = true
+                            try {
+                                val parsed = withContext(Dispatchers.IO) { reader.readSales(file) }
+                                val compared = withContext(Dispatchers.IO) {
+                                    AndroidSalesImportEngine(active).preview(parsed.rows, keepMilk)
+                                }
+                                parsedWorkbook = parsed
+                                preview = compared
+                                result = null
+                                status = "اكتملت معاينة المبيعات: مقبول " + compared.acceptedRows + "، مرفوض " + compared.rejectedRows + "."
+                            } catch (error: Exception) {
+                                parsedWorkbook = null
+                                preview = null
+                                status = error.message ?: "فشلت معاينة ملف المبيعات."
+                            } finally { busy = false }
+                        }
+                    },
+                    enabled = session != null && salesFile != null && !busy
+                ) { Text("قراءة ومعاينة المبيعات") }
+
+                preview?.let { p ->
+                    Text("الصفوف المصدر: " + p.sourceRows + " | المقبولة: " + p.acceptedRows + " | المرفوضة: " + p.rejectedRows)
+                    Text("صفوف Milk المستبعدة: " + p.milkRowsOmitted)
+                    p.rejectedCodes.take(8).forEach { rejected ->
+                        Text(rejected.itemCode + ": " + rejected.reason + " (عدد " + rejected.rowCount + ")", style = MaterialTheme.typography.bodySmall)
+                    }
+                    parsedWorkbook?.warnings?.take(8)?.forEach { warning ->
+                        Text(warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(
+                        onClick = {
+                            val active = session
+                            val parsed = parsedWorkbook
+                            val expected = preview
+                            if (active != null && parsed != null && expected != null) scope.launch {
+                                busy = true
+                                try {
+                                    markCloudDirtyBeforeWrite()
+                                    val imported = withContext(Dispatchers.IO) {
+                                        AndroidSalesImportEngine(active).import(parsed.rows, keepMilk, expected)
+                                    }
+                                    result = imported
+                                    status = "اكتمل الاستيراد: أُضيف " + imported.insertedRows + "، حُدّث " + imported.updatedRows + "، دُمج " + imported.duplicateRowsMerged + "."
+                                } catch (error: Exception) {
+                                    status = error.message ?: "فشل استيراد المبيعات؛ لم يتم اعتماد العملية."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = session != null && !busy
+                    ) { Text("تأكيد استيراد المبيعات") }
+                }
+                result?.let { imported ->
+                    Text("تم الحفظ — " + imported.insertedRows + " صف جديد، " + imported.updatedRows + " تحديث، " + imported.rejectedRows + " رفض.")
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.padding(14.dp).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
