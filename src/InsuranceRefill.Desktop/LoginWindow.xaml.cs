@@ -63,8 +63,6 @@ public partial class LoginWindow : Window
                     await central.ValidateBranchAccessAsync(session.Branch, driveState.Email);
                 }
 
-                // The central Drive registry is authoritative. Local approval is only a cache.
-                await _auth.SetApprovalAsync(session.UserId, approved: true);
             }
 
             Session = session;
