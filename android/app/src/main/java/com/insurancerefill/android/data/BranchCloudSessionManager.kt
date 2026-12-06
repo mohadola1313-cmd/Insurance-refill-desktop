@@ -143,8 +143,9 @@ class BranchCloudSessionManager(
         check(session.readyForWork) { "Branch session is not ready for synchronization." }
         check(session.dirty) { "There are no registered local changes to upload." }
         val local = session.localSession!!
-        val built = packageBuilder.build(local, stagingDirectory)
+        var built: BuiltBranchSnapshot? = null
         try {
+            built = packageBuilder.build(local, stagingDirectory)
             val bytes = built.packageFile.readBytes()
             val version = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS")
                 .withZone(ZoneOffset.UTC).format(Instant.now()) + "-" + UUID.randomUUID().toString().take(8)
@@ -167,12 +168,18 @@ class BranchCloudSessionManager(
                 preparedRemoteSnapshot = null
             )
         } catch (error: Exception) {
-            // Snapshot building closes the SQLite handle. Reopen it on failure so
-            // the user can retry without losing the local database.
-            val reopened = try { repository.openExistingBranchDatabase(session.branch) } catch (_: Exception) { null }
-            throw BranchCloudSyncException("Cloud upload/commit failed. The local database was retained; retry is safe.", reopened, error)
+            // The builder normally closes SQLite before copying. If packaging or
+            // upload fails, retain the original DB and return a usable handle.
+            val reopened = try {
+                if (local.database.isOpen) local else repository.openExistingBranchDatabase(session.branch)
+            } catch (_: Exception) { null }
+            throw BranchCloudSyncException(
+                "Cloud upload/commit failed. The local database was retained; retry is safe.",
+                reopened,
+                error
+            )
         } finally {
-            built.packageFile.delete()
+            built?.packageFile?.delete()
         }
     }
 
