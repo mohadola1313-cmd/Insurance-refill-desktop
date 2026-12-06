@@ -63,8 +63,8 @@ Run `node tools/test_branch_coordinator.mjs` for deterministic coordinator proto
 
 - Access tokens, session IDs and fencing tokens are process-memory only. Process death causes lease expiry; a later session must use the explicit recovery path.
 - Drive snapshot files are immutable and retained. No automatic cleanup or deletion of historical snapshots is enabled.
+- The Import screen now exposes sales workbook selection, preview and transactional confirmation; the confirmation marks the cloud lease dirty before the import transaction. Master and Milk confirmation paths do the same.
 - The current native screens still do not implement the full Explore, Follow Up, medical-document or scanner workflows. Any future write path must call the session dirty marker before mutating SQLite.
-- The existing sales import engine has no connected user-facing sales import action in this Android shell yet. Do not assume every possible future write path is already guarded.
 - A live OAuth Android client, certificate SHA-1 registration, Drive API enablement, Admin-owned folder sharing, Apps Script deployment and per-branch Script Properties are external setup tasks. CI cannot create or verify those cloud resources.
 - The coordinator's Script Properties and Apps Script ownership are security-critical. Only trusted administrators may edit the script or its properties.
 - Android's coordinator URL is injected at build time with `-PbranchCoordinatorUrl=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
