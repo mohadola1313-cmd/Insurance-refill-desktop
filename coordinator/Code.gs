@@ -23,7 +23,7 @@ function doPost(e) {
     const action = String(body.action || "");
     const branch = normalizeBranch_(body.branch);
     if (!isAuthorized_(branch, email)) return json_({ ok: false, code: "BRANCH_ACCESS_DENIED" });
-    if (action === "state") return json_({ ok: true, state: readState_(branch), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
+    if (action === "state") return json_({ ok: true, state: publicState_(readState_(branch)), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION });
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(25000)) return json_({ ok: false, code: "COORDINATOR_BUSY", retryable: true });
