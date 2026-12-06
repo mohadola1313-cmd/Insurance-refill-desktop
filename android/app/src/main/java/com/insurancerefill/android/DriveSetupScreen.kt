@@ -56,16 +56,16 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
 
     fun verifyToken(token: String) {
         accessToken = token
-        pendingSession = pendingSession?.copy(accessToken = token)
-        BranchCloudSessionRegistry.activeSession?.let { active ->
-            BranchCloudSessionRegistry.update(active.copy(accessToken = token))
-        }
         busy = true
         status = "جارٍ التحقق من حساب Google وصلاحيات Drive..."
         scope.launch {
             try {
                 val email = withContext(Dispatchers.IO) { GoogleDriveRestClient().getAccountEmail(token) }
                 accountEmail = email
+                pendingSession = pendingSession?.copy(accessToken = token)
+                BranchCloudSessionRegistry.activeSession?.let { active ->
+                    BranchCloudSessionRegistry.update(active.copy(accessToken = token))
+                }
                 status = "تم التحقق من حساب Google: $email"
             } catch (error: Exception) {
                 accessToken = null
