@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 const properties = new Map([
   ["BRANCH_ACCESS_JSON", JSON.stringify({P0661:["user@example.com"]})],
   ["BRANCH_FOLDER_IDS_JSON", JSON.stringify({P0661:"folder-1"})],
-  ["ADMIN_EMAILS_JSON", "[]"]
+  ["ADMIN_EMAILS_JSON", JSON.stringify(["admin@example.com"])]
 ]);
 let activeEmail = "user@example.com";
 let fileBytes = Buffer.from("synthetic snapshot");
@@ -38,6 +38,24 @@ function call(body) {
   const out=context.doPost({postData:{contents:JSON.stringify(body)}});
   return JSON.parse(out.text);
 }
+activeEmail = "new.user@example.com";
+let access = context.coordinatorApi({action:"requestAccess",branch:"P0661",userId:"new.user"});
+assert.equal(access.ok,true);
+assert.equal(access.result.status,"pending");
+const requestId = access.result.requestId;
+activeEmail = "admin@example.com";
+access = context.coordinatorApi({action:"adminListAccessRequests"});
+assert.equal(access.ok,true);
+assert.equal(access.result.requests.length,1);
+access = context.coordinatorApi({action:"adminApproveAccessRequest",requestId});
+assert.equal(access.ok,true);
+assert.equal(access.result.approved,true);
+activeEmail = "new.user@example.com";
+access = context.coordinatorApi({action:"signIn",branch:"P0661",userId:"new.user"});
+assert.equal(access.ok,true);
+assert.equal(access.result.email,"new.user@example.com");
+assert.equal(access.result.driveFolderId,"folder-1");
+activeEmail = "user@example.com";
 const base={branch:"P0661",sessionId:"session-A",deviceId:"device-A"};
 // API Executable entry point returns a JSON-compatible object for scripts.run.
 const apiState=context.coordinatorApi({...base,action:"state"});

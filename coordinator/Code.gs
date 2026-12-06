@@ -39,7 +39,34 @@ function handleCoordinatorRequest_(body) {
     const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
     if (!email) return { ok: false, code: "IDENTITY_UNAVAILABLE", message: "Google account identity is unavailable for this API execution." };
     const action = String(body.action || "");
+    if (action === "requestAccess") {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(25000)) return { ok: false, code: "COORDINATOR_BUSY", retryable: true };
+      try { return { ok: true, result: requestAccess_(body, email), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION }; }
+      finally { lock.releaseLock(); }
+    }
+    if (action === "adminListAccessRequests" || action === "adminApproveAccessRequest" || action === "adminRejectAccessRequest") {
+      if (!isAdmin_(email)) return { ok: false, code: "ADMIN_REQUIRED" };
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(25000)) return { ok: false, code: "COORDINATOR_BUSY", retryable: true };
+      try {
+        let result;
+        if (action === "adminListAccessRequests") result = { requests: readAccessRequests_() };
+        else if (action === "adminApproveAccessRequest") result = approveAccessRequest_(body, email);
+        else result = rejectAccessRequest_(body, email);
+        return { ok: true, result: result, serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION };
+      } finally { lock.releaseLock(); }
+    }
     const branch = normalizeBranch_(body.branch);
+    if (action === "signIn") {
+      if (!isAuthorized_(branch, email)) return { ok: false, code: "BRANCH_ACCESS_DENIED", message: "This Google account is not approved for the requested branch." };
+      const userId = normalizeUserId_(body.userId);
+      const users = readBranchUsers_();
+      const mappedEmail = users[branch] && users[branch][userId] ? String(users[branch][userId]).toLowerCase() : "";
+      if (!isAdmin_(email) && mappedEmail !== email)
+        return { ok: false, code: "USER_ID_NOT_APPROVED", message: "The user ID is not approved for this Google account and branch." };
+      return { ok: true, result: { branch: branch, userId: userId, email: email, isAdmin: isAdmin_(email), driveFolderId: folderIdForBranch_(branch) }, serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION };
+    }
     if (!isAuthorized_(branch, email)) return { ok: false, code: "BRANCH_ACCESS_DENIED" };
     if (action === "state") return { ok: true, state: publicState_(readState_(branch)), driveFolderId: folderIdForBranch_(branch), serverTime: Date.now(), coordinatorVersion: COORDINATOR_VERSION };
     const lock = LockService.getScriptLock();
@@ -252,6 +279,82 @@ function isAuthorized_(branch, email) {
   const access = JSON.parse(props.getProperty("BRANCH_ACCESS_JSON") || "{}");
   return (access[branch] || []).map(x => String(x).trim().toLowerCase()).indexOf(email) >= 0;
 }
+function isAdmin_(email) {
+  const admins = JSON.parse(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAILS_JSON") || "[]");
+  return admins.map(x => String(x).trim().toLowerCase()).indexOf(String(email || "").trim().toLowerCase()) >= 0;
+}
+function normalizeUserId_(value) {
+  const userId = requiredText_(value, "userId", 64);
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(userId)) throw codedError_("USER_ID_INVALID", "User ID may contain letters, numbers, dot, underscore and hyphen only.");
+  return userId;
+}
+function readAccessRequests_() {
+  const rows = JSON.parse(PropertiesService.getScriptProperties().getProperty("ACCESS_REQUESTS_JSON") || "[]");
+  return rows.filter(x => x && x.status === "pending").map(x => ({
+    requestId: String(x.requestId), branch: String(x.branch), userId: String(x.userId),
+    email: String(x.email), submittedAt: Number(x.submittedAt)
+  }));
+}
+function requestAccess_(body, email) {
+  const branch = normalizeBranch_(body.branch);
+  const userId = normalizeUserId_(body.userId);
+  const props = PropertiesService.getScriptProperties();
+  const rows = JSON.parse(props.getProperty("ACCESS_REQUESTS_JSON") || "[]");
+  const existing = rows.find(x => x && x.status === "pending" && x.branch === branch &&
+    (x.email === email || x.userId.toLowerCase() === userId.toLowerCase()));
+  if (existing) return { requestId: existing.requestId, status: "pending", alreadySubmitted: true };
+  if (rows.length >= 500) throw codedError_("REQUEST_QUEUE_FULL", "The access request queue is full; ask an administrator to review it.");
+  const users = readBranchUsers_();
+  const assigned = users[branch] || {};
+  if (assigned[userId] && String(assigned[userId]).toLowerCase() !== email)
+    throw codedError_("USER_ID_ALREADY_ASSIGNED", "This user ID is already assigned to another Google account.");
+  const requestId = Utilities.getUuid();
+  rows.push({ requestId: requestId, branch: branch, userId: userId, email: email, submittedAt: Date.now(), status: "pending" });
+  props.setProperty("ACCESS_REQUESTS_JSON", JSON.stringify(rows));
+  return { requestId: requestId, status: "pending", alreadySubmitted: false };
+}
+function readBranchUsers_() {
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty("BRANCH_USERS_JSON") || "{}");
+}
+function approveAccessRequest_(body, adminEmail) {
+  const requestId = requiredText_(body.requestId, "requestId", 128);
+  const props = PropertiesService.getScriptProperties();
+  const rows = JSON.parse(props.getProperty("ACCESS_REQUESTS_JSON") || "[]");
+  const request = rows.find(x => x && x.requestId === requestId && x.status === "pending");
+  if (!request) throw codedError_("ACCESS_REQUEST_NOT_FOUND", "Pending access request was not found.");
+  const folders = JSON.parse(props.getProperty("BRANCH_FOLDER_IDS_JSON") || "{}");
+  if (!folders[request.branch]) throw codedError_("BRANCH_FOLDER_NOT_CONFIGURED", "Configure an Admin-owned Drive folder for this branch before approval.");
+  const users = readBranchUsers_();
+  users[request.branch] = users[request.branch] || {};
+  const existingEmail = users[request.branch][request.userId];
+  if (existingEmail && String(existingEmail).toLowerCase() !== request.email)
+    throw codedError_("USER_ID_ALREADY_ASSIGNED", "This user ID is already assigned to another Google account.");
+  users[request.branch][request.userId] = request.email;
+  const access = JSON.parse(props.getProperty("BRANCH_ACCESS_JSON") || "{}");
+  access[request.branch] = access[request.branch] || [];
+  if (access[request.branch].map(x => String(x).toLowerCase()).indexOf(request.email) < 0)
+    access[request.branch].push(request.email);
+  request.status = "approved";
+  request.reviewedAt = Date.now();
+  request.reviewedBy = adminEmail;
+  props.setProperty("BRANCH_USERS_JSON", JSON.stringify(users));
+  props.setProperty("BRANCH_ACCESS_JSON", JSON.stringify(access));
+  props.setProperty("ACCESS_REQUESTS_JSON", JSON.stringify(rows));
+  return { approved: true, branch: request.branch, userId: request.userId, email: request.email };
+}
+function rejectAccessRequest_(body, adminEmail) {
+  const requestId = requiredText_(body.requestId, "requestId", 128);
+  const props = PropertiesService.getScriptProperties();
+  const rows = JSON.parse(props.getProperty("ACCESS_REQUESTS_JSON") || "[]");
+  const request = rows.find(x => x && x.requestId === requestId && x.status === "pending");
+  if (!request) throw codedError_("ACCESS_REQUEST_NOT_FOUND", "Pending access request was not found.");
+  request.status = "rejected";
+  request.reviewedAt = Date.now();
+  request.reviewedBy = adminEmail;
+  props.setProperty("ACCESS_REQUESTS_JSON", JSON.stringify(rows));
+  return { rejected: true, branch: request.branch, userId: request.userId, email: request.email };
+}
+
 function normalizeBranch_(value) {
   const branch = String(value || "").trim();
   if (!BRANCH_RE.test(branch)) throw new Error("A valid branch ID is required.");

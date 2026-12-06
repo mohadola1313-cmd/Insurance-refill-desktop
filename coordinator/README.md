@@ -6,6 +6,8 @@
    - `BRANCH_ACCESS_JSON`: `{"P0661":["approved.branch.user@example.com"]}`
    - `BRANCH_FOLDER_IDS_JSON`: `{"P0661":"ADMIN_OWNED_BRANCH_FOLDER_ID"}`
    - `ADMIN_EMAILS_JSON`: `["admin@example.com"]`
+   - `BRANCH_USERS_JSON`: `{}` (populated by approved access requests)
+   - `ACCESS_REQUESTS_JSON`: `[]` (created automatically)
 4. Use the Admin-owned Drive branch folder. Grant each approved branch account the minimum Drive role needed to upload its own immutable snapshots. Never reuse a folder ID across branches.
 5. Deploy as an **API Executable**:
    - Select deployment type: **API Executable**
@@ -23,3 +25,14 @@
 - A branch snapshot file is immutable after upload. The coordinator reads the file back from Drive and verifies branch-folder membership, size and SHA-256 before changing its committed pointer.
 - Keep the previous committed snapshot file until a separate retention/cleanup job is implemented and audited. The current coordinator intentionally does not delete historical snapshots.
 - The coordinator is not deployed by CI. A green CI run validates source logic only, not the live Google account, OAuth consent, Drive sharing, common Cloud project or API Executable deployment.
+
+
+## Android account access
+
+- Android authenticates the person with Google OAuth and sends the Google account email to this coordinator. The app's User ID is a branch-scoped identifier; passwords are not copied into branch snapshots or stored in Android.
+- A new account calls `requestAccess`. This action is intentionally available to a Google-authenticated account that is not yet on the branch allowlist.
+- An administrator reviews pending requests with `adminListAccessRequests`, then calls `adminApproveAccessRequest` or `adminRejectAccessRequest`. These actions require an email in `ADMIN_EMAILS_JSON`. Approval is refused until the branch's Admin-owned Drive folder exists in `BRANCH_FOLDER_IDS_JSON`.
+- Approval writes both `BRANCH_USERS_JSON` (branch + User ID → Google email) and `BRANCH_ACCESS_JSON` (branch → approved Google emails). Sign-in checks both the branch allowlist and the exact User ID/email mapping. Admins may sign in without a branch User ID mapping.
+- Keep `ADMIN_EMAILS_JSON`, `BRANCH_USERS_JSON`, `BRANCH_ACCESS_JSON`, and `ACCESS_REQUESTS_JSON` restricted to trusted script editors.
+- Google identity is the authentication factor. This Android flow deliberately does not ask for or transmit the Desktop password; adding password parity would require a separately reviewed password-authentication protocol and migration of credentials, not reuse of the Desktop local Users table.
+- These source changes do not deploy the coordinator. Deploy the updated script version and verify it with separate Admin and non-Admin Google accounts before enabling production access.
