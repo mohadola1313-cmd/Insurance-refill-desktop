@@ -46,3 +46,26 @@ The source is not a deployed service. Before any branch session can be enabled, 
 ## Validation
 
 Run `node tools/test_branch_coordinator.mjs` for deterministic coordinator protocol tests. Android CI must continue to run JVM/Robolectric tests and APK compilation only. It must not boot an emulator or run `connectedDebugAndroidTest`.
+
+
+## Implemented Android components
+
+- `GoogleDriveRestClient`: Drive account identity check, immutable multipart snapshot upload, bounded download and SHA-256/size validation.
+- `BranchSessionCoordinatorClient`: authenticated Apps Script requests, including ContentService response redirect handling.
+- `BranchCloudSessionManager`: acquire, snapshot download/inspection, local/cloud conflict decisions, heartbeat, dirty marker, immutable upload/commit and release orchestration.
+- `BranchSnapshotPackageBuilder`: checkpoint and close SQLite, validate the Desktop-compatible DB, create a bounded gzip package and hash it.
+- `BranchDatabaseRepository`: local database hash comparison and safe cloud replacement with a verified retained recovery copy and rollback on promotion failure.
+- Settings UI: Google Drive authorization, branch session acquisition, explicit recovery/conflict choices, upload and safe release.
+- App supervisor: lease heartbeat every 25 seconds while active and safe idle close after 15 minutes. A heartbeat failure marks the session unhealthy and blocks writes.
+- Import/reference UI: when a coordinator URL is configured, manual local-only branch opening is disabled; Master/Milk writes mark the cloud session dirty before the transaction.
+
+## Safety and known activation limits
+
+- Access tokens, session IDs and fencing tokens are process-memory only. Process death causes lease expiry; a later session must use the explicit recovery path.
+- Drive snapshot files are immutable and retained. No automatic cleanup or deletion of historical snapshots is enabled.
+- The current native screens still do not implement the full Explore, Follow Up, medical-document or scanner workflows. Any future write path must call the session dirty marker before mutating SQLite.
+- The existing sales import engine has no connected user-facing sales import action in this Android shell yet. Do not assume every possible future write path is already guarded.
+- A live OAuth Android client, certificate SHA-1 registration, Drive API enablement, Admin-owned folder sharing, Apps Script deployment and per-branch Script Properties are external setup tasks. CI cannot create or verify those cloud resources.
+- The coordinator's Script Properties and Apps Script ownership are security-critical. Only trusted administrators may edit the script or its properties.
+- Android's coordinator URL is injected at build time with `-PbranchCoordinatorUrl=...`; the default CI build intentionally leaves it blank and therefore remains local-only.
+- Until the external setup is complete and an authenticated two-device integration is verified, do not use real branch data or enable a production pilot.
