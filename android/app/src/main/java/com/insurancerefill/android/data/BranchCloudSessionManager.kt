@@ -81,8 +81,9 @@ class BranchCloudSessionManager(
 
             if (!repository.hasLocalDatabase(branch)) {
                 val local = repository.openFromValidatedSnapshot(prepared!!.file, branch)
+                prepared.file.delete()
                 return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                    folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
+                    folderId, snapshotJson.optString("version"), local, null, false, false, false)
             }
 
             val localHash = try { repository.checkpointAndHashLocalDatabase(branch, recoveryDirectory) } catch (_: Exception) { "" }
@@ -91,8 +92,9 @@ class BranchCloudSessionManager(
                     folderId, snapshotJson.optString("version"), null, prepared, false, true, false)
             }
             val local = repository.openExistingBranchDatabase(branch)
+            prepared.file.delete()
             return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
-                folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
+                folderId, snapshotJson.optString("version"), local, null, false, false, false)
         } catch (error: Exception) {
             // No dirty state is recorded until a usable local DB is open. Therefore
             // an initialization failure can safely release the just-acquired lease.
@@ -107,7 +109,7 @@ class BranchCloudSessionManager(
 
     fun resolveConflict(session: BranchCloudSession, choice: String): BranchCloudSession {
         require(choice == "keep-local" || choice == "restore-cloud")
-        if (session.recoveryRequired && choice == "restore-cloud") {
+        if (choice == "restore-cloud") {
             val prepared = session.preparedRemoteSnapshot
                 ?: throw IllegalStateException("No verified cloud snapshot is available for recovery.")
             if (repository.hasLocalDatabase(session.branch)) {
@@ -127,7 +129,8 @@ class BranchCloudSessionManager(
                     session.deviceId, session.fencingToken, choice, localHash)
             }
             val local = repository.openExistingBranchDatabase(session.branch)
-            return session.copy(localSession = local, recoveryRequired = false, localConflict = false, dirty = true)
+            session.preparedRemoteSnapshot?.file?.delete()
+            return session.copy(localSession = local, preparedRemoteSnapshot = null, recoveryRequired = false, localConflict = false, dirty = true)
         }
         if (session.recoveryRequired) {
             coordinator.resolveRecovery(session.accessToken, session.branch, session.sessionId,
@@ -137,7 +140,8 @@ class BranchCloudSessionManager(
                 session.deviceId, session.fencingToken, choice)
         }
         val local = repository.openExistingBranchDatabase(session.branch)
-        return session.copy(localSession = local, recoveryRequired = false, localConflict = false, dirty = false)
+        session.preparedRemoteSnapshot?.file?.delete()
+        return session.copy(localSession = local, preparedRemoteSnapshot = null, recoveryRequired = false, localConflict = false, dirty = false)
     }
 
     /** Must be called before any local database mutation, not after it. */
@@ -244,7 +248,14 @@ class BranchCloudSessionManager(
             sizeBytes = pointer.getLong("sizeBytes")
         )
         val packageFile = drive.downloadVerifiedSnapshot(accessToken, remote, stagingDirectory)
-        return packageReader.prepare(packageFile, stagingDirectory)
+        return try {
+            val prepared = packageReader.prepare(packageFile, stagingDirectory)
+            if (prepared.file != packageFile) packageFile.delete()
+            prepared
+        } catch (error: Exception) {
+            packageFile.delete()
+            throw error
+        }
     }
 }
 
