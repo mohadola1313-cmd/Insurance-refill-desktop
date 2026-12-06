@@ -218,6 +218,7 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("جلسة الفرع نشطة: ${active.branch}", style = MaterialTheme.typography.titleMedium)
                     Text("Fencing token: ${active.fencingToken}", style = MaterialTheme.typography.bodySmall)
+                    Text(if (BranchCloudSessionRegistry.leaseHealthy) "اتصال المنسق: سليم" else "اتصال المنسق غير مؤكد؛ تم إيقاف الكتابة حتى استعادة الجلسة.")
                     Text(if (active.dirty) "الحالة: توجد تغييرات محلية تحتاج إلى رفع." else "الحالة: لا توجد تغييرات معلّمة للرفع.")
                     Button(
                         onClick = {
