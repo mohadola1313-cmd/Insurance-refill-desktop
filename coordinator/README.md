@@ -36,3 +36,14 @@
 - Keep `ADMIN_EMAILS_JSON`, `BRANCH_USERS_JSON`, `BRANCH_ACCESS_JSON`, and `ACCESS_REQUESTS_JSON` restricted to trusted script editors.
 - Google identity is the authentication factor. This Android flow deliberately does not ask for or transmit the Desktop password; adding password parity would require a separately reviewed password-authentication protocol and migration of credentials, not reuse of the Desktop local Users table.
 - These source changes do not deploy the coordinator. Deploy the updated script version and verify it with separate Admin and non-Admin Google accounts before enabling production access.
+
+
+### Existing-account migration
+
+Before enabling the new Android login screen, seed `BRANCH_USERS_JSON` for already-approved accounts. Example:
+
+```json
+{"P0661":{"existing-user-id":"approved.branch.user@example.com"}}
+```
+
+The email must also exist in `BRANCH_ACCESS_JSON`. Existing allowlist entries without a User ID mapping remain blocked at the Android sign-in screen until an Admin maps them. To review requests in the Apps Script editor, run `adminPendingAccessRequests()`; to approve or reject, invoke `adminApproveAccessRequest(requestId)` or `adminRejectAccessRequest(requestId)` from a temporary helper function using the returned request ID. Remove the temporary helper after review.

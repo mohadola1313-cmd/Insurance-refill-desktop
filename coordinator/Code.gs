@@ -355,6 +355,28 @@ function rejectAccessRequest_(body, adminEmail) {
   return { rejected: true, branch: request.branch, userId: request.userId, email: request.email };
 }
 
+function adminPendingAccessRequests() {
+  const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+  if (!isAdmin_(email)) throw codedError_("ADMIN_REQUIRED", "Only a configured coordinator admin can review access requests.");
+  return readAccessRequests_();
+}
+function adminApproveAccessRequest(requestId) {
+  const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+  if (!isAdmin_(email)) throw codedError_("ADMIN_REQUIRED", "Only a configured coordinator admin can approve access requests.");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw codedError_("COORDINATOR_BUSY", "Coordinator is busy; retry shortly.");
+  try { return approveAccessRequest_({ requestId: requestId }, email); }
+  finally { lock.releaseLock(); }
+}
+function adminRejectAccessRequest(requestId) {
+  const email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+  if (!isAdmin_(email)) throw codedError_("ADMIN_REQUIRED", "Only a configured coordinator admin can reject access requests.");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw codedError_("COORDINATOR_BUSY", "Coordinator is busy; retry shortly.");
+  try { return rejectAccessRequest_({ requestId: requestId }, email); }
+  finally { lock.releaseLock(); }
+}
+
 function normalizeBranch_(value) {
   const branch = String(value || "").trim();
   if (!BRANCH_RE.test(branch)) throw new Error("A valid branch ID is required.");

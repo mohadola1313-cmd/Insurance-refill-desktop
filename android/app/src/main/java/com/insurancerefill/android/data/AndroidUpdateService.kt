@@ -23,8 +23,6 @@ data class AndroidUpdateInfo(
 class AndroidUpdateService(private val context: Context) {
     companion object {
         private const val PACKAGE_NAME = "com.insurancerefill.android"
-        private const val MANIFEST_URL =
-            "https://github.com/mohadola1313-cmd/Insurance-refill-desktop/releases/latest/download/latest-android.json"
         private const val MAX_APK_BYTES = 200L * 1024L * 1024L
     }
 
@@ -51,7 +49,7 @@ class AndroidUpdateService(private val context: Context) {
                     break
                 }
             }
-            val selected = release ?: return null
+            val selected = release ?: error("لم يتم نشر إصدار Android بعد.")
             val assets = selected.optJSONArray("assets") ?: error("الإصدار لا يحتوي على ملفات.")
             var manifestUrl: String? = null
             for (index in 0 until assets.length()) {
@@ -79,7 +77,8 @@ class AndroidUpdateService(private val context: Context) {
         require(sha256.matches(Regex("[a-f0-9]{64}"))) { "بصمة APK في ملف التحديث غير صالحة." }
         require(apkUrl.startsWith("https://github.com/mohadola1313-cmd/Insurance-refill-desktop/releases/download/")) { "رابط ملف التحديث ليس من مستودع الإصدارات المعتمد." }
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        val currentVersion = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode.toInt() else { @Suppress("DEPRECATION") packageInfo.versionCode }
+        @Suppress("DEPRECATION")
+        val currentVersion = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode.toInt() else packageInfo.versionCode
         return if (versionCode > currentVersion) AndroidUpdateInfo(versionCode, versionName, sha256, apkUrl) else null
     }
     fun downloadAndInstall(update: AndroidUpdateInfo): String {
