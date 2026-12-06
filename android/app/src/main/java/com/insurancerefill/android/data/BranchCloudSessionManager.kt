@@ -62,7 +62,7 @@ class BranchCloudSessionManager(
             }
 
             if (snapshotJson == null) {
-                val localHash = repository.localDatabaseSha256(branch)
+                val localHash = repository.checkpointAndHashLocalDatabase(branch, recoveryDirectory)
                 val local = repository.openExistingBranchDatabase(branch)
                 try {
                     coordinator.markDirty(accessToken, branch, sessionId, deviceId, fencingToken, localHash)
@@ -85,7 +85,7 @@ class BranchCloudSessionManager(
                     folderId, snapshotJson.optString("version"), local, prepared, false, false, false)
             }
 
-            val localHash = try { repository.localDatabaseSha256(branch) } catch (_: Exception) { "" }
+            val localHash = try { repository.checkpointAndHashLocalDatabase(branch, recoveryDirectory) } catch (_: Exception) { "" }
             if (localHash != prepared!!.databaseSha256) {
                 return BranchCloudSession(branch, sessionId, deviceId, fencingToken, accessToken,
                     folderId, snapshotJson.optString("version"), null, prepared, false, true, false)
@@ -118,7 +118,7 @@ class BranchCloudSessionManager(
         }
         if (choice == "keep-local") {
             check(repository.hasLocalDatabase(session.branch)) { "No local database is available to keep." }
-            val localHash = repository.localDatabaseSha256(session.branch)
+            val localHash = repository.checkpointAndHashLocalDatabase(session.branch, recoveryDirectory)
             if (session.recoveryRequired) {
                 coordinator.resolveRecovery(session.accessToken, session.branch, session.sessionId,
                     session.deviceId, session.fencingToken, choice, localHash)
