@@ -89,6 +89,12 @@ r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"commitUpload",
   driveFileId:"snapshot-1",sha256:hash,sizeBytes:fileBytes.length});
 assert.equal(r.ok,true);
 assert.equal(r.result.snapshot.version,"v1");
+// Retry after a lost HTTP response must be idempotent even though the base version advanced.
+r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"commitUpload",
+  fencingToken:fenceC,expectedBaseVersion:"",version:"v1",operationId:"op-1",
+  driveFileId:"snapshot-1",sha256:hash,sizeBytes:fileBytes.length});
+assert.equal(r.ok,true);
+assert.equal(r.result.idempotent,true);
 r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"release",fencingToken:fenceC});
 assert.equal(r.ok,true);
 
