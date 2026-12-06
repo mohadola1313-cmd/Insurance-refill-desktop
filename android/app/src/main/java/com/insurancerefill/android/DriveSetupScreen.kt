@@ -132,7 +132,10 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
             onClick = {
                 status = "جارٍ طلب صلاحية Google Drive..."
                 val request = AuthorizationRequest.builder()
-                    .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive")))
+                    .setRequestedScopes(listOf(
+                        Scope("https://www.googleapis.com/auth/drive"),
+                        Scope("https://www.googleapis.com/auth/userinfo.email")
+                    ))
                     .build()
                 Identity.getAuthorizationClient(context).authorize(request)
                     .addOnSuccessListener { authorization ->
