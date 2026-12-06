@@ -1,0 +1,27 @@
+name: Supabase identity patch validation
+on:
+  push:
+    branches: [patch/2.0.8-supabase-auth]
+  pull_request:
+    branches: [feature/google-drive-only-no-firebase]
+    paths:
+      - "src/InsuranceRefill.Core/**"
+      - "src/InsuranceRefill.Desktop/**"
+      - "tests/**"
+      - ".github/workflows/supabase-auth-validation.yml"
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore InsuranceRefill.Desktop.sln
+      - name: Build solution
+        run: dotnet build InsuranceRefill.Desktop.sln --configuration Release --no-restore
+      - name: Run core tests
+        run: dotnet test InsuranceRefill.Desktop.sln --configuration Release --no-build --logger "console;verbosity=normal"
