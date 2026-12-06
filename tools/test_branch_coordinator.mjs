@@ -13,7 +13,7 @@ let fileBytes = Buffer.from("synthetic snapshot");
 const folder = {getId:()=> "folder-1"};
 const file = {
   isTrashed:()=>false, getSize:()=>fileBytes.length,
-  getParents:()=>({hasNext:()=>true,next:()=>folder}),
+  getParents:()=>{let consumed=false; return {hasNext:()=>!consumed,next:()=>{consumed=true;return folder}}},
   getBlob:()=>({getBytes:()=>Array.from(fileBytes)})
 };
 const context = {
