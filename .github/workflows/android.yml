@@ -1,5 +1,9 @@
 name: Android CI
 
+concurrency:
+  group: android-native-foundation-ci
+  cancel-in-progress: true
+
 on:
   push:
     branches:
