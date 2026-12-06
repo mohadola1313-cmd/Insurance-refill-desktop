@@ -228,6 +228,10 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                                     BranchCloudSessionRegistry.update(updated)
                                     status = "تم رفع Snapshot والتحقق منها واعتمادها لدى المنسق."
                                 } catch (error: Exception) {
+                                    if (error is com.insurancerefill.android.data.BranchCloudSyncException &&
+                                        error.reopenedLocalSession != null) {
+                                        BranchCloudSessionRegistry.update(active.copy(localSession = error.reopenedLocalSession, dirty = true))
+                                    }
                                     status = "فشل الرفع: ${error.message ?: "خطأ غير معروف"}"
                                 } finally { busy = false }
                             }
