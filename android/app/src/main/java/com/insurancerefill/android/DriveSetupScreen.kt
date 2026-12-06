@@ -210,7 +210,7 @@ fun DriveSetupScreen(modifier: Modifier = Modifier) {
                         "لن يبدأ العمل قبل اختيار مصدر البيانات. الاحتفاظ بالمحلي يجعله بحاجة إلى رفع؛ الاستعادة السحابية تحفظ نسخة محلية احتياطية أولًا.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Button(onClick = { resolvePending("keep-local") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { resolvePending("keep-local") }, enabled = !busy && repository.hasLocalDatabase(pending.branch), modifier = Modifier.fillMaxWidth()) {
                         Text("الاحتفاظ بالبيانات المحلية")
                     }
                     Button(onClick = { resolvePending("restore-cloud") }, enabled = !busy && pending.preparedRemoteSnapshot != null, modifier = Modifier.fillMaxWidth()) {

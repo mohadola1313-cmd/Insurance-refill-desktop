@@ -190,12 +190,13 @@ private fun DashboardScreen(modifier: Modifier = Modifier) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("حالة الاتصال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val active = BranchCloudSessionRegistry.activeSession
                         Surface(
                             modifier = Modifier.size(10.dp),
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (active != null && BranchCloudSessionRegistry.leaseHealthy)
+                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         ) {}
-                        val active = BranchCloudSessionRegistry.activeSession
                         Text(
                             when {
                                 active == null -> "لا توجد جلسة فرع نشطة"
@@ -236,7 +237,7 @@ private fun DashboardScreen(modifier: Modifier = Modifier) {
                     Text("الخطوة التالية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "سيتم ربط تسجيل الدخول، وقفل الجلسة لكل فرع، ومحرك البيانات بعد تثبيت عقد البيانات المشترك مع Windows.",
+                        "استيراد المبيعات وتحديث ملفات Master وMilk متاحان. شاشتا Explore وFollow Up ستدخلان بعد استكمال تكامل البيانات والعرض.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
