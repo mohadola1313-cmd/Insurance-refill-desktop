@@ -34,7 +34,13 @@ class BranchSessionCoordinatorClient(private val webAppUrl: String) {
             val response = if (status in 300..399) {
                 val location = connection.getHeaderField("Location")
                     ?: throw IllegalStateException("Apps Script returned a redirect without a response URL.")
-                readRedirectResponse(URL(webAppUrl).toURI().resolve(location).toURL())
+                val redirectedUrl = URL(webAppUrl).toURI().resolve(location).toURL()
+                check(redirectedUrl.protocol.equals("https", ignoreCase = true) &&
+                    (redirectedUrl.host.equals("script.googleusercontent.com", ignoreCase = true) ||
+                        redirectedUrl.host.equals("script.google.com", ignoreCase = true))) {
+                    "Apps Script redirected the coordinator response to an untrusted host."
+                }
+                readRedirectResponse(redirectedUrl)
             } else {
                 readBody(connection, status)
             }
