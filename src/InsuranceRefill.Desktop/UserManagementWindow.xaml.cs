@@ -31,7 +31,7 @@ public partial class UserManagementWindow:Window
   {MessageBox.Show("Select a branch account. The Admin account cannot be deleted here.","Delete branch",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
   var branch=user.Branch.Trim();
   var confirm=MessageBox.Show(
-   $"PERMANENTLY DELETE BRANCH: {branch}?\n\nThis removes this branch's local sales lines, line overrides, Follow Up, legacy follow-up rows, saved prescriptions and local branch login. Other branches and shared Master/Milk references are preserved.\n\nA full database backup will be created before deletion. This action cannot be undone from the app.",
+   $"PERMANENTLY DELETE BRANCH: {branch}?\n\nThis disables and removes this branch's central Supabase login, then removes its local sales lines, line overrides, Follow Up, legacy follow-up rows and saved prescriptions. Other branches and shared Master/Milk references are preserved.\n\nA full database backup will be created before deletion. This action cannot be undone from the app.",
    "Confirm permanent branch deletion",MessageBoxButton.YesNo,MessageBoxImage.Stop);
   if(confirm!=MessageBoxResult.Yes)return;
   try
@@ -41,7 +41,9 @@ public partial class UserManagementWindow:Window
    var safeName=string.Concat(branch.Select(ch=>char.IsLetterOrDigit(ch)||ch=='-'||ch=='_'?ch:'_'));
    var backupPath=System.IO.Path.Combine(backupDir,$"before-delete-{safeName}-{stamp}.db");
    await _database.BackupToAsync(backupPath);
+   await _auth.SetApprovalAsync(user.UserId,false);
    var removedLines=await _workspace.DeleteBranchDataAsync(branch);
+   await _auth.DeleteBranchUserAsync(user.UserId);
    await ReloadAsync();
    MessageBox.Show($"Branch {branch} was deleted from this device.\nRemoved purchase lines: {removedLines:N0}\nBackup: {backupPath}\n\nThe central Google Drive branch registry is not deleted by this local operation.",
     "Branch deleted",MessageBoxButton.OK,MessageBoxImage.Information);

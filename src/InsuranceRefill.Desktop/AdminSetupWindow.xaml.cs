@@ -8,7 +8,7 @@ public partial class AdminSetupWindow:Window
  public AdminSetupWindow(AuthService auth){InitializeComponent();_auth=auth;}
  private async void Create_Click(object sender,RoutedEventArgs e)
  {
-  try{await _auth.CreateInitialAdminAsync(UserIdBox.Text,PasswordBox.Password,ConfirmPasswordBox.Password,ContactBox.Text);Completed=true;DialogResult=true;Close();}
+  try{await _auth.CreateInitialAdminAsync(UserIdBox.Text,PasswordBox.Password,ConfirmPasswordBox.Password,ContactBox.Text,BootstrapSecretBox.Password);Completed=true;DialogResult=true;Close();}
   catch(Exception ex){MessageBox.Show(ex.Message,"Admin setup",MessageBoxButton.OK,MessageBoxImage.Warning);}
  }
 }

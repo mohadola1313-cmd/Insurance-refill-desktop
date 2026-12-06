@@ -54,6 +54,7 @@ public partial class MainWindow : Window
  private int _milkCount;
  private bool _settingBranchScope;
  private System.Windows.Threading.DispatcherTimer? _driveBackupTimer;
+ private System.Windows.Threading.DispatcherTimer? _identityValidationTimer;
  private string CurrentUser=>_session?.UserId??Environment.UserName;
  private string? CurrentBranchScope
  {
@@ -69,7 +70,16 @@ public partial class MainWindow : Window
  {
   InitializeComponent();
   Loaded+=MainWindow_Loaded;
-  Closed+=(_,_)=>_driveBackupTimer?.Stop();
+  Closed+=async (_,_) =>
+  {
+   _driveBackupTimer?.Stop();
+   _identityValidationTimer?.Stop();
+   if(_authService is not null)
+   {
+    try { await _authService.LogoutAsync(); }
+    catch { /* Local session is cleared even if the network is unavailable during shutdown. */ }
+   }
+  };
   FollowUpActionComboBox.ItemsSource=new[]{""}.Concat(RefillWorkspaceService.Actions).ToList();
   FollowUpActionComboBox.SelectedIndex=0;
  }
@@ -96,6 +106,29 @@ public partial class MainWindow : Window
    var login=new LoginWindow(_authService,_database){Owner=this};
    if(login.ShowDialog()!=true||login.Session is null){Close();return;}
    _session=login.Session;
+   _identityValidationTimer=new System.Windows.Threading.DispatcherTimer
+   {
+    Interval=TimeSpan.FromMinutes(5)
+   };
+   _identityValidationTimer.Tick+=async (_,_) =>
+   {
+    _identityValidationTimer?.Stop();
+    try
+    {
+     if(_authService is not null) await _authService.ValidateSessionAsync();
+    }
+    catch(Exception identityEx)
+    {
+     MessageBox.Show("Your central identity session is no longer valid. The application will close.\\n\\n"+identityEx.Message,
+      "Sign-in required",MessageBoxButton.OK,MessageBoxImage.Warning);
+     Close();
+    }
+    finally
+    {
+     if(IsLoaded&&IsVisible)_identityValidationTimer?.Start();
+    }
+   };
+   _identityValidationTimer.Start();
    // Expand the main workspace only after successful sign-in; keep the normal Windows title bar and taskbar.
    WindowState=WindowState.Maximized;
    _masterManager=new MasterManagerService(_database);
@@ -166,7 +199,7 @@ public partial class MainWindow : Window
     AdminReferenceAccessHint.Visibility=Visibility.Visible;
     MasterManagerPanel.Visibility=Visibility.Visible;
     MilkManagerPanel.Visibility=Visibility.Visible;
-    var branches=await _workspace.GetBranchesAsync();
+    var branches=await GetKnownBranchesAsync();
     AdminBranchCloudPanel.Visibility=Visibility.Visible;
     AdminCloudBranchComboBox.ItemsSource=branches;
     AdminCloudBranchComboBox.SelectedIndex=branches.Count>0?0:-1;
@@ -203,12 +236,21 @@ public partial class MainWindow : Window
   if(_settingBranchScope||_workspace is null||string.IsNullOrWhiteSpace(MonthTextBox.Text))return;
   try{await LoadCalendarAsync();await RefreshSalesRangeAsync();}catch(Exception ex){StatusText.Text=$"Branch scope refresh failed: {ex.Message}";}
  }
+ private async Task<List<string>> GetKnownBranchesAsync()
+ {
+  if(_workspace is null)throw new InvalidOperationException("Workspace is not ready.");
+  var local=await _workspace.GetBranchesAsync();
+  var remote=_authService is null?Array.Empty<UserSummary>():await _authService.GetUsersAsync();
+  return local.Concat(remote.Where(user=>string.Equals(user.Role,"user",StringComparison.OrdinalIgnoreCase)&&!string.IsNullOrWhiteSpace(user.Branch)).Select(user=>user.Branch))
+   .Where(branch=>!string.IsNullOrWhiteSpace(branch)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(branch=>branch,StringComparer.OrdinalIgnoreCase).ToList();
+ }
+
  private async void ManageUsers_Click(object sender,RoutedEventArgs e)
  {
-  if(_session?.Role!="admin"||_authService is null||_workspace is null)return;
+  if(_session?.Role!="admin"||_authService is null||_workspace is null||_database is null)return;
   var previous=BranchScopeComboBox.SelectedItem as string??"All Branches";
   var window=new UserManagementWindow(_authService,_database,_workspace){Owner=this};window.ShowDialog();
-  var branches=await _workspace.GetBranchesAsync();
+  var branches=await GetKnownBranchesAsync();
   _settingBranchScope=true;
   BranchScopeComboBox.ItemsSource=new[]{"All Branches"}.Concat(branches).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
   BranchScopeComboBox.SelectedItem=BranchScopeComboBox.Items.Contains(previous)?previous:"All Branches";

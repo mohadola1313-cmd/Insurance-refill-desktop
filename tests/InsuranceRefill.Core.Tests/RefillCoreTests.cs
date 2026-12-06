@@ -569,19 +569,12 @@ public sealed class RefillCoreTests
  }
 
  [Fact]
- public async Task AuthApprovalAndDatabaseBackupRestoreWork()
+ public async Task DatabaseBackupRestoreWorksWithoutLocalIdentityCredentials()
  {
   var path=TempDb();var backup=TempDb();var db=new Database(path);
   try
   {
-   await db.InitializeAsync();var auth=new AuthService(db);
-   await auth.CreateInitialAdminAsync("admin","SafePass123","SafePass123","");
-   await auth.RegisterBranchAsync("B1","BranchPass123","BranchPass123","contact");
-   await Assert.ThrowsAsync<InvalidOperationException>(()=>auth.LoginAsync("B1","BranchPass123"));
-   var admin=await auth.LoginAsync("admin","SafePass123");Assert.Equal("admin",admin.Role);
-   await auth.SetApprovalAsync("B1",true);
-   var branch=await auth.LoginAsync("B1","BranchPass123");Assert.Equal("B1",branch.Branch);
-   await Assert.ThrowsAsync<InvalidOperationException>(()=>auth.LoginAsync("B1","wrong"));
+   await db.InitializeAsync();
 
    await using(var c=await db.OpenAsync())
    {
@@ -860,31 +853,26 @@ public sealed class RefillCoreTests
   try
   {
    await db.InitializeAsync();
-   var auth=new AuthService(db);
-   await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
-   await auth.CreateBranchUserAsync("B1","Branch123!","");
-   await auth.CreateBranchUserAsync("B2","Branch123!","");
-   await auth.RegisterBranchAsync("B3","Branch123!","Branch123!","");
    await File.WriteAllTextAsync(source,"medical document test payload");
    var service=new MedicalDocumentsService(db);
    var doc=await service.UploadLocalAsync(source,"MEM-100","B2","Prescription","admin01",null);storedPath=doc.LocalFilePath;
 
    await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
-    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B1"));
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100",new UserSession("B1","user","B1","")));
    await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
-    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","unknown-user"));
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100",new UserSession("unknown-user","user","B1","")));
    await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>
-    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","B3"));
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100",new UserSession("B3","user","B3","")));
    await Assert.ThrowsAsync<InvalidOperationException>(()=>
-    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","WRONG-MEMBER","admin01"));
+    service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","WRONG-MEMBER",new UserSession("admin01","admin","","")));
 
-   var verified=await service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100","admin01");
+   var verified=await service.GetDocumentForDeletionAsync(doc.DocumentId,"B2","MEM-100",new UserSession("admin01","admin","",""));
    Assert.Equal(doc.DocumentId,verified.DocumentId);
-   await service.DeleteLocalAsync(doc.DocumentId,"B2","MEM-100","admin01");
+   await service.DeleteLocalAsync(doc.DocumentId,"B2","MEM-100",new UserSession("admin01","admin","",""));
    Assert.Empty(await service.SearchForMemberAsync("MEM-100","B2"));
    Assert.False(File.Exists(doc.LocalFilePath));
    var branchDoc=await service.UploadLocalAsync(source,"MEM-101","B1","Prescription","admin01",null);branchStoredPath=branchDoc.LocalFilePath;
-   await service.DeleteLocalAsync(branchDoc.DocumentId,"B1","MEM-101","B1");
+   await service.DeleteLocalAsync(branchDoc.DocumentId,"B1","MEM-101",new UserSession("B1","user","B1",""));
    Assert.Empty(await service.SearchForMemberAsync("MEM-101","B1"));
   }
   finally
@@ -904,8 +892,6 @@ public sealed class RefillCoreTests
   try
   {
    await db.InitializeAsync();
-   var auth=new AuthService(db);
-   await auth.CreateInitialAdminAsync("admin01","Admin123!","Admin123!","");
    var service=new MedicalDocumentsService(db);
    await File.WriteAllTextAsync(source,"branch scoped upload");
    storedPaths.Add((await service.UploadLocalAsync(source,"MEM-100","B1","Prescription","admin01",null)).LocalFilePath);
