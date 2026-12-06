@@ -77,4 +77,29 @@ assert.equal(r.ok,true);
 r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"release",fencingToken:fenceB});
 assert.equal(r.ok,true);
 
+// A verified Drive object advances the committed pointer atomically.
+r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"acquire"});
+assert.equal(r.ok,true);
+const fenceC=r.result.lease.fencingToken;
+r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"markDirty",fencingToken:fenceC});
+assert.equal(r.ok,true);
+const hash=crypto.createHash("sha256").update(fileBytes).digest("hex");
+r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"commitUpload",
+  fencingToken:fenceC,expectedBaseVersion:"",version:"v1",operationId:"op-1",
+  driveFileId:"snapshot-1",sha256:hash,sizeBytes:fileBytes.length});
+assert.equal(r.ok,true);
+assert.equal(r.result.snapshot.version,"v1");
+r=call({...base,sessionId:"session-C",deviceId:"device-C",action:"release",fencingToken:fenceC});
+assert.equal(r.ok,true);
+
+// Stale base versions cannot overwrite the committed pointer.
+r=call({...base,sessionId:"session-D",deviceId:"device-D",action:"acquire"});
+const fenceD=r.result.lease.fencingToken;
+r=call({...base,sessionId:"session-D",deviceId:"device-D",action:"markDirty",fencingToken:fenceD});
+assert.equal(r.ok,true);
+r=call({...base,sessionId:"session-D",deviceId:"device-D",action:"commitUpload",
+  fencingToken:fenceD,expectedBaseVersion:"",version:"v2",operationId:"op-2",
+  driveFileId:"snapshot-2",sha256:hash,sizeBytes:fileBytes.length});
+assert.equal(r.code,"CLOUD_VERSION_CONFLICT");
+
 console.log("Branch coordinator protocol tests passed.");
