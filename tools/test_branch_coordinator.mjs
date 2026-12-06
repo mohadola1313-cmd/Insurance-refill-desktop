@@ -48,12 +48,12 @@ assert.equal(r.result.snapshot,null);
 r=call({...base,action:"markDirty",fencingToken:fence,localHash:"a".repeat(64)});
 assert.equal(r.ok,true);
 r=call({...base,action:"release",fencingToken:fence});
-assert.equal(r.code,"INVALID_REQUEST");
+assert.equal(r.code,"UPLOAD_REQUIRED");
 assert.match(r.message,/upload/i);
 
 // A second device cannot steal a live lease.
 r=call({...base,sessionId:"session-B",deviceId:"device-B",action:"acquire"});
-assert.equal(r.code,"INVALID_REQUEST");
+assert.equal(r.code,"BRANCH_IN_USE");
 assert.match(r.message,/active session/i);
 
 // Expire the lease to simulate an abnormal exit; the next owner receives recovery.
@@ -68,7 +68,7 @@ assert.equal(r.result.recovery.required,true);
 
 // Old fencing token is rejected.
 r=call({...base,action:"heartbeat",fencingToken:fence});
-assert.equal(r.code,"INVALID_REQUEST");
+assert.equal(r.code,"FENCING_REJECTED");
 assert.match(r.message,/stale/i);
 
 // Recovery must be explicit before release.
