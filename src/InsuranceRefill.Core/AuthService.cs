@@ -5,8 +5,9 @@ using System.Text.Json.Nodes;
 
 namespace InsuranceRefill.Core;
 
-public sealed class AuthService(Database database)
+public sealed class AuthService
 {
+    public AuthService(Database database) => ArgumentNullException.ThrowIfNull(database);
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
     private static readonly SemaphoreSlim RefreshGate = new(1, 1);
     private UserSession? _session;
