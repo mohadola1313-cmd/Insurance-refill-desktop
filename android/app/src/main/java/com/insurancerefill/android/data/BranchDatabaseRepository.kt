@@ -175,20 +175,30 @@ class BranchDatabaseRepository(
         check(sourceInspection.canRead) { "Cloud snapshot rejected: ${sourceInspection.message}" }
         val target = appContext.getDatabasePath(databaseName(branch))
         check(target.isFile) { "No existing local database is available to replace." }
-        check(sidecarFiles(target).none(File::exists)) {
-            "Local SQLite WAL/SHM sidecars exist. Close the active session and recover the local database first."
-        }
         if (!recoveryDirectory.exists()) check(recoveryDirectory.mkdirs())
-        val backup = File(recoveryDirectory, "before-cloud-restore-${branch}-${UUID.randomUUID()}.db")
-        val temporary = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.restore.tmp")
+        val suffix = UUID.randomUUID().toString()
+        val backup = File(recoveryDirectory, "before-cloud-restore-${branch}-${suffix}.db")
+        val sidecarBackups = mutableListOf<Pair<File, File>>()
+        val sidecars = sidecarFiles(target).filter(File::exists)
+        val temporary = File(target.parentFile, "${target.name}.${suffix}.restore.tmp")
         var promoted = false
         try {
             target.inputStream().use { input -> backup.outputStream().use { output -> input.copyTo(output) } }
             check(sha256(backup) == sha256(target)) { "Local recovery backup verification failed; replacement was aborted." }
+            sidecars.forEach { sidecar ->
+                val backupFile = File(recoveryDirectory, "before-cloud-restore-${branch}-${suffix}${if (sidecar.name.endsWith("-wal")) ".wal" else ".shm"}")
+                sidecar.inputStream().use { input -> backupFile.outputStream().use { output -> input.copyTo(output) } }
+                check(sha256(backupFile) == sha256(sidecar)) { "SQLite sidecar recovery copy failed; replacement was aborted." }
+                sidecarBackups += sidecar to backupFile
+            }
             snapshotFile.inputStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
             check(sha256(temporary) == sourceHash) { "Cloud snapshot changed during staging." }
             val stagedInspection = inspector.inspect(temporary, branch)
             check(stagedInspection.canRead) { "Staged cloud snapshot failed validation: ${stagedInspection.message}" }
+
+            // The explicit restore choice authorizes replacing the local DB. Any
+            // WAL/SHM bytes are first retained above and can be manually recovered.
+            sidecars.forEach { check(it.delete() || !it.exists()) { "Could not detach SQLite sidecar; local database was not replaced." } }
             try {
                 Files.move(
                     temporary.toPath(), target.toPath(),
@@ -199,19 +209,31 @@ class BranchDatabaseRepository(
                 Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
             promoted = true
-            check(sha256(target) == sourceHash) { "Promoted local database hash mismatch; recovery backup retained at ${backup.name}." }
+            check(sha256(target) == sourceHash) { "Promoted local database hash mismatch; recovery files retained." }
             val promotedInspection = inspector.inspect(target, branch)
-            check(promotedInspection.canRead) { "Promoted cloud snapshot failed validation; recovery backup retained at ${backup.name}." }
+            check(promotedInspection.canRead) { "Promoted cloud snapshot failed validation; recovery files retained." }
             return backup
         } catch (error: Exception) {
             temporary.delete()
             if (promoted && backup.isFile) {
                 try {
-                    val rollback = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.rollback.tmp")
+                    val rollback = File(target.parentFile, "${target.name}.${suffix}.rollback.tmp")
                     backup.inputStream().use { input -> rollback.outputStream().use { output -> input.copyTo(output) } }
                     Files.move(rollback.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    sidecarBackups.forEach { (original, saved) ->
+                        saved.inputStream().use { input -> original.outputStream().use { output -> input.copyTo(output) } }
+                    }
                 } catch (rollbackError: Exception) {
                     error.addSuppressed(rollbackError)
+                }
+            } else {
+                // If promotion never happened, sidecars remain untouched unless
+                // deletion had begun; restore any sidecar already detached.
+                sidecarBackups.forEach { (original, saved) ->
+                    if (!original.exists() && saved.exists()) {
+                        try { saved.inputStream().use { input -> original.outputStream().use { output -> input.copyTo(output) } } }
+                        catch (rollbackError: Exception) { error.addSuppressed(rollbackError) }
+                    }
                 }
             }
             throw error
