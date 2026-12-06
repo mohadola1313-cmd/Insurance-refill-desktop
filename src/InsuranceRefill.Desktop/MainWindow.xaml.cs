@@ -108,7 +108,7 @@ public partial class MainWindow : Window
    _session=login.Session;
    _identityValidationTimer=new System.Windows.Threading.DispatcherTimer
    {
-    Interval=TimeSpan.FromSeconds(30)
+    Interval=_session.Role=="user"?TimeSpan.FromSeconds(30):TimeSpan.FromMinutes(5)
    };
    _identityValidationTimer.Tick+=async (_,_) =>
    {
